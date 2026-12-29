@@ -9,6 +9,44 @@ Release channels:
 - **Pre-release**: passes the automated checks, not yet confirmed on a device.
 - **Stable**: also confirmed on a real device.
 
+## 2.3.0 (build 32) - 2026-12-29
+
+The top of Home and the pages behind it, and corrections to 2.2.1. The cards,
+a mix and an online album were checked on a phone; online playlists, playing
+from them, the suggestions and the download message on an emulator. Both APKs
+carry version code `2032`.
+
+### Added
+
+- Home: Top Picks for You also has playlists and albums from the online
+  sources that have a front page, chosen anew each day. The last ones stay
+  while no source answers, and the rest of Home does not wait for them.
+- Online playlists open on their own page, to play, shuffle, download or
+  share, and are found by Search.
+- Album and playlist pages suggest songs like the ones on them, where an
+  online source can. An album also shows its year and length at its end, more
+  by the artist, and albums of the same genre.
+
+### Changed
+
+- Mixes and online playlists have their covers across the top of the page.
+  They and albums take the colour of the cover.
+- Songs of an album show their length, and an album has a share button.
+  Finding a song in it moved into its menu.
+
+### Removed
+
+- The download verification of 2.2.1, which never worked. A download from a
+  provider that asks for one (such as Tidal, Qobuz, Deezer, Amazon or
+  Beatport) says so and suggests another provider, as in 2.2.0.
+
+### Fixed
+
+- The checksums a repository lists are also used when its link is pasted.
+- A cut-off extension package is refused. The ZIP check of 2.2.1 let damaged
+  files through; they were only caught while unpacking, which still happens.
+- The arm64 APK no longer holds parts for other kinds of phone.
+
 ## 2.2.1 (build 30) - 2026-12-29
 
 Download verification for signed-session providers and package integrity checks.

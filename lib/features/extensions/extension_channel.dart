@@ -11,62 +11,8 @@ class ExtensionChannel {
   const ExtensionChannel();
 
   static const _channel = MethodChannel('noctune/extensions');
-  static const _grantChannel = EventChannel('noctune/session_grant');
 
   bool get isSupported => !kIsWeb && Platform.isAndroid;
-
-  /// Callback URLs delivered to `noctune://session-grant`.
-  Stream<String> get sessionGrantCallbacks => _grantChannel
-      .receiveBroadcastStream()
-      .map((event) => event.toString())
-      .where((event) => event.startsWith('noctune://session-grant'));
-
-  Future<Map<String, String?>> pendingVerification() async {
-    if (!isSupported) return const {};
-    try {
-      final raw = await _channel.invokeMapMethod<String, Object?>(
-        'pendingVerification',
-      );
-      return {
-        'extensionId': raw?['extensionId'] as String?,
-        'authUrl': raw?['authUrl'] as String?,
-      };
-    } on PlatformException {
-      return const {};
-    } on MissingPluginException {
-      return const {};
-    }
-  }
-
-  Future<bool> completeGrant(String extensionId, String grant) async {
-    if (!isSupported) return false;
-    try {
-      final raw = await _channel.invokeMapMethod<Object?, Object?>(
-        'completeGrant',
-        {'extensionId': extensionId, 'grant': grant},
-      );
-      return raw?['success'] == true;
-    } on PlatformException {
-      return false;
-    } on MissingPluginException {
-      return false;
-    }
-  }
-
-  Future<bool> clearSession(String extensionId) async {
-    if (!isSupported) return false;
-    try {
-      final raw = await _channel.invokeMapMethod<Object?, Object?>(
-        'clearSession',
-        {'extensionId': extensionId},
-      );
-      return raw?['success'] == true;
-    } on PlatformException {
-      return false;
-    } on MissingPluginException {
-      return false;
-    }
-  }
 
   Future<List<InstalledExtension>> init({required String musicDir}) async {
     if (!isSupported) return const [];
@@ -254,6 +200,65 @@ class ExtensionChannel {
       return null;
     }
   }
+
+  /// A playlist and its songs; its owner stands as the artist.
+  Future<ExtensionAlbumDetails?> getPlaylist({
+    required String providerId,
+    required String playlistId,
+  }) async {
+    if (!isSupported || providerId.isEmpty || playlistId.isEmpty) return null;
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'getPlaylist',
+        {'providerId': providerId, 'playlistId': playlistId},
+      );
+      if (raw == null || raw.isEmpty) return null;
+      return ExtensionAlbumDetails.fromMap(raw);
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// What is on the front page of the extension called [providerId]. Throws
+  /// when it can't be read.
+  Future<List<ExtensionFeedSection>> browseFeed(String providerId) async {
+    if (!isSupported) return const [];
+    final raw = await _channel.invokeListMethod<Object?>('browseFeed', {
+      'providerId': providerId,
+    });
+    return [
+      for (final section in raw ?? const [])
+        if (section is Map<Object?, Object?>)
+          (
+            title: (section['title'] as String?) ?? '',
+            items: _results(section['items'] as List<Object?>?),
+          ),
+    ];
+  }
+
+  /// Songs like [seeds] from the extension called [providerId]. Throws when
+  /// it can't tell.
+  Future<List<ExtensionTrackResult>> relatedTracks(
+    String providerId,
+    List<Map<String, Object?>> seeds, {
+    int limit = 25,
+  }) async {
+    if (!isSupported) return const [];
+    return _results(
+      await _channel.invokeListMethod<Object?>('getRelatedTracks', {
+        'providerId': providerId,
+        'seeds': seeds,
+        'limit': limit,
+      }),
+    );
+  }
+
+  static List<ExtensionTrackResult> _results(List<Object?>? raw) => [
+    for (final item in raw ?? const [])
+      if (item is Map<Object?, Object?>) ExtensionTrackResult.fromMap(item),
+  ];
 
   Future<ExtensionArtistDetails?> getArtist({
     required String providerId,

@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../../core/widgets/cover_surface.dart';
 import '../../core/widgets/light_effects.dart';
 import '../../data/models/playlist.dart';
 import '../../data/models/track.dart';
@@ -21,8 +22,11 @@ import '../../third_party/mornye/mornye_album_pick.dart';
 import '../../third_party/mornye/mornye_mix_banner.dart';
 import '../../third_party/mornye/mornye_radio_pick.dart';
 import '../../third_party/mornye/zoom_route.dart';
+import '../extensions/extension_models.dart';
 import '../library/collection_screen.dart';
+import '../search/online_results.dart';
 import 'home_mixes.dart';
+import 'home_picks.dart';
 import 'home_shelves.dart';
 
 /// Width over height of the cards.
@@ -45,20 +49,62 @@ final class AlbumPick extends TopPick {
   final TrackGroupSummary album;
 }
 
-/// The colours of each mix of [picks]; an album has none. Banners beside each
-/// other never share a palette, with or without an album between them.
+/// A playlist or an album from the front page of an online source.
+final class OnlinePick extends TopPick {
+  const OnlinePick(this.item);
+
+  final ExtensionTrackResult item;
+}
+
+/// Library albums among the Top Picks.
+const _pickedAlbums = 3;
+
+/// The day's cards: a mix, an album and an online playlist by turns, the
+/// albums the library's and the source's by turns.
+List<TopPick> topPicksOf({
+  required List<LibraryMixView> mixes,
+  required List<TrackGroupSummary> albums,
+  required List<ExtensionTrackResult> online,
+}) => takeByTurns<TopPick>([
+  [for (final view in mixes) MixPick(view)],
+  takeByTurns<TopPick>([
+    takeByTurns<TopPick>([
+      [for (final album in albums.take(_pickedAlbums)) AlbumPick(album)],
+      [
+        for (final item in online)
+          if (item.isAlbum) OnlinePick(item),
+      ],
+    ]),
+    [
+      for (final item in online)
+        if (item.isPlaylist) OnlinePick(item),
+    ],
+  ]),
+]);
+
+/// The colours of each banner of [picks]; an album has none. Banners beside
+/// each other never share a palette, with or without an album between them.
 List<int?> topPickSeeds(List<TopPick> picks) {
   final seeds = mornyeBannerSeeds([
     for (final pick in picks)
       if (pick case MixPick(:final view))
-        '${view.mix.kind.name}/${view.mix.key}',
+        '${view.mix.kind.name}/${view.mix.key}'
+      else if (pick case OnlinePick(:final item) when item.isPlaylist)
+        'playlist/${item.uniqueKey}',
   ]);
   var banners = 0;
-  return [for (final pick in picks) pick is MixPick ? seeds[banners++] : null];
+  return [
+    for (final pick in picks)
+      switch (pick) {
+        MixPick() => seeds[banners++],
+        OnlinePick(:final item) when item.isPlaylist => seeds[banners++],
+        _ => null,
+      },
+  ];
 }
 
 /// A card of Top Picks: its art under a round clip, pressed as a whole. It
-/// opens the mix or the album.
+/// opens the mix, the album or the playlist.
 class TopPickCard extends StatelessWidget {
   const TopPickCard({
     super.key,
@@ -70,7 +116,7 @@ class TopPickCard extends StatelessWidget {
 
   final TopPick pick;
 
-  /// The colours of a mix, from [topPickSeeds].
+  /// The colours of a banner, from [topPickSeeds].
   final int? seed;
   final double width;
   final ValueListenable<double>? drift;
@@ -79,6 +125,28 @@ class TopPickCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final (String label, Widget art, Widget page) = switch (pick) {
       MixPick(view: (:final mix, :final tracks)) => _mix(mix, tracks),
+      OnlinePick(:final item) => (
+        '${item.isPlaylist ? 'Playlist' : 'Album'} ${item.title}',
+        item.isPlaylist
+            ? MornyeMixBanner(
+                seed: seed!,
+                title: item.title,
+                eyebrow: 'Playlist',
+                subtitle: item.artist.isNotEmpty
+                    ? item.artist
+                    : (item.raw['description'] as String?) ?? '',
+                width: width,
+                drift: drift,
+              )
+            : MornyeAlbumPick(
+                artPath: item.coverUrl,
+                title: item.title,
+                eyebrow: 'Album',
+                subtitle: item.artist,
+                width: width,
+              ),
+        OnlineAlbumPage(album: item),
+      ),
       AlbumPick(:final album) => (
         'Album ${album.name}',
         MornyeAlbumPick(
@@ -108,6 +176,12 @@ class TopPickCard extends StatelessWidget {
               child: Material(
                 color: Colors.transparent,
                 child: InkWell(
+                  // The page has its colour by the time it opens.
+                  onTapDown: (_) => CoverSurface.warm(switch (pick) {
+                    MixPick(:final view) => _firstCover(view.tracks),
+                    AlbumPick(:final album) => album.artPath,
+                    OnlinePick(:final item) => item.coverUrl,
+                  }),
                   onTap: () => pushFromCard<void>(
                     context,
                     cardRadius: 12,
@@ -121,6 +195,9 @@ class TopPickCard extends StatelessWidget {
       ),
     );
   }
+
+  static String? _firstCover(List<Track> tracks) =>
+      tracks.map((track) => track.artPath).nonNulls.firstOrNull;
 
   (String, Widget, Widget) _mix(LibraryMix mix, List<Track> tracks) {
     final title = libraryMixTitle(mix);
@@ -146,13 +223,18 @@ class TopPickCard extends StatelessWidget {
               width: width,
               drift: drift,
             ),
-      MixScreen(title: title, trackIds: [for (final track in tracks) track.id]),
+      MixScreen(
+        title: title,
+        trackIds: [for (final track in tracks) track.id],
+        subtitle: subtitle.isEmpty ? null : subtitle,
+        artPath: _firstCover(tracks),
+      ),
     );
   }
 }
 
-/// Tall cards, one and a good part of the next on screen. Mixes are banners
-/// whose colour fields move; albums show their cover.
+/// Tall cards, one and a good part of the next on screen. Mixes and online
+/// playlists are banners whose colour fields move; albums show their cover.
 class TopPicksShelf extends StatefulWidget {
   const TopPicksShelf({super.key, required this.picks});
 

@@ -13,19 +13,26 @@ void useSystemFont(bool system) =>
 
 /// Builds the Material theme for one brightness and accent. A [coverAccent],
 /// taken from the playing track's artwork, replaces the chosen accent. The
-/// player sets its own [fontFamily].
+/// player sets its own [fontFamily], and a page with a colour of its own all
+/// of its palette in [page].
 ThemeData buildNocTheme(
   Brightness brightness,
   NocAccent accent, {
   Color? coverAccent,
   String? fontFamily,
+  NocPalette? page,
 }) {
   fontFamily ??= nocFontFamily;
   final dark = brightness == Brightness.dark;
   final base = dark ? NocPalette.dark(accent) : NocPalette.light(accent);
-  final palette = coverAccent == null
-      ? base
-      : base.copyWith(accent: coverAccent, onAccent: onAccentFor(coverAccent));
+  final palette =
+      page ??
+      (coverAccent == null
+          ? base
+          : base.copyWith(
+              accent: coverAccent,
+              onAccent: onAccentFor(coverAccent),
+            ));
 
   final scheme =
       ColorScheme.fromSeed(
@@ -38,16 +45,22 @@ ThemeData buildNocTheme(
         onSurface: palette.textPrimary,
         onSurfaceVariant: palette.textSecondary,
         outline: palette.textSecondary,
-        outlineVariant: dark
+        outlineVariant: page != null
+            ? const Color(0x29FFFFFF)
+            : dark
             ? const Color(0xFF38383A)
             : const Color(0xFFC6C6C8),
         surfaceContainerLowest: palette.background,
         surfaceContainerLow: palette.glassSolid,
         surfaceContainer: palette.glassSolid,
-        surfaceContainerHigh: dark
+        surfaceContainerHigh: page != null
+            ? Color.alphaBlend(const Color(0x1FFFFFFF), page.background)
+            : dark
             ? const Color(0xFF2C2C2E)
             : palette.glassSolid,
-        surfaceContainerHighest: dark
+        surfaceContainerHighest: page != null
+            ? Color.alphaBlend(const Color(0x2EFFFFFF), page.background)
+            : dark
             ? const Color(0xFF3A3A3C)
             : const Color(0xFFE5E5EA),
         surfaceTint: Colors.transparent,

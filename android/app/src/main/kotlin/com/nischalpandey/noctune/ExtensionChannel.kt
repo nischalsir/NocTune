@@ -99,18 +99,6 @@ class ExtensionChannel(private val context: Context) : MethodChannel.MethodCallH
                         )
                         runtime.listExtensions()
                     }
-                    "pendingVerification" -> runtime.pendingVerification()
-                    "completeGrant" -> {
-                        val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
-                        val id = args["extensionId"] as? String ?: ""
-                        val grant = args["grant"] as? String ?: ""
-                        runtime.completeGrant(id, grant)
-                    }
-                    "clearSession" -> {
-                        val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
-                        val id = args["extensionId"] as? String ?: ""
-                        runtime.clearSession(id)
-                    }
                     "search" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
                         val query = args["query"] as? String ?: ""
@@ -124,6 +112,23 @@ class ExtensionChannel(private val context: Context) : MethodChannel.MethodCallH
                         val providerId = args["providerId"] as? String ?: ""
                         val albumId = args["albumId"] as? String ?: ""
                         runtime.getAlbum(providerId, albumId)
+                    }
+                    "getPlaylist" -> {
+                        val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                        val providerId = args["providerId"] as? String ?: ""
+                        val playlistId = args["playlistId"] as? String ?: ""
+                        runtime.getPlaylist(providerId, playlistId)
+                    }
+                    "browseFeed" -> {
+                        val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                        runtime.browseFeed(args["providerId"] as? String ?: "")
+                    }
+                    "getRelatedTracks" -> {
+                        val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                        val providerId = args["providerId"] as? String ?: ""
+                        val seeds = (args["seeds"] as? List<*>)?.filterIsInstance<Map<*, *>>() ?: emptyList()
+                        val limit = (args["limit"] as? Number)?.toInt() ?: 25
+                        runtime.getRelatedTracks(providerId, seeds, limit)
                     }
                     "getArtist" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
@@ -178,9 +183,7 @@ class ExtensionChannel(private val context: Context) : MethodChannel.MethodCallH
                 mainHandler.post { result.success(response) }
             } catch (e: Throwable) {
                 mainHandler.post {
-                    val msg = e.message ?: e.toString()
-                    val code = if (msg.startsWith("VERIFY_REQUIRED")) "VERIFY_REQUIRED" else "extension_error"
-                    result.error(code, msg.removePrefix("VERIFY_REQUIRED: ").trim(), null)
+                    result.error("extension_error", e.message ?: e.toString(), null)
                 }
             }
         }

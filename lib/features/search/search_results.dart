@@ -163,7 +163,8 @@ class _SearchResultsState extends ConsumerState<SearchResults> {
       if (shows(SearchCategory.songs)) ...found.where((item) => item.isTrack),
     ];
     final foundAlbums = [
-      if (shows(SearchCategory.albums)) ...found.where((item) => item.isAlbum),
+      if (shows(SearchCategory.albums))
+        ...found.where((item) => item.isAlbum || item.isPlaylist),
     ];
     final foundArtists = [
       if (shows(SearchCategory.artists))

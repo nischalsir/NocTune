@@ -83,7 +83,11 @@ Android the `widget` package with the `widget_*`, `ic_widget_*` and
 `ic_notification_shuffle*` resources), playing on when headphones connect,
 automatic backups, the animation speed, the messages on glass, and what is
 pinned to Home
-(`home_pins.dart` and `home_pins_shelf.dart` in `lib/features/home/`) are taken
+(`home_pins.dart` and `home_pins_shelf.dart` in `lib/features/home/`), the
+online cards of Top Picks (`home_feed_picks.dart` in `lib/features/home/`),
+and the coloured pages of albums, playlists and mixes with what follows their
+songs (`lib/core/widgets/cover_surface.dart` and
+`lib/features/library/collection_related.dart`) are taken
 from [Mornye](https://github.com/zarzet/Mornye). Copyright 2026 zarzet. They are used under the GNU
 Lesser General Public License version 3 only, and stay under it here. Each
 file's header says what was changed. The licence texts are in

@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../core/format.dart';
 import '../../core/widgets/artwork.dart';
+import '../../core/widgets/cover_surface.dart';
 import '../../core/widgets/first_entrance.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../data/models/playlist.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
 import '../../third_party/mornye/action_button.dart';
+import '../../third_party/mornye/collection_artwork.dart';
 import '../../third_party/mornye/glass_press.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../../third_party/mornye/smart_playlist.dart';
@@ -19,6 +21,7 @@ import '../../third_party/spotiflac/mornye_theme.dart';
 import '../home/home_pins.dart';
 import '../home/home_shelves.dart' show homeInset;
 import 'collection_actions.dart';
+import 'collection_related.dart';
 import 'cover_viewer.dart';
 import 'covers.dart';
 import 'groups_page.dart';
@@ -28,6 +31,7 @@ import 'library_tiles.dart';
 import 'library_view.dart';
 import 'playlist_dialogs.dart';
 import 'reorder_page.dart';
+import 'share.dart';
 import 'smart_playlist_editor.dart';
 import 'smart_playlists.dart';
 import 'song_rows.dart';
@@ -55,6 +59,11 @@ class _CollectionPage extends ConsumerStatefulWidget {
     this.onAdd,
     this.menuTooltip = 'Options',
     this.menu,
+    this.tinted = false,
+    this.mix = false,
+    this.subtitle,
+    this.note,
+    this.end,
   });
 
   final String title;
@@ -93,12 +102,26 @@ class _CollectionPage extends ConsumerStatefulWidget {
   /// What the page's menu offers after what every collection has.
   final List<List<LibraryAction>> Function(BuildContext button)? menu;
 
+  /// Gives the page a colour of its own from its cover.
+  final bool tinted;
+
+  /// Fills the top of the page with the covers of the songs.
+  final bool mix;
+
+  /// Plain lines under the name, and under the details.
+  final String? subtitle;
+  final String? note;
+
+  /// What follows the songs.
+  final List<Widget> Function(List<Track> tracks)? end;
+
   @override
   ConsumerState<_CollectionPage> createState() => _CollectionPageState();
 }
 
 class _CollectionPageState extends ConsumerState<_CollectionPage> {
   final _selection = LibrarySelection();
+  final _page = GlobalKey<LibraryPageState>();
   String _query = '';
 
   @override
@@ -172,6 +195,12 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
             ),
           ],
           [
+            if (widget.numbered && all.length > 1)
+              libraryAction(
+                CupertinoIcons.search,
+                'Find a song',
+                () => _page.currentState?.search(),
+              ),
             if (!showAlbums)
               libraryAction(
                 CupertinoIcons.checkmark_circle,
@@ -191,7 +220,13 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
       ],
     );
 
-    return SongSelectionHost(
+    final header = _Header(
+      page: widget,
+      tracks: loaded == null ? null : all,
+      coverSize: coverSize,
+      onAdd: widget.onAdd ?? () => showAddTracksToPlaylist(context, ref, all),
+    );
+    final page = SongSelectionHost(
       selection: _selection,
       tracks: showAlbums ? const [] : tracks,
       playlistId: widget.playlistId,
@@ -201,10 +236,25 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
         child: LibraryPage(
           title: widget.title,
           largeTitle: false,
-          titleAt: coverSize + 62,
+          titleAt: widget.mix
+              ? fullArtworkTitleTop(context) -
+                    MediaQuery.paddingOf(context).top -
+                    LibraryPage.barHeight
+              : coverSize + 62,
+          artwork: widget.mix ? header : null,
+          key: _page,
           searchHint: all.length < 2 ? null : 'Find in ${widget.title}',
+          // An album has the button that shares it there.
+          searchButton: !widget.numbered,
           onSearch: (query) => setState(() => _query = query.toLowerCase()),
           actions: [
+            if (widget.numbered && all.isNotEmpty)
+              (
+                icon: CupertinoIcons.share,
+                label: 'Share',
+                onPressed: (button) =>
+                    sharePlaylist(button, name: widget.title, tracks: all),
+              ),
             if (all.isNotEmpty || widget.menu != null)
               (
                 icon: CupertinoIcons.ellipsis,
@@ -213,17 +263,8 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
               ),
           ],
           slivers: (context) => [
-            if (_query.isEmpty)
-              SliverToBoxAdapter(
-                child: _Header(
-                  page: widget,
-                  tracks: loaded == null ? null : all,
-                  coverSize: coverSize,
-                  onAdd:
-                      widget.onAdd ??
-                      () => showAddTracksToPlaylist(context, ref, all),
-                ),
-              ),
+            if (_query.isEmpty && !widget.mix)
+              SliverToBoxAdapter(child: header),
             if (widget.albums && _query.isEmpty && all.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
@@ -255,12 +296,19 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
                   ),
                 ];
               }
-              return showAlbums ? [_AlbumsOf(tracks: all)] : _songs(tracks);
+              if (showAlbums) return [_AlbumsOf(tracks: all)];
+              return [
+                ..._songs(tracks),
+                if (_query.isEmpty) ...?widget.end?.call(all),
+              ];
             }),
           ],
         ),
       ),
     );
+    return widget.tinted
+        ? CoverSurface(cover: widget.cover ?? _coverOf(all), child: page)
+        : page;
   }
 
   List<Widget> _songs(List<Track> tracks) {
@@ -272,6 +320,7 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
       playlistId: widget.playlistId,
       numbered: widget.numbered,
       albumArtist: widget.artist,
+      divided: widget.tinted,
     );
     final discs = {for (final track in tracks) track.discNumber ?? 1};
     if (!widget.numbered || discs.length < 2) return [rows(tracks, 0)];
@@ -294,6 +343,10 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
     ];
   }
 }
+
+/// The first cover there is among [tracks].
+String? _coverOf(List<Track> tracks) =>
+    tracks.map((track) => track.artPath).nonNulls.firstOrNull;
 
 /// The albums the songs of an artist are from, and the songs of theirs that
 /// name none.
@@ -358,9 +411,19 @@ class _Header extends ConsumerWidget {
 
     return CollectionHeader(
       title: page.title,
-      cover:
-          page.cover ??
-          tracks?.map((track) => track.artPath).nonNulls.firstOrNull,
+      artwork: !page.mix
+          ? null
+          : tracks == null || tracks.isEmpty
+          ? [page.cover]
+          : mixCovers([
+              for (final track in tracks)
+                (
+                  '${track.albumArtist ?? track.artist}|${track.album}',
+                  track.artPath,
+                ),
+            ]),
+      note: page.note,
+      cover: page.cover ?? _coverOf(tracks ?? const []),
       songFile: tracks
           ?.where(
             (track) =>
@@ -371,12 +434,14 @@ class _Header extends ConsumerWidget {
           ?.uri,
       coverSize: coverSize,
       roundCover: page.roundCover,
-      artist: artist,
-      onArtist: () => ref.read(openGroupProvider.notifier).open((
-        group: TrackGroup.artist,
-        name: artist!,
-        artPath: null,
-      )),
+      artist: artist ?? page.subtitle,
+      onArtist: artist == null
+          ? null
+          : () => ref.read(openGroupProvider.notifier).open((
+              group: TrackGroup.artist,
+              name: artist,
+              artPath: null,
+            )),
       details: details,
       onShuffle: () => playCollection(ref, tracks!, shuffled: true),
       onPlay: tracks == null || tracks.isEmpty
@@ -409,6 +474,9 @@ class CollectionHeader extends StatelessWidget {
     this.artist,
     this.onArtist,
     this.end,
+    this.artwork,
+    this.note,
+    this.buttons,
   });
 
   final String title;
@@ -431,39 +499,56 @@ class CollectionHeader extends StatelessWidget {
   /// The button after Play.
   final Widget? end;
 
+  /// One cover or four that fill the top of the page, in place of [cover].
+  final List<String?>? artwork;
+
+  /// A small line under the details.
+  final String? note;
+
+  /// Stand in place of Shuffle, Play and [end].
+  final List<Widget>? buttons;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final artist = this.artist;
+    final artwork = this.artwork;
     final radius = roundCover ? coverSize / 2 : 10.0;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(homeInset, 20, homeInset, 0),
+    final details = Padding(
+      padding: EdgeInsets.fromLTRB(
+        homeInset,
+        artwork == null ? 20 : fullArtworkTitleTop(context),
+        homeInset,
+        0,
+      ),
       child: Column(
         children: [
-          CoverViewerTap(
-            cover: cover,
-            songFile: songFile,
-            title: title,
-            artist: artist,
-            radius: radius,
-            child: DecoratedBox(
-              key: const ValueKey('collection-covers'),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(radius),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.16),
-                    blurRadius: 20,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
+          if (artwork == null) ...[
+            CoverViewerTap(
+              cover: cover,
+              songFile: songFile,
+              title: title,
+              artist: artist,
+              radius: radius,
+              child: DecoratedBox(
+                key: const ValueKey('collection-covers'),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(radius),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.16),
+                      blurRadius: 20,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Artwork(path: cover, size: coverSize, radius: radius),
               ),
-              child: Artwork(path: cover, size: coverSize, radius: radius),
             ),
-          ),
-          const SizedBox(height: 20),
+            const SizedBox(height: 20),
+          ],
           Semantics(
             header: true,
             child: Text(
@@ -491,47 +576,92 @@ class CollectionHeader extends StatelessWidget {
                 ),
               ),
             ),
-          if (details.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              details,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall,
-            ),
-          ],
+          for (final line in [this.details, ?note])
+            if (line.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                line,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
           if (onPlay != null) ...[
-            const SizedBox(height: 12),
+            SizedBox(height: artwork == null ? 12 : 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               spacing: 14,
-              children: [
-                CollectionRoundButton(
-                  icon: CupertinoIcons.shuffle,
-                  label: 'Shuffle',
-                  onPressed: onShuffle,
-                ),
-                Flexible(
-                  child: SizedBox(
-                    width: 160,
-                    height: 50,
-                    child: MornyeActionButton(
+              children:
+                  buttons ??
+                  [
+                    CollectionRoundButton(
+                      icon: CupertinoIcons.shuffle,
+                      label: 'Shuffle',
+                      onPressed: onShuffle,
+                    ),
+                    CollectionPill(
                       icon: CupertinoIcons.play_fill,
                       label: 'Play',
                       onPressed: onPlay,
                     ),
-                  ),
-                ),
-                ?end,
-              ],
+                    ?end,
+                  ],
             ),
-            const SizedBox(height: 23),
-            Divider(height: 1, color: colors.onSurface.withValues(alpha: 0.16)),
-            const SizedBox(height: 8),
+            if (artwork == null) ...[
+              const SizedBox(height: 23),
+              Divider(
+                height: 1,
+                color: colors.onSurface.withValues(alpha: 0.16),
+              ),
+              const SizedBox(height: 8),
+            ] else
+              const SizedBox(height: 28),
           ],
         ],
       ),
     );
+    return artwork == null
+        ? details
+        : Stack(
+            alignment: Alignment.topCenter,
+            children: [
+              FullArtwork(
+                key: const ValueKey('collection-covers'),
+                covers: artwork,
+              ),
+              details,
+            ],
+          );
   }
+}
+
+/// The wide button between the round ones.
+class CollectionPill extends StatelessWidget {
+  const CollectionPill({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.kind = MornyeActionKind.prominent,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final MornyeActionKind kind;
+
+  @override
+  Widget build(BuildContext context) => Flexible(
+    child: SizedBox(
+      width: 160,
+      height: 50,
+      child: MornyeActionButton(
+        icon: icon,
+        label: label,
+        onPressed: onPressed,
+        kind: kind,
+      ),
+    ),
+  );
 }
 
 /// A soft round button beside Play.
@@ -608,6 +738,24 @@ class GroupScreen extends ConsumerWidget {
       year: album ? first?.year : null,
       numbered: album,
       albums: group == TrackGroup.artist,
+      tinted: album,
+      end: album
+          ? (tracks) => [
+              CollectionFooter(
+                released: first?.year?.toString(),
+                lengths: [for (final track in tracks) track.duration],
+              ),
+              CollectionEndSliver(
+                builder: (_) => [
+                  CollectionSuggestionsSliver(
+                    collection: 'album:$name',
+                    tracks: [for (final track in tracks) suggestionSeed(track)],
+                  ),
+                  LibraryAlbumShelves(album: name, tracks: tracks),
+                ],
+              ),
+            ]
+          : null,
       empty: _gone,
       menu: first == null
           ? null
@@ -631,16 +779,33 @@ class GroupScreen extends ConsumerWidget {
 
 /// The songs of a mix made for the listener.
 class MixScreen extends ConsumerWidget {
-  const MixScreen({super.key, required this.title, required this.trackIds});
+  const MixScreen({
+    super.key,
+    required this.title,
+    required this.trackIds,
+    this.subtitle,
+    this.artPath,
+  });
 
   final String title;
   final List<int> trackIds;
+
+  /// The artists it leads with.
+  final String? subtitle;
+
+  /// Its first cover, which gives the page its colour.
+  final String? artPath;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => _CollectionPage(
     title: title,
     tracks: ref.watch(tracksByIdsProvider(trackIds.join(','))),
     empty: _gone,
+    cover: artPath,
+    tinted: true,
+    mix: true,
+    subtitle: subtitle,
+    note: 'Made from your Library, updated daily',
   );
 }
 

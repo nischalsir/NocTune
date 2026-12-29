@@ -23,10 +23,12 @@ class LibraryPage extends StatefulWidget {
     required this.slivers,
     this.actions = const [],
     this.searchHint,
+    this.searchButton = true,
     this.onSearch,
     this.largeTitle = true,
     this.titleAt = 40,
     this.labelAt,
+    this.artwork,
   });
 
   final String title;
@@ -37,6 +39,10 @@ class LibraryPage extends StatefulWidget {
 
   /// Adds a search button, and says in its field what can be found.
   final String? searchHint;
+
+  /// Leaves the search button out, for a page whose menu opens the search
+  /// with [LibraryPageState.search].
+  final bool searchButton;
 
   /// Told what is being searched for, trimmed, and empty once the search is
   /// over.
@@ -51,13 +57,19 @@ class LibraryPage extends StatefulWidget {
   /// Names what is at a fraction of a long list, for its scroll thumb.
   final String? Function(double fraction)? labelAt;
 
+  /// A header whose picture fills the top of the page, under the bar, which
+  /// is clear until the small title shows. It is away during a search.
+  final Widget? artwork;
+
+  /// The bar under the status bar: its buttons with 8 around them.
+  static const barHeight = 60.0;
+
   @override
-  State<LibraryPage> createState() => _LibraryPageState();
+  State<LibraryPage> createState() => LibraryPageState();
 }
 
-class _LibraryPageState extends State<LibraryPage> {
-  /// The buttons with 8 around them.
-  static const _barHeight = 60.0;
+class LibraryPageState extends State<LibraryPage> {
+  static const _barHeight = LibraryPage.barHeight;
 
   /// How much of the bar's foot fades out over the page. A heading that
   /// stays on screen starts above it, so nothing shows between the two.
@@ -86,7 +98,8 @@ class _LibraryPageState extends State<LibraryPage> {
     super.dispose();
   }
 
-  void _search(BuildContext _) {
+  /// Opens the search, or closes it.
+  void search() {
     if (_searching) return _closeSearch();
     setState(() => _searching = true);
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -119,24 +132,31 @@ class _LibraryPageState extends State<LibraryPage> {
     final inset = MediaQuery.paddingOf(context);
     final theme = Theme.of(context);
     final background = context.noc.background;
+    final artwork = _searching ? null : widget.artwork;
+    final fade = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : MornyeMotion.effects.duration;
     final actions = [
-      if (widget.searchHint != null)
+      if (widget.searchHint != null && (widget.searchButton || _searching))
         (
           icon: _searching ? CupertinoIcons.xmark : CupertinoIcons.search,
           label: _searching ? 'Close search' : 'Search',
-          onPressed: _search,
+          onPressed: (_) => search(),
         ),
       ...widget.actions,
     ];
     Widget list = CustomScrollView(
       controller: _scroll,
       slivers: [
-        // Holds the place of the bar drawn over the list, so headings that
-        // stay on screen stop under it.
-        SliverPersistentHeader(
-          pinned: true,
-          delegate: _BarSpace(inset.top + _barHeight - _barFade),
-        ),
+        if (artwork != null)
+          SliverToBoxAdapter(child: artwork)
+        else
+          // Holds the place of the bar drawn over the list, so headings that
+          // stay on screen stop under it.
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _BarSpace(inset.top + _barHeight - _barFade),
+          ),
         if (widget.largeTitle)
           SliverToBoxAdapter(
             child: Padding(
@@ -183,13 +203,21 @@ class _LibraryPageState extends State<LibraryPage> {
           right: 0,
           height: inset.top + _barHeight,
           child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [background, background, background.withAlpha(0)],
-                  stops: [0, 1 - _barFade / (inset.top + _barHeight), 1],
+            child: ValueListenableBuilder(
+              valueListenable: _titleShown,
+              builder: (context, shown, bar) => AnimatedOpacity(
+                opacity: artwork == null || shown ? 1 : 0,
+                duration: fade,
+                child: bar,
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [background, background, background.withAlpha(0)],
+                    stops: [0, 1 - _barFade / (inset.top + _barHeight), 1],
+                  ),
                 ),
               ),
             ),
@@ -213,9 +241,7 @@ class _LibraryPageState extends State<LibraryPage> {
               builder: (context, shown, title) => ExcludeSemantics(
                 child: AnimatedOpacity(
                   opacity: shown ? 1 : 0,
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : MornyeMotion.effects.duration,
+                  duration: fade,
                   child: title,
                 ),
               ),

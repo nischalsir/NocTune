@@ -94,6 +94,7 @@ void main() {
     List<Track> tracks = const [],
     List<Track> library = const [],
     Playlist? saved,
+    List<TrackGroupSummary> groups = const [],
     Size size = const Size(390, 844),
     Brightness brightness = Brightness.dark,
   }) async {
@@ -118,6 +119,8 @@ void main() {
           groupTracksProvider.overrideWith((ref, key) => tracks),
           playlistTracksProvider.overrideWith((ref, id) => tracks),
           playlistsProvider.overrideWith((ref) => [saved ?? _playlist]),
+          trackGroupsProvider.overrideWith((ref, group) => groups),
+          tracksByIdsProvider.overrideWith((ref, ids) => tracks),
         ],
         child: MaterialApp(
           theme: buildNocTheme(brightness, NocAccent.red),
@@ -233,10 +236,126 @@ void main() {
     expect(handler.calls, ['play Song 3 of 3']);
   });
 
+  testWidgets('an album ends with its artist\'s others and its genre\'s', (
+    tester,
+  ) async {
+    Track of(int id, String album, String artist, String genre) => Track(
+      id: id,
+      uri: '/music/$id.flac',
+      fileName: '$id.flac',
+      folder: '/music',
+      title: 'Song $id',
+      artist: artist,
+      album: album,
+      genre: genre,
+      duration: const Duration(minutes: 3, seconds: 10),
+      year: 2025,
+      dateAdded: DateTime(2026),
+      dateModified: DateTime(2026),
+    );
+    final skyline = [of(1, 'Skyline', 'Aurora', 'Pop')];
+    await pump(
+      tester,
+      page: albumPage,
+      tracks: skyline,
+      library: [
+        ...skyline,
+        of(2, 'Dawn', 'Aurora', 'Pop'),
+        of(3, 'Lagoon', 'Marlowe', 'Pop'),
+        of(4, 'Riffs', 'Odd', 'Rock'),
+      ],
+      groups: [
+        for (final (name, artist) in [
+          ('Skyline', 'Aurora'),
+          ('Dawn', 'Aurora'),
+          ('Lagoon', 'Marlowe'),
+          ('Riffs', 'Odd'),
+        ])
+          TrackGroupSummary(
+            name: name,
+            trackCount: 1,
+            artist: artist,
+            year: 2023,
+          ),
+      ],
+    );
+
+    expect(find.text('3:10'), findsOneWidget);
+    expect(find.text('1 song, 3 minutes'), findsOneWidget);
+    await tester.drag(find.text('Song 1'), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(find.text('More by Aurora'), findsOneWidget);
+    expect(find.text('Dawn'), findsOneWidget);
+    expect(find.text('2023'), findsOneWidget);
+    expect(find.text('You might also like'), findsOneWidget);
+    expect(find.text('Marlowe'), findsOneWidget);
+    expect(find.text('Riffs'), findsNothing);
+    // Nothing is suggested without an online source.
+    expect(find.text('Suggested songs'), findsNothing);
+  });
+
+  testWidgets('a mix has its covers across the top and says what it is', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      page: const MixScreen(
+        title: 'Favorites Mix',
+        trackIds: [1, 2, 3, 4],
+        subtitle: 'Aurora and more',
+      ),
+      tracks: [
+        for (var i = 1; i <= 12; i++)
+          Track(
+            id: i,
+            uri: '/music/$i.flac',
+            fileName: '$i.flac',
+            folder: '/music',
+            title: 'Song $i',
+            artist: 'Aurora',
+            album: 'Album $i',
+            artPath: '/art/$i.jpg',
+            dateAdded: DateTime(2026),
+            dateModified: DateTime(2026),
+          ),
+      ],
+    );
+
+    expect(tester.getTopLeft(cover().first), Offset.zero);
+    expect(cover(), findsNWidgets(4));
+    expect(find.text('Aurora and more'), findsOneWidget);
+    expect(find.text('Made from your Library, updated daily'), findsOneWidget);
+
+    // The small title comes once the large one is under the bar.
+    double small() => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(
+            of: find.text('Favorites Mix').last,
+            matching: find.byType(AnimatedOpacity),
+          ),
+        )
+        .opacity;
+    expect(small(), 0);
+    await tester.drag(find.text('Song 1'), const Offset(0, -500));
+    await tester.pumpAndSettle();
+    expect(small(), 1);
+
+    // The search has the page to itself.
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    expect(cover(), findsNothing);
+    await tester.enterText(find.byType(TextField), 'song 12');
+    await tester.pumpAndSettle();
+    expect(find.text('Song 12'), findsOneWidget);
+    expect(find.text('Song 11'), findsNothing);
+  });
+
   testWidgets('finds a song in the list', (tester) async {
     final handler = await pump(tester, page: albumPage, tracks: album);
 
-    await tester.tap(find.byTooltip('Search'));
+    await tester.tap(find.byTooltip('Options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Find a song'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'thr');
     await tester.pumpAndSettle();
@@ -452,31 +571,39 @@ void main() {
     expect(find.text('Skyline'), findsNothing);
   });
 
-  for (final (name, size, scale, brightness) in [
-    ('a small phone', const Size(320, 568), 1.0, Brightness.dark),
-    (
-      'a small phone with large text',
-      const Size(320, 568),
-      2.0,
-      Brightness.dark,
-    ),
-    ('a phone in landscape', const Size(844, 390), 1.0, Brightness.light),
-    ('a tablet', const Size(800, 1200), 1.0, Brightness.light),
-  ]) {
-    testWidgets('lays out without overflow on $name', (tester) async {
-      tester.platformDispatcher.textScaleFactorTestValue = scale;
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  for (final (kind, page) in [
+    ('playlist', playlistPage),
+    ('album', albumPage),
+    ('mix', const MixScreen(title: 'Night drive', trackIds: [1])),
+  ])
+    for (final (name, size, scale, brightness) in [
+      ('a small phone', const Size(320, 568), 1.0, Brightness.dark),
+      (
+        'a small phone with large text',
+        const Size(320, 568),
+        2.0,
+        Brightness.dark,
+      ),
+      ('a phone in landscape', const Size(844, 390), 1.0, Brightness.light),
+      ('a tablet', const Size(800, 1200), 1.0, Brightness.light),
+    ]) {
+      testWidgets('a $kind lays out without overflow on $name', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-      await pump(
-        tester,
-        page: playlistPage,
-        tracks: album,
-        size: size,
-        brightness: brightness,
-      );
+        await pump(
+          tester,
+          page: page,
+          tracks: album,
+          size: size,
+          brightness: brightness,
+        );
 
-      expect(tester.takeException(), isNull);
-      expect(find.text('Night drive'), findsWidgets);
-    });
-  }
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text(kind == 'album' ? 'Skyline' : 'Night drive'),
+          findsWidgets,
+        );
+      });
+    }
 }

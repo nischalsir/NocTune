@@ -91,6 +91,8 @@ class InstalledExtension {
     this.hasLyricsProvider = false,
     this.hasCustomSearch = false,
     this.hasUrlHandler = false,
+    this.hasHomeFeed = false,
+    this.hasRelatedTracks = false,
     this.searchPlaceholder = '',
     this.permissions = const [],
     this.urlPatterns = const [],
@@ -118,6 +120,8 @@ class InstalledExtension {
       hasLyricsProvider: (map['hasLyricsProvider'] as bool?) ?? false,
       hasCustomSearch: (map['hasCustomSearch'] as bool?) ?? false,
       hasUrlHandler: (map['hasUrlHandler'] as bool?) ?? false,
+      hasHomeFeed: (map['hasHomeFeed'] as bool?) ?? false,
+      hasRelatedTracks: (map['hasRelatedTracks'] as bool?) ?? false,
       searchPlaceholder: (map['searchPlaceholder'] as String?) ?? '',
       permissions: [
         ...((map['permissions'] as List<Object?>?) ?? const [])
@@ -160,6 +164,12 @@ class InstalledExtension {
   final bool hasLyricsProvider;
   final bool hasCustomSearch;
   final bool hasUrlHandler;
+
+  /// Whether it has a front page of playlists and albums.
+  final bool hasHomeFeed;
+
+  /// Whether it can tell songs like others.
+  final bool hasRelatedTracks;
   final String searchPlaceholder;
 
   /// What its manifest says it uses: `network:<host>`, `network:http`,
@@ -212,7 +222,7 @@ class InstalledExtension {
   }
 }
 
-/// A track, album, or artist returned by an extension search or URL resolution.
+/// A track, album, artist or playlist returned by an extension.
 @immutable
 class ExtensionTrackResult {
   const ExtensionTrackResult({
@@ -244,6 +254,7 @@ class ExtensionTrackResult {
     final itemType = switch (rawType) {
       'album' || 'albums' => 'album',
       'artist' || 'artists' => 'artist',
+      'playlist' || 'playlists' => 'playlist',
       _ => 'track',
     };
     return ExtensionTrackResult(
@@ -282,9 +293,16 @@ class ExtensionTrackResult {
   bool get isTrack => itemType == 'track';
   bool get isAlbum => itemType == 'album';
   bool get isArtist => itemType == 'artist';
+  bool get isPlaylist => itemType == 'playlist';
 
   String get uniqueKey => '$providerId:$itemType:$id';
 }
+
+/// A titled part of an extension's front page.
+typedef ExtensionFeedSection = ({
+  String title,
+  List<ExtensionTrackResult> items,
+});
 
 /// The songs behind a link, and what the link is of.
 @immutable

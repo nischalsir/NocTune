@@ -26,11 +26,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Answers searches, albums and artists from what it is given.
 class _Source extends ExtensionChannel {
-  _Source(this.results, {this.album, this.artist});
+  _Source(
+    this.results, {
+    this.album,
+    this.artist,
+    this.playlist,
+    this.related = const [],
+    this.installed = const [_deezer, _youtube],
+  });
 
   final List<ExtensionTrackResult> results;
   final ExtensionAlbumDetails? album;
   final ExtensionArtistDetails? artist;
+  final ExtensionAlbumDetails? playlist;
+  final List<ExtensionTrackResult> related;
+  final List<InstalledExtension> installed;
 
   /// Thrown by the next search.
   Object? failure;
@@ -53,10 +63,10 @@ class _Source extends ExtensionChannel {
 
   @override
   Future<List<InstalledExtension>> init({required String musicDir}) async =>
-      const [_deezer, _youtube];
+      installed;
 
   @override
-  Future<List<InstalledExtension>> list() async => const [_deezer, _youtube];
+  Future<List<InstalledExtension>> list() async => installed;
 
   @override
   Future<List<ExtensionTrackResult>> search(
@@ -87,6 +97,24 @@ class _Source extends ExtensionChannel {
     required String providerId,
     required String albumId,
   }) async => album;
+
+  @override
+  Future<ExtensionAlbumDetails?> getPlaylist({
+    required String providerId,
+    required String playlistId,
+  }) async => playlist;
+
+  final seeds = <Object?>[];
+
+  @override
+  Future<List<ExtensionTrackResult>> relatedTracks(
+    String providerId,
+    List<Map<String, Object?>> seeds, {
+    int limit = 25,
+  }) async {
+    this.seeds.addAll([for (final seed in seeds) seed['name']]);
+    return related;
+  }
 
   @override
   Future<ExtensionArtistDetails?> getArtist({
@@ -463,12 +491,58 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(OnlineAlbumPage), findsOneWidget);
-    expect(find.textContaining('2 songs'), findsOneWidget);
+    expect(find.textContaining('2 songs ·'), findsOneWidget);
     await tester.tap(find.text('Play'));
     await tester.tap(find.text('Two'));
     await tester.pumpAndSettle();
     expect(handler.calls, ['play One, Two from 0', 'play One, Two from 1']);
     expect(find.byTooltip('Download album'), findsOneWidget);
+  });
+
+  testWidgets('a playlist opens on its own page, with songs like its own', (
+    tester,
+  ) async {
+    final source = _Source(
+      [_online('Moon List', type: 'playlist')],
+      playlist: ExtensionAlbumDetails(
+        id: 'p',
+        name: 'Moon List',
+        artist: 'The source',
+        tracks: [_online('One'), _online('Two')],
+      ),
+      related: [_online('Two'), _online('Like them')],
+      installed: const [
+        InstalledExtension(
+          id: 'ytmusic-spotiflac',
+          name: 'ytmusic-spotiflac',
+          displayName: 'YouTube Music',
+          version: '1.0.0',
+          hasCustomSearch: true,
+          hasRelatedTracks: true,
+        ),
+      ],
+    );
+    final handler = await pump(tester, source);
+    await search(tester, 'moon');
+    expect(find.text('Playlist · Aurora · YouTube Music'), findsOneWidget);
+    await tester.tap(find.text('Moon List'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('2 songs · 6 min · YouTube Music'), findsOneWidget);
+    expect(find.text('Download'), findsOneWidget);
+    expect(find.byTooltip('Share'), findsOneWidget);
+    await tester.tap(find.byTooltip('Play'));
+    await tester.tap(find.text('Two'));
+    expect(handler.calls, ['play One, Two from 0', 'play One, Two from 1']);
+
+    await tester.drag(find.text('Two'), const Offset(0, -500));
+    await tester.pumpAndSettle();
+    expect(find.text('2 songs, 6 minutes'), findsOneWidget);
+    expect(find.text('Based on the songs above'), findsOneWidget);
+    expect(find.text('Like them'), findsOneWidget);
+    expect(find.text('Two'), findsOneWidget);
+    expect(source.seeds, ['One', 'Two']);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('an artist opens with their songs and albums', (tester) async {

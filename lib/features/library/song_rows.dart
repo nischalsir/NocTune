@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../core/widgets/first_entrance.dart';
 import '../../data/models/track.dart';
+import '../home/home_shelves.dart' show homeInset;
 import 'library_selection.dart';
 import 'library_tiles.dart';
 import 'track_menu.dart';
@@ -24,6 +25,7 @@ class SongRows extends ConsumerWidget {
     this.playButtons = false,
     this.albumArtist,
     this.numbered = false,
+    this.divided = false,
   });
 
   final List<Track> tracks;
@@ -41,6 +43,9 @@ class SongRows extends ConsumerWidget {
   /// an artist other than [albumArtist].
   final bool numbered;
   final String? albumArtist;
+
+  /// Draws a thin line under each row.
+  final bool divided;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -91,7 +96,7 @@ class SongRows extends ConsumerWidget {
         }
         Widget row(BuildContext context, int index) {
           final track = tracks[index];
-          return EntranceItem(
+          final tile = EntranceItem(
             index: first + index,
             child: TrackTile(
               track: track,
@@ -107,6 +112,7 @@ class SongRows extends ConsumerWidget {
                   menu(anchor, track, button: button),
             ),
           );
+          return divided ? DividedRow(numbered: numbered, child: tile) : tile;
         }
 
         return numbered
@@ -119,4 +125,30 @@ class SongRows extends ConsumerWidget {
       },
     );
   }
+}
+
+/// A song's row with a thin line under it that starts where its words do,
+/// after its cover or its number.
+class DividedRow extends StatelessWidget {
+  const DividedRow({super.key, this.numbered = false, required this.child});
+
+  final bool numbered;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      child,
+      PositionedDirectional(
+        start: homeInset + (numbered ? 24 : 56) + 12,
+        end: homeInset,
+        bottom: 0,
+        height: 0.5,
+        child: ColoredBox(
+          color: Theme.of(context).colorScheme.onSurface
+              .withValues(alpha: 0.16),
+        ),
+      ),
+    ],
+  );
 }

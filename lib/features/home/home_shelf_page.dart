@@ -8,6 +8,7 @@ import '../../data/models/track.dart';
 import '../library/track_menu.dart';
 import '../playback/online_plays.dart';
 import '../search/online_results.dart' show showOnlineSongMenu;
+import 'home_feed_picks.dart';
 import 'home_mixes.dart';
 import 'home_picks.dart';
 import 'home_shelves.dart';
@@ -143,6 +144,15 @@ class TopPicksPage extends ConsumerWidget {
       for (final album in ref.watch(homeDayAlbumsProvider).value ?? const [])
         AlbumPick(album),
     ];
+    final online = ref.watch(homeFeedPicksProvider).value ?? const [];
+    final playlists = [
+      for (final item in online)
+        if (item.isPlaylist) OnlinePick(item),
+    ];
+    final found = [
+      for (final item in online)
+        if (item.isAlbum) OnlinePick(item),
+    ];
 
     List<Widget> group(String title, List<TopPick> picks) {
       final seeds = topPickSeeds(picks);
@@ -168,6 +178,8 @@ class TopPicksPage extends ConsumerWidget {
       slivers: [
         if (mixes.isNotEmpty) ...group('Made for You', mixes),
         if (albums.isNotEmpty) ...group('From your Library', albums),
+        if (playlists.isNotEmpty) ...group('Playlists', playlists),
+        if (found.isNotEmpty) ...group('Albums', found),
       ],
     );
   }

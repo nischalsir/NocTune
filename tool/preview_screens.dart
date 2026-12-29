@@ -43,6 +43,7 @@ import 'package:noctune/third_party/mornye/song_recognition.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:noctune/features/home/home_mixes.dart';
 import 'package:noctune/features/home/home_picks.dart';
+import 'package:noctune/features/home/top_picks_shelf.dart';
 import 'package:noctune/features/library/covers.dart';
 import 'package:noctune/features/library/scan/scan_controller.dart';
 import 'package:noctune/features/library/song_files.dart';
@@ -397,6 +398,51 @@ class _Searching extends _Installed {
   );
 }
 
+/// Reaches the internet, or here only this machine: tests are kept from it.
+class _RealHttp extends HttpOverrides {}
+
+/// A source with a front page, whose covers are served from [host].
+class _Fed extends _Searching {
+  const _Fed(super.covers);
+
+  @override
+  Future<List<ExtensionFeedSection>> browseFeed(String providerId) async => [
+    (
+      title: 'For you',
+      items: [
+        for (final title in const [
+          'Holiday Classical',
+          'Evening by the Harbour',
+          'Acoustic Morning',
+          'Rainy Day Jazz',
+          'Focus',
+        ])
+          _result(title, 'Open Catalogue', 'playlist'),
+        for (final title in const ['Harbour Songs', 'Neon Weather', 'Salt'])
+          _result(title, 'Aurora Vale', 'album'),
+      ],
+    ),
+  ];
+
+  @override
+  Future<ExtensionAlbumDetails?> getPlaylist({
+    required String providerId,
+    required String playlistId,
+  }) async => ExtensionAlbumDetails(
+    id: playlistId,
+    name: playlistId,
+    artist: '',
+    tracks: [..._songs, ..._songs],
+  );
+
+  @override
+  Future<List<ExtensionTrackResult>> relatedTracks(
+    String providerId,
+    List<Map<String, Object?>> seeds, {
+    int limit = 25,
+  }) async => _songs;
+}
+
 /// Three extensions: one with everything, one with an update, one that failed.
 class _Installed extends _Online {
   const _Installed();
@@ -414,6 +460,8 @@ class _Installed extends _Online {
         'description': 'Finds songs, albums and artists in an open catalogue.',
         'hasMetadataProvider': true,
         'hasCustomSearch': true,
+        'hasHomeFeed': true,
+        'hasRelatedTracks': true,
         'hasUrlHandler': true,
         'urlPatterns': ['catalogue.example'],
         'permissions': ['network:catalogue.example', 'storage'],
@@ -1244,6 +1292,104 @@ void main() {
         act: act,
       );
     }
+    // The cards of Top Picks and the pages behind them, under a status bar.
+    final host = (await tester.runAsync(() async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        final file = covers[int.parse(request.uri.pathSegments.last)];
+        request.response.add(File(file).readAsBytesSync());
+        await request.response.close();
+      });
+      return server;
+    }))!;
+    debugNetworkImageHttpClientProvider = () =>
+        HttpOverrides.runWithHttpOverrides(HttpClient.new, _RealHttp())
+          ..idleTimeout = Duration.zero;
+    Future<void> openPick(String label, {double scroll = 0}) async {
+      final card = find.bySemanticsLabel(RegExp(label));
+      while (card.evaluate().isEmpty || tester.getTopLeft(card).dx > 200) {
+        await tester.drag(find.byType(TopPicksShelf), const Offset(-130, 0));
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+      await tester.tap(card);
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 40)),
+        );
+      }
+      for (var left = scroll; left > 0; left -= 400) {
+        await tester.dragFrom(
+          const Offset(195, 600),
+          Offset(0, -math.min(left, 400.0)),
+        );
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 60)),
+          );
+        }
+      }
+    }
+
+    for (final (name, act) in <(String, Future<void> Function())>[
+      ('home', () async {}),
+      (
+        'home_more',
+        () async {
+          await tester.drag(find.byType(TopPicksShelf), const Offset(-520, 0));
+        },
+      ),
+      ('mix', () => openPick('^Favorites Mix')),
+      ('mix_scrolled', () => openPick('^Favorites Mix', scroll: 460)),
+      ('album', () => openPick('^Album Midnight')),
+      ('album_end', () => openPick('^Album Midnight', scroll: 480)),
+      ('album_foot', () => openPick('^Album Midnight', scroll: 2400)),
+      ('playlist', () => openPick('^Playlist Rainy')),
+      ('playlist_scrolled', () => openPick('^Playlist Rainy', scroll: 460)),
+      ('online_album', () => openPick('^Album Neon')),
+      (
+        'all',
+        () async {
+          await tester.tap(find.text('Top Picks for You'));
+        },
+      ),
+    ]) {
+      tester.view.padding = const FakeViewPadding(top: 96, bottom: 48);
+      await shoot(
+        'picks_$name',
+        child: const NocTuneApp(),
+        playing: tracks[0],
+        channel: _Fed([
+          for (var i = 0; i < covers.length; i++)
+            'http://127.0.0.1:${host.port}/$i',
+        ]),
+        overrides: [
+          tracksByIdsProvider.overrideWith(
+            (ref, ids) => [
+              for (final (index, track) in tracks.indexed)
+                Track(
+                  id: track.id,
+                  uri: track.uri,
+                  fileName: track.fileName,
+                  folder: track.folder,
+                  title: track.title,
+                  artist: track.artist,
+                  album: 'Album ${index % 4}',
+                  duration: track.duration,
+                  artPath: covers[index % 4 % covers.length],
+                  dateAdded: track.dateAdded,
+                  dateModified: track.dateModified,
+                ),
+            ],
+          ),
+        ],
+        act: act,
+      );
+    }
+    tester.view.padding = FakeViewPadding.zero;
+    debugNetworkImageHttpClientProvider = null;
+    await tester.runAsync(() => host.close(force: true));
     // Glass held, and glass on a page that is moving, under a status bar: it
     // must show what is behind it, where it is.
     for (final moment in const ['held', 'end', 'pushed', 'dragged']) {

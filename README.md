@@ -8,11 +8,11 @@ needs no account and shows no ads.
 
 ## Download
 
-**Latest version: 2.2.0** ([what's new](CHANGELOG.md))
+**Latest version: 2.3.0** ([what's new](CHANGELOG.md))
 
-- [NocTune-v2.2.0-arm64-v8a.apk](https://github.com/nischalsir/NocTune/releases/download/v2.2.0/NocTune-v2.2.0-arm64-v8a.apk):
+- [NocTune-v2.3.0-arm64-v8a.apk](https://github.com/nischalsir/NocTune/releases/download/v2.3.0/NocTune-v2.3.0-arm64-v8a.apk):
   for almost every phone, and the smaller download.
-- [NocTune-v2.2.0-universal.apk](https://github.com/nischalsir/NocTune/releases/download/v2.2.0/NocTune-v2.2.0-universal.apk):
+- [NocTune-v2.3.0-universal.apk](https://github.com/nischalsir/NocTune/releases/download/v2.3.0/NocTune-v2.3.0-universal.apk):
   if the other one does not install.
 
 It installs over an earlier version and keeps your library, playlists and
@@ -20,7 +20,8 @@ settings. Older versions are on the [Releases](../../releases) page.
 
 ## What it does
 
-- **Home:** Top Picks for You, what you played last, on the device or online,
+- **Home:** Top Picks for You, with your mixes, your albums and playlists
+  from online sources; what you played last, on the device or online;
   nine songs to start with one tap, and the newest songs. Edit Home sets
   which sections show and in what order, and albums, artists and playlists can
   be pinned.
@@ -31,6 +32,8 @@ settings. Older versions are on the [Releases](../../releases) page.
   browses by song, album, artist, genre and folder, with sorting, filters
   and a duplicates finder. A song's details, cover and loudness tags can be
   corrected, and a song can be shared, converted or deleted.
+- **Albums and mixes:** pages in the colour of their cover, with suggested
+  songs, more by the artist and albums of the same genre.
 - **Playlists:** your own, with a cover you choose; smart ones that fill
   themselves by rules you set; and ones read from playlist files. Songs you
   do not have go on a wishlist.
@@ -63,7 +66,9 @@ settings. Older versions are on the [Releases](../../releases) page.
 
 There is no account and there are no ads, and your music and recordings stay
 on the device. The network is used for what you search, play or open online,
-for covers, lyrics and extensions, and to look for updates. Identify Song
+for covers, lyrics and extensions, for the online cards on Home and the songs
+suggested on album and playlist pages, and to look for updates. Suggestions
+send the names of a few songs of that page to an online source. Identify Song
 sends a fingerprint of the sound, not the recording, to Shazam, and uses the
 microphone only while its page is listening.
 

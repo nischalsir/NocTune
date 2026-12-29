@@ -15,6 +15,7 @@ import '../library/track_menu.dart';
 import '../playback/playback_mapping.dart';
 import '../profile/profile_avatar.dart';
 import '../settings/settings_controller.dart';
+import 'home_feed_picks.dart';
 import 'home_layout_page.dart';
 import 'home_mixes.dart';
 import 'home_picks.dart';
@@ -45,9 +46,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  /// Library albums among the Top Picks.
-  static const _pickedAlbums = 3;
-
   void _open(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
@@ -157,10 +155,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       case HomePart.topPicks:
         final mixes = latest(ref.watch(libraryMixesProvider)) ?? const [];
         final albums = latest(ref.watch(homeDayAlbumsProvider)) ?? const [];
-        final picks = takeByTurns<TopPick>([
-          [for (final view in mixes) MixPick(view)],
-          [for (final album in albums.take(_pickedAlbums)) AlbumPick(album)],
-        ]);
+        final picks = topPicksOf(
+          mixes: mixes,
+          albums: albums,
+          // The rest does not wait for the internet.
+          online: ref.watch(homeFeedPicksProvider).value ?? const [],
+        );
         if (picks.isEmpty) return null;
         return HomeSection(
           key: const ValueKey('home-top-picks'),

@@ -8,8 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../core/format.dart';
 import '../../core/widgets/artwork.dart';
+import '../../core/widgets/cover_surface.dart';
 import '../../core/widgets/play_pause_icon.dart';
 import '../../data/models/track.dart';
+import '../../third_party/mornye/action_button.dart';
+import '../../third_party/mornye/collection_artwork.dart';
 import '../../third_party/mornye/search_rows.dart';
 import '../extensions/download_format_picker.dart';
 import '../extensions/extension_actions.dart';
@@ -18,9 +21,12 @@ import '../extensions/extension_models.dart';
 import '../home/home_shelves.dart';
 import '../home/taste_artists_shelf.dart';
 import '../library/collection_actions.dart';
+import '../library/collection_related.dart';
 import '../library/collection_screen.dart';
 import '../library/cover_viewer.dart';
 import '../library/library_page.dart';
+import '../library/share.dart';
+import '../library/song_rows.dart';
 import '../library/track_menu.dart';
 import '../library/wishlist.dart';
 import '../playback/playback_mapping.dart';
@@ -172,7 +178,7 @@ class _RowButton extends StatelessWidget {
   );
 }
 
-/// An album or artist found online.
+/// An album, playlist or artist found online.
 class OnlineCollectionRow extends StatelessWidget {
   const OnlineCollectionRow({super.key, required this.result, this.onOpened});
 
@@ -187,7 +193,7 @@ class OnlineCollectionRow extends StatelessWidget {
       if (result.isArtist)
         'Artist'
       else ...[
-        'Album',
+        result.isPlaylist ? 'Playlist' : 'Album',
         if (result.artist.isNotEmpty) result.artist,
       ],
       if (result.providerName.isNotEmpty) result.providerName,
@@ -209,6 +215,7 @@ class OnlineSongRow extends ConsumerWidget {
     this.onPlayed,
     this.number,
     this.margin = 12,
+    this.showSource = true,
   });
 
   final ExtensionTrackResult result;
@@ -220,6 +227,9 @@ class OnlineSongRow extends ConsumerWidget {
   /// Shown in place of the cover, on an album's page.
   final int? number;
   final double margin;
+
+  /// Names the source after the artist, where the page does not.
+  final bool showSource;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -302,6 +312,7 @@ class OnlineSongRow extends ConsumerWidget {
         _by(result),
         // An album's page names the source once, at its top.
         if (number == null &&
+            showSource &&
             result.artist.isNotEmpty &&
             result.providerName.isNotEmpty)
           result.providerName,
@@ -473,6 +484,7 @@ class _OnlinePage<T extends Object> extends ConsumerStatefulWidget {
     required this.tracks,
     required this.slivers,
     required this.end,
+    this.buttons,
   });
 
   final ExtensionTrackResult result;
@@ -490,6 +502,10 @@ class _OnlinePage<T extends Object> extends ConsumerStatefulWidget {
 
   /// The button after Play.
   final Widget Function(T loaded)? end;
+
+  /// Stand in place of all the buttons, given what plays the songs.
+  final List<Widget> Function(T loaded, void Function({bool shuffled}) play)?
+  buttons;
 
   @override
   ConsumerState<_OnlinePage<T>> createState() => _OnlinePageState<T>();
@@ -540,11 +556,47 @@ class _OnlinePageState<T extends Object> extends ConsumerState<_OnlinePage<T>> {
       140.0,
       280.0,
     );
-    return LibraryPage(
+    // A playlist's picture fills the top of its page, as a mix's do. An
+    // artist's page keeps the app's own colours.
+    final playlist = widget.result.isPlaylist;
+    void play({bool shuffled = false}) =>
+        _playOnline(context, ref, tracks, shuffled: shuffled);
+    final top = CollectionHeader(
+      title: title,
+      artwork: playlist ? [_coverOf(cover)] : null,
+      cover: _coverOf(cover),
+      coverSize: coverSize,
+      roundCover: widget.result.isArtist,
+      artist: artist,
+      details: [
+        ...details,
+        if (widget.result.providerName.isNotEmpty) widget.result.providerName,
+      ].join(' · '),
+      onShuffle: () => play(shuffled: true),
+      onPlay: tracks.isEmpty ? null : play,
+      end: loaded == null ? null : widget.end?.call(loaded),
+      buttons: loaded == null ? null : widget.buttons?.call(loaded, play),
+    );
+    final page = LibraryPage(
       title: title,
       largeTitle: false,
-      titleAt: coverSize + 62,
+      titleAt: playlist
+          ? fullArtworkTitleTop(context) -
+                MediaQuery.paddingOf(context).top -
+                LibraryPage.barHeight
+          : coverSize + 62,
+      artwork: playlist ? top : null,
       actions: [
+        if (tracks.isNotEmpty && !widget.result.isArtist)
+          (
+            icon: CupertinoIcons.share,
+            label: 'Share',
+            onPressed: (button) => sharePlaylist(
+              button,
+              name: title,
+              tracks: [for (final track in tracks) onlineTrackOf(ref, track)],
+            ),
+          ),
         if (tracks.isNotEmpty)
           (
             icon: CupertinoIcons.ellipsis,
@@ -573,25 +625,7 @@ class _OnlinePageState<T extends Object> extends ConsumerState<_OnlinePage<T>> {
           ),
       ],
       slivers: (context) => [
-        SliverToBoxAdapter(
-          child: CollectionHeader(
-            title: title,
-            cover: _coverOf(cover),
-            coverSize: coverSize,
-            roundCover: widget.result.isArtist,
-            artist: artist,
-            details: [
-              ...details,
-              if (widget.result.providerName.isNotEmpty)
-                widget.result.providerName,
-            ].join(' · '),
-            onShuffle: () => _playOnline(context, ref, tracks, shuffled: true),
-            onPlay: tracks.isEmpty
-                ? null
-                : () => _playOnline(context, ref, tracks),
-            end: loaded == null ? null : widget.end?.call(loaded),
-          ),
-        ),
+        if (!playlist) SliverToBoxAdapter(child: top),
         if (_error case final error?)
           SliverToBoxAdapter(
             child: MornyeSearchError(
@@ -608,10 +642,14 @@ class _OnlinePageState<T extends Object> extends ConsumerState<_OnlinePage<T>> {
           ...widget.slivers(loaded),
       ],
     );
+    return widget.result.isArtist
+        ? page
+        : CoverSurface(cover: _coverOf(cover), child: page);
   }
 }
 
-/// An album found online and its songs, which can be downloaded together.
+/// An album or playlist found online and its songs, which can be downloaded
+/// together.
 class OnlineAlbumPage extends ConsumerStatefulWidget {
   const OnlineAlbumPage({super.key, required this.album});
 
@@ -671,9 +709,15 @@ class _OnlineAlbumPageState extends ConsumerState<OnlineAlbumPage> {
     final album = widget.album;
     return _OnlinePage<ExtensionAlbumDetails>(
       result: album,
-      load: () => ref
-          .read(extensionChannelProvider)
-          .getAlbum(providerId: album.providerId, albumId: album.id),
+      load: () {
+        final channel = ref.read(extensionChannelProvider);
+        return album.isPlaylist
+            ? channel.getPlaylist(
+                providerId: album.providerId,
+                playlistId: album.id,
+              )
+            : channel.getAlbum(providerId: album.providerId, albumId: album.id);
+      },
       tracks: (loaded) => loaded.tracks,
       header: (loaded) {
         final artist = loaded?.artist ?? '';
@@ -688,7 +732,9 @@ class _OnlineAlbumPageState extends ConsumerState<OnlineAlbumPage> {
           cover: loaded == null || loaded.coverUrl.isEmpty
               ? album.coverUrl
               : loaded.coverUrl,
-          artist: artist.isNotEmpty
+          artist: album.isPlaylist
+              ? null
+              : artist.isNotEmpty
               ? artist
               : album.artist.isNotEmpty
               ? album.artist
@@ -712,24 +758,79 @@ class _OnlineAlbumPageState extends ConsumerState<OnlineAlbumPage> {
               label: 'Download album',
               onPressed: () => _downloadAll(loaded),
             ),
-      slivers: (loaded) => [
-        if (loaded.tracks.isEmpty)
-          const LibraryEmpty(
-            icon: CupertinoIcons.music_note,
-            title: 'No songs',
-            message: 'This album came back empty.',
-          )
-        else
+      buttons: !album.isPlaylist
+          ? null
+          : (loaded, play) => [
+              CollectionRoundButton(
+                icon: CupertinoIcons.play_fill,
+                label: 'Play',
+                onPressed: play,
+              ),
+              CollectionPill(
+                icon: CupertinoIcons.arrow_down_circle_fill,
+                label: _downloading ? 'Downloading…' : 'Download',
+                kind: MornyeActionKind.tonal,
+                onPressed: _downloading ? null : () => _downloadAll(loaded),
+              ),
+              CollectionRoundButton(
+                icon: CupertinoIcons.shuffle,
+                label: 'Shuffle',
+                onPressed: () => play(shuffled: true),
+              ),
+            ],
+      slivers: (loaded) {
+        final tracks = loaded.tracks;
+        if (tracks.isEmpty) {
+          return [
+            LibraryEmpty(
+              icon: CupertinoIcons.music_note,
+              title: 'No songs',
+              message: 'This ${album.itemType} came back empty.',
+            ),
+          ];
+        }
+        final artistId = tracks.first.raw['artist_id'];
+        final artist = loaded.artist.isNotEmpty ? loaded.artist : album.artist;
+        return [
           SliverList.builder(
-            itemCount: loaded.tracks.length,
-            itemBuilder: (context, index) => OnlineSongRow(
-              result: loaded.tracks[index],
-              queue: loaded.tracks,
-              number: index + 1,
-              margin: homeInset,
+            itemCount: tracks.length,
+            itemBuilder: (context, index) => DividedRow(
+              numbered: !album.isPlaylist,
+              child: OnlineSongRow(
+                result: tracks[index],
+                queue: tracks,
+                number: album.isPlaylist ? null : index + 1,
+                margin: homeInset,
+                showSource: false,
+              ),
             ),
           ),
-      ],
+          CollectionFooter(
+            released: album.isPlaylist ? null : loaded.releaseDate,
+            lengths: [for (final track in tracks) track.duration],
+          ),
+          CollectionEndSliver(
+            builder: (_) => [
+              CollectionSuggestionsSliver(
+                collection: 'online:${album.uniqueKey}',
+                tracks: [
+                  for (final track in tracks) onlineSuggestionSeed(track),
+                ],
+                source: album.providerId,
+              ),
+              if (!album.isPlaylist &&
+                  artistId is String &&
+                  artistId.isNotEmpty &&
+                  artist.isNotEmpty)
+                OnlineAlbumShelves(
+                  album: album,
+                  artistId: artistId,
+                  artist: artist,
+                ),
+            ],
+          ),
+        ];
+      },
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
+import '../../core/format.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/play_pause_icon.dart';
 import '../../core/widgets/press_scale.dart';
@@ -56,8 +57,8 @@ class TrackTile extends StatelessWidget {
   /// Ends the row in place of the menu button, such as a download button.
   final Widget? action;
 
-  /// Shown in place of the cover, on an album's own page. Zero for a track
-  /// that has none.
+  /// Shown in place of the cover, on an album's own page, where the track's
+  /// length follows its title. Zero for a track that has none.
   final int? number;
 
   /// The line under the title.
@@ -168,14 +169,31 @@ class TrackTile extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            track.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w500,
-                              color: isCurrent ? colors.primary : null,
-                            ),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            spacing: 8,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  track.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: text.bodyLarge?.copyWith(
+                                    fontWeight: FontWeight.w500,
+                                    color: isCurrent ? colors.primary : null,
+                                  ),
+                                ),
+                              ),
+                              if (number != null &&
+                                  track.duration > Duration.zero)
+                                Text(
+                                  formatDuration(track.duration),
+                                  style: text.bodySmall?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                            ],
                           ),
                           if (showArtist) ...[
                             const SizedBox(height: 2),
