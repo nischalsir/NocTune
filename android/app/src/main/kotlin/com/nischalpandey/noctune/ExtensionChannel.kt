@@ -92,6 +92,13 @@ class ExtensionChannel(private val context: Context) : MethodChannel.MethodCallH
                         runtime.updateExtensionsFromRegistry(id)
                         runtime.listExtensions()
                     }
+                    "setRepositoryExtensions" -> {
+                        val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                        runtime.setRepositoryExtensions(
+                            (args["extensions"] as? List<*>)?.filterIsInstance<Map<*, *>>() ?: emptyList()
+                        )
+                        runtime.listExtensions()
+                    }
                     "search" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
                         val query = args["query"] as? String ?: ""

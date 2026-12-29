@@ -1,131 +1,134 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../core/audio_format.dart';
 import '../../core/format.dart';
-import '../../core/theme/noc_palette.dart';
+import '../../core/widgets/noc_dialog.dart';
+import '../../core/widgets/pill_button.dart';
 import '../../data/models/track.dart';
+import '../../data/repositories/library_repository.dart';
+import '../playback/analysis/audio_analysis.dart';
 import '../playback/playback_mapping.dart';
+import '../playback/playing_track_menu.dart' show openGroupOf;
+import 'collection_actions.dart';
 import 'delete_track.dart';
 import 'playlist_dialogs.dart';
+import 'share.dart';
+import 'song_files.dart';
+import 'song_info_sheet.dart';
+import 'song_tools.dart';
 
-/// Opens the actions for one track. Pass [playlistId] when the track is shown
-/// inside a playlist, to offer removing it from that playlist.
+/// Opens the actions for one track: under a card lifted from the row or
+/// cover [context] belongs to, or, with [button], out of that button. Pass
+/// [playlistId] when the track is shown inside a playlist, to offer removing
+/// it from that playlist, and [onSelect] where several can be picked.
 Future<void> showTrackMenu(
   BuildContext context,
   WidgetRef ref,
   Track track, {
   int? playlistId,
+  bool button = false,
+  VoidCallback? onSelect,
 }) {
   final handler = ref.read(audioHandlerProvider);
   final repository = ref.read(libraryRepositoryProvider);
-  final messenger = ScaffoldMessenger.of(context);
+  final openAlbum = openGroupOf(ref, track, TrackGroup.album);
+  final openArtist = openGroupOf(ref, track, TrackGroup.artist);
 
-  void confirm(String message) {
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void confirm(String message) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
 
-  return showModalBottomSheet<void>(
-    context: context,
-    // Above the navigation bar and mini-player, not inside the library tab.
-    useRootNavigator: true,
-    showDragHandle: true,
-    isScrollControlled: true,
-    backgroundColor: context.noc.glassSolid,
-    builder: (sheetContext) => SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(
-                track.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                track.displayArtist,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.playlist_play_rounded),
-              title: const Text('Play next'),
-              onTap: () {
-                handler.playNext(track);
-                Navigator.of(sheetContext).pop();
-                confirm('Playing next: ${track.title}');
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.queue_music_rounded),
-              title: const Text('Add to queue'),
-              onTap: () {
-                handler.addQueueItem(mediaItemFromTrack(track));
-                Navigator.of(sheetContext).pop();
-                confirm('Added to queue: ${track.title}');
-              },
-            ),
-            ListTile(
-              leading: Icon(
-                track.isFavorite
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-              ),
-              title: Text(
-                track.isFavorite
-                    ? 'Remove from favourites'
-                    : 'Add to favourites',
-              ),
-              onTap: () {
-                repository.setFavorite(track.id, favorite: !track.isFavorite);
-                Navigator.of(sheetContext).pop();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.playlist_add_rounded),
-              title: const Text('Add to playlist…'),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                showAddToPlaylist(context, ref, track);
-              },
-            ),
-            if (playlistId != null)
-              ListTile(
-                leading: const Icon(Icons.playlist_remove_rounded),
-                title: const Text('Remove from this playlist'),
-                onTap: () {
-                  repository.removeFromPlaylist(playlistId, track.id);
-                  Navigator.of(sheetContext).pop();
-                },
-              ),
-            ListTile(
-              leading: const Icon(Icons.info_outline_rounded),
-              title: const Text('Details'),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                showTrackDetails(context, track);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.delete_outline_rounded),
-              title: const Text('Delete from device'),
-              iconColor: Theme.of(sheetContext).colorScheme.error,
-              textColor: Theme.of(sheetContext).colorScheme.error,
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                deleteTrack(context, ref, track);
-              },
-            ),
-          ],
+  return showLibraryMenu(
+    context,
+    card: button
+        ? null
+        : (
+            artPath: track.artPath,
+            title: track.title,
+            subtitle: track.displayArtist,
+            caption: track.album,
+          ),
+    groups: [
+      [
+        libraryAction(CupertinoIcons.text_insert, 'Play next', () {
+          handler.playNext(track);
+          confirm('Playing next: ${track.title}');
+        }),
+        libraryAction(CupertinoIcons.text_append, 'Add to queue', () {
+          handler.addQueueItem(mediaItemFromTrack(track));
+          confirm('Added to queue: ${track.title}');
+        }),
+      ],
+      [
+        libraryAction(
+          track.isFavorite ? CupertinoIcons.heart_slash : CupertinoIcons.heart,
+          track.isFavorite ? 'Remove from favourites' : 'Add to favourites',
+          () => repository.setFavorite(track.id, favorite: !track.isFavorite),
         ),
-      ),
-    ),
+        libraryAction(
+          CupertinoIcons.text_badge_plus,
+          'Add to playlist…',
+          () => showAddToPlaylist(context, ref, track),
+        ),
+        if (playlistId != null)
+          libraryAction(
+            CupertinoIcons.minus_circle,
+            'Remove from this playlist',
+            () => repository.removeFromPlaylist(playlistId, track.id),
+          ),
+        if (onSelect != null)
+          libraryAction(CupertinoIcons.checkmark_circle, 'Select', onSelect),
+      ],
+      [
+        if (openAlbum != null)
+          libraryAction(
+            CupertinoIcons.square_stack,
+            'Go to album',
+            openAlbum,
+            detail: track.album,
+          ),
+        if (openArtist != null)
+          libraryAction(
+            CupertinoIcons.music_mic,
+            'Go to artist',
+            openArtist,
+            detail: track.artist,
+          ),
+        libraryAction(
+          CupertinoIcons.share,
+          'Share…',
+          () => shareTrack(context, track),
+        ),
+        libraryAction(
+          CupertinoIcons.info,
+          'Details',
+          () => showTrackDetails(context, track),
+        ),
+        if (SongFiles.canChange(track))
+          libraryAction(
+            CupertinoIcons.pencil,
+            'Edit song info…',
+            () => editSongInfo(context, ref, track),
+          ),
+        if (AudioAnalysisService.supports(track))
+          libraryAction(
+            CupertinoIcons.wrench,
+            'File tools…',
+            () => showSongTools(context, ref, [track]),
+          ),
+      ],
+      [
+        libraryAction(
+          CupertinoIcons.delete,
+          'Delete from device',
+          () => deleteTrack(context, ref, track),
+          destructive: true,
+        ),
+      ],
+    ],
   );
 }
 
@@ -146,37 +149,28 @@ void showTrackDetails(BuildContext context, Track track) {
     ('File', track.fileName),
     ('Folder', track.folder),
   ];
-  showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Track details'),
-      content: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (label, value) in rows)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label.toUpperCase(),
-                      style: Theme.of(context).textTheme.labelSmall,
-                    ),
-                    SelectableText(value),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
+  showNocDialog<void>(
+    context,
+    builder: (context) => NocDialogCard(
+      title: 'Track details',
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
-        ),
+        PillButton(label: 'Close', onTap: () => Navigator.of(context).pop()),
+      ],
+      children: [
+        for (final (label, value) in rows)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label.toUpperCase(),
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+                SelectableText(value),
+              ],
+            ),
+          ),
       ],
     ),
   );

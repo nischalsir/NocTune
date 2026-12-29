@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/widgets/noc_dialog.dart';
+import '../../core/widgets/pill_button.dart';
 
 const _keyPrefix = 'lyrics_offset_';
 
@@ -43,8 +45,8 @@ final lyricsOffsetOfProvider = Provider.family<int, int>(
 /// Lets the user nudge when lyrics are highlighted for one track. The seek
 /// bar and playback are unaffected.
 Future<void> showLyricsOffsetDialog(BuildContext context, int trackId) =>
-    showDialog<void>(
-      context: context,
+    showNocDialog<void>(
+      context,
       builder: (_) => _LyricsOffsetDialog(trackId: trackId),
     );
 
@@ -60,73 +62,57 @@ class _LyricsOffsetDialog extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
 
     Widget step(String label, int delta) => Expanded(
-      child: OutlinedButton(
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
-        ),
-        onPressed: () => controller.set(trackId, offset + delta),
-        child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
+      child: PillButton(
+        label: label,
+        onTap: () => controller.set(trackId, offset + delta),
       ),
     );
 
-    return AlertDialog(
-      title: const Text('Lyrics sync offset'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              "Nudges the highlight when a file's timestamps run early or "
-              'late. + shows lyrics early (fixes late lyrics), − delays '
-              'them. The seek bar is unaffected.',
-              style: text.bodyMedium,
-            ),
-            const SizedBox(height: 8),
-            Center(
-              child: Text(
-                offset == 0
-                    ? '0 ms (off)'
-                    : '${offset > 0 ? '+' : ''}$offset ms',
-                style: text.titleMedium,
-              ),
-            ),
-            Slider(
-              value: offset.toDouble(),
-              min: -kMaxLyricsOffsetMs.toDouble(),
-              max: kMaxLyricsOffsetMs.toDouble(),
-              divisions: 200,
-              semanticFormatterCallback: (value) => '${value.round()} ms',
-              onChanged: (value) => controller.set(trackId, value.round()),
-            ),
-            Row(
-              children: [
-                step('−1s', -1000),
-                const SizedBox(width: 4),
-                step('−250ms', -250),
-                const SizedBox(width: 4),
-                step('+250ms', 250),
-                const SizedBox(width: 4),
-                step('+1s', 1000),
-              ],
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: offset == 0
-                    ? null
-                    : () => controller.set(trackId, 0),
-                icon: const Icon(Icons.refresh, size: 15),
-                label: const Text('Reset'),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return NocDialogCard(
+      title: 'Lyrics sync offset',
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Done'),
+        PillButton(
+          label: 'Done',
+          filled: true,
+          onTap: () => Navigator.of(context).pop(),
+        ),
+        PillButton(
+          icon: Icons.refresh,
+          label: 'Reset',
+          onTap: offset == 0 ? null : () => controller.set(trackId, 0),
+        ),
+      ],
+      children: [
+        const Text(
+          "Nudges the highlight when a file's timestamps run early or "
+          'late. + shows lyrics early (fixes late lyrics), − delays '
+          'them. The seek bar is unaffected.',
+        ),
+        const SizedBox(height: 8),
+        Center(
+          child: Text(
+            offset == 0 ? '0 ms (off)' : '${offset > 0 ? '+' : ''}$offset ms',
+            style: text.titleMedium,
+          ),
+        ),
+        Slider(
+          value: offset.toDouble(),
+          min: -kMaxLyricsOffsetMs.toDouble(),
+          max: kMaxLyricsOffsetMs.toDouble(),
+          divisions: 200,
+          semanticFormatterCallback: (value) => '${value.round()} ms',
+          onChanged: (value) => controller.set(trackId, value.round()),
+        ),
+        Row(
+          children: [
+            step('−1s', -1000),
+            const SizedBox(width: 4),
+            step('−250ms', -250),
+            const SizedBox(width: 4),
+            step('+250ms', 250),
+            const SizedBox(width: 4),
+            step('+1s', 1000),
+          ],
         ),
       ],
     );

@@ -37,22 +37,68 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Mornye
+
+The daily mixes, the ranking behind them, the mix cards, the page and button
+motion, the full player's layout, background, controls, queue, swipes and
+menus, the way it grows out of the mini-player, the mini-player's moving
+titles, the lyrics' motion, fades and countdown dots, the lyric line and the
+lossless mark on the player, and the saved order of Home (the files in
+`lib/third_party/mornye/`, `assets/images/lossless_mark.png` and
+`assets/shaders/mornye_banner_silk.frag`), and Home's layout, the page that
+arranges it and the text sizes (`home_layout_page.dart`, `home_picks.dart`,
+`home_shelves.dart` and `top_picks_shelf.dart` in
+`lib/features/home/`, and `lib/core/theme/mornye_text_theme.dart`), the
+dialogs (`lib/core/widgets/noc_dialog.dart`), and the audio info sheet with
+its analysis (`audio_info_sheet.dart` and the `analysis` folder in
+`lib/features/playback/`, and on Android the `analysis` package,
+`AudioAnalysisChannel.kt` and `AudioRouteChannel.kt`), and Settings' rows,
+list, search, log and About card (`settings_screen.dart`,
+`pages/logs_page.dart` and `pages/about_page.dart` in
+`lib/features/settings/`), the Extensions pages (`extensions_screen.dart`,
+`extension_detail_page.dart`, `extension_priority_page.dart`,
+`extension_repo_screen.dart`, `extension_repositories.dart` and
+`extension_repositories_page.dart` in `lib/features/extensions/`) and how they
+check on an extension's services, song recognition with its fingerprint
+(`lib/features/recognition/` and `test/recognition/music_signature_test.dart`),
+the Library's
+first page (`lib/features/library/library_screen.dart`), rows, fast scroller
+and selection panel, the Rewind (`lib/third_party/mornye/rewind/` and
+`lib/features/rewind/rewind.dart`), the Search page (`search_screen.dart`
+and `search_results.dart` in `lib/features/search/`), autoplay, the sleep
+timer, the volume levelling and the speed and pitch controls (`autoplay.dart`,
+`sleep_timer.dart`, `sleep_timer_sheet.dart`, `volume_leveller.dart` and
+`tempo_sheet.dart` in `lib/features/playback/`), the smart playlist editor
+(`smart_playlist_editor.dart` and `smart_rule_sheet.dart` in
+`lib/features/library/`), what autoplay learns, AutoMix, the songs' own volume
+and tempo (`autoplay_learning.dart`, `auto_mixer.dart`, `gain_sheet.dart`,
+`song_bpm.dart`, `bpm_controls.dart` and part of `playback_mapping.dart` in
+`lib/features/playback/`, and `auto_mix_rows.dart` and `autoplay_rows.dart` in
+`lib/features/settings/pages/`), sharing, the cover viewer and the lyrics card
+(`share.dart` and `cover_viewer.dart` in `lib/features/library/`, and
+`lib/features/lyrics/lyrics_share_screen.dart`), the song info editor
+(`lib/features/library/song_info_sheet.dart`), the reading of playlist files,
+the home-screen widget (`lib/features/playback/player_widget.dart`, and on
+Android the `widget` package with the `widget_*`, `ic_widget_*` and
+`ic_notification_shuffle*` resources), playing on when headphones connect,
+automatic backups, the animation speed, the messages on glass, and what is
+pinned to Home
+(`home_pins.dart` and `home_pins_shelf.dart` in `lib/features/home/`) are taken
+from [Mornye](https://github.com/zarzet/Mornye). Copyright 2026 zarzet. They are used under the GNU
+Lesser General Public License version 3 only, and stay under it here. Each
+file's header says what was changed. The licence texts are in
+`lib/third_party/mornye/LICENSE` (LGPL) and `lib/third_party/mornye/COPYING`
+(GPL), and together in `assets/licenses/Mornye-LGPL-3.0.txt`.
+
 ## Inter
 
-`assets/fonts/InterVariable.ttf`, the typeface of the navigation bar.
+`assets/fonts/InterVariable.ttf`, the typeface of the app.
 Copyright (c) 2016 The Inter Project Authors. SIL Open Font License 1.1;
 full text in `assets/licenses/Inter-OFL.txt`.
 
-## Google Sans Flex
-
-`assets/fonts/GoogleSansFlex.ttf`, the typeface of the home feed and the
-lyrics view. Copyright 2015 Google LLC. SIL Open Font License 1.1; full text
-in `assets/licenses/GoogleSansFlex-OFL.txt`. "Google Sans" is a trademark of
-Google LLC.
-
 ## FFmpeg
 
-On Android, the FFmpeg decoder offered under Settings > Audio > Decoder is
+On Android, the FFmpeg decoder offered under Settings > Playback > Decoder is
 [FFmpeg](https://ffmpeg.org) 6.0 (branch `release/6.0`, commit
 `b37bf81a7a9782438e4fe06a249329e279694494`), used under the GNU Lesser
 General Public License version 2.1. It is built without any GPL or nonfree

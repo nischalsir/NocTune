@@ -1,7 +1,6 @@
 // Copied from SpotiFLAC-Mobile (https://github.com/zarzet/SpotiFLAC-Mobile),
 // Copyright (c) 2026 zarzet, MIT licence. See LICENSE in this folder.
-// Changes for NocTune: imports, app-specific hooks, and the height of the
-// mini-player row (58 instead of 48, so the cover has room around it), and
+// Changes for NocTune: imports, app-specific hooks, and
 // the folded bar's right-hand button is named after the last destination
 // rather than always "Search". The fold is NocTune's own: the bar parts in
 // the middle and each half draws back into the round button at its side,
@@ -371,14 +370,14 @@ class _MornyeBottomBarState extends ConsumerState<MornyeBottomBar>
                                   SizedBox(
                                     width: 60 * amount,
                                     height: hasPlayer
-                                        ? kMiniPlayerHeight - 6 * amount
+                                        ? kMiniPlayerHeight + 4 * amount
                                         : 52,
                                   ),
                                   Expanded(child: player),
                                   SizedBox(
                                     width: 60 * amount,
                                     height: hasPlayer
-                                        ? kMiniPlayerHeight - 6 * amount
+                                        ? kMiniPlayerHeight + 4 * amount
                                         : 52,
                                   ),
                                 ],

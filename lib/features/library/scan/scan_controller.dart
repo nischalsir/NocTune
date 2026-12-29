@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../app/providers.dart';
+import '../../../core/app_log.dart';
+import '../../settings/settings_controller.dart';
 import 'discovered_file.dart';
 import 'library_permission.dart';
 import 'library_scanner.dart';
@@ -65,8 +67,17 @@ class ScanController extends Notifier<ScanState> {
   @override
   ScanState build() => const ScanIdle();
 
-  /// Scans the device, asking for storage access first if needed.
-  Future<void> scan() async {
+  static const _lastScanKey = 'last_library_scan';
+
+  /// When a scan last went through the whole device, or null.
+  DateTime? get lastScanAt {
+    final at = ref.read(sharedPreferencesProvider).getInt(_lastScanKey);
+    return at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
+  }
+
+  /// Scans the device, asking for storage access first if needed. With
+  /// [full], files that haven't changed are read again too.
+  Future<void> scan({bool full = false}) async {
     if (state is ScanRunning) return;
     final access = await ref.read(libraryPermissionProvider).request();
     if (access != LibraryAccess.granted) {
@@ -75,13 +86,16 @@ class ScanController extends Notifier<ScanState> {
       );
       return;
     }
-    await _run();
+    await _run(full: full);
   }
 
-  /// Picks up new and changed files at launch, but only if access was already
-  /// granted: the app never opens with a permission prompt.
+  /// Picks up new and changed files at launch, as often as the user wants,
+  /// but only if access was already granted: the app never opens with a
+  /// permission prompt.
   Future<void> refreshIfPermitted() async {
     if (state is ScanRunning) return;
+    final autoScan = ref.read(settingsProvider).autoScan;
+    if (!autoScan.isDue(lastScanAt, DateTime.now())) return;
     final access = await ref.read(libraryPermissionProvider).check();
     if (access == LibraryAccess.granted) await _run();
   }
@@ -114,22 +128,36 @@ class ScanController extends Notifier<ScanState> {
     await _run();
   }
 
-  Future<void> _run() async {
+  Future<void> _run({bool full = false}) async {
     state = const ScanRunning(0, 0);
     try {
       final summary = await ref
           .read(libraryScannerProvider)
           .scan(
+            full: full,
             onProgress: (progress) =>
                 state = ScanRunning(progress.processed, progress.total),
           );
+      if (!summary.cancelled) {
+        await ref
+            .read(sharedPreferencesProvider)
+            .setInt(_lastScanKey, DateTime.now().millisecondsSinceEpoch);
+      }
+      AppLog.instance.info(
+        'Library',
+        'Scan ${summary.cancelled ? 'cancelled' : 'finished'}: '
+            '${summary.total} files, ${summary.scanned} read, '
+            '${summary.removed} removed',
+      );
       state = ScanIdle(summary);
     } on PlatformException catch (error) {
       state = error.code == 'permission_denied'
           ? const ScanNeedsPermission(permanentlyDenied: false)
           : ScanFailed(error.message ?? "The device's music couldn't be read.");
+      AppLog.instance.error('Library', 'Scan stopped: ${error.message}');
     } on FileSystemException catch (error) {
       state = ScanFailed("Scan stopped: ${error.message}");
+      AppLog.instance.error('Library', 'Scan stopped: ${error.message}');
     }
   }
 }

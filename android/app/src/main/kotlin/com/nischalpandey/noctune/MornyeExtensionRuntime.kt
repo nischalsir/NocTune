@@ -69,6 +69,9 @@ class MornyeExtensionRuntime(private val context: Context) {
     private val searchPool = java.util.concurrent.Executors.newCachedThreadPool()
     private val activeProgressCallback = ThreadLocal<((Int) -> Unit)?>()
     private val activeDownloadTrack = ThreadLocal<Map<String, Any?>?>()
+
+    /** Whether the service behind this thread's download asked for a verification. */
+    private val verificationAsked = ThreadLocal<Boolean>()
     private val downloadNotificationSeq = java.util.concurrent.atomic.AtomicInteger(4000)
 
     @Volatile
@@ -109,6 +112,11 @@ class MornyeExtensionRuntime(private val context: Context) {
     private val latestRegistryVersions = ConcurrentHashMap<String, String>()
     private val latestRegistryUrls = ConcurrentHashMap<String, String>()
 
+    /** An extension of a repository the user added. */
+    private data class OfferedExtension(val version: String, val downloadUrl: String, val sha256: String)
+
+    @Volatile private var offeredExtensions: Map<String, OfferedExtension> = emptyMap()
+
     private val bundledAssetMap = linkedMapOf(
         "deezer" to "deezer.sflx",
         "tidal-web" to "tidal-web.sflx",
@@ -138,12 +146,23 @@ class MornyeExtensionRuntime(private val context: Context) {
         }
     }
 
+    /** Bundled extensions the user removed, which stay out until installed again. */
+    private fun removedBundled(): Set<String> =
+        statePrefs.getStringSet("removed_bundled", emptySet()) ?: emptySet()
+
+    private fun setBundledRemoved(id: String, removed: Boolean) {
+        if (id !in bundledAssetMap) return
+        val ids = removedBundled()
+        statePrefs.edit().putStringSet("removed_bundled", if (removed) ids + id else ids - id).apply()
+    }
+
     private fun ensureBundledLoaded() {
-        val needsReload = synchronized(lock) { extensions.size < bundledAssetMap.size }
+        val expected = bundledAssetMap.size - removedBundled().size
+        val needsReload = synchronized(lock) { extensions.size < expected }
         if (needsReload) {
             installBundledAssetExtensions()
             synchronized(lock) {
-                if (extensions.size < bundledAssetMap.size) {
+                if (extensions.size < expected) {
                     reloadInstalledLocked()
                 }
             }
@@ -193,7 +212,9 @@ class MornyeExtensionRuntime(private val context: Context) {
     private fun installBundledAssetExtensions() {
         runCatching {
             var anyUnpacked = false
+            val removed = removedBundled()
             for ((extId, assetName) in bundledAssetMap) {
+                if (extId in removed) continue
                 val targetDir = File(installedDir, extId)
                 val manifestFile = File(targetDir, "manifest.json")
                 val indexFile = File(targetDir, "index.js")
@@ -287,6 +308,29 @@ class MornyeExtensionRuntime(private val context: Context) {
     }
 
     /**
+     * Takes the extensions of the repositories the user added, in place of
+     * those it was given before. The built-in ones only come from their own
+     * repository.
+     */
+    fun setRepositoryExtensions(entries: List<Map<*, *>>) {
+        val offered = mutableMapOf<String, OfferedExtension>()
+        for (entry in entries) {
+            val id = entry["id"] as? String ?: continue
+            val url = entry["downloadUrl"] as? String ?: continue
+            if (id in bundledAssetMap || !url.startsWith("https://")) continue
+            offered[id] = OfferedExtension(
+                version = entry["version"] as? String ?: "",
+                downloadUrl = url,
+                sha256 = entry["sha256"] as? String ?: "",
+            )
+        }
+        offeredExtensions = offered
+    }
+
+    private fun latestVersionOf(id: String): String =
+        latestRegistryVersions[id] ?: offeredExtensions[id]?.version ?: ""
+
+    /**
      * Updates a specific extension ([targetId]) or all extensions from the
      * official Mornye Unified Registry (`registry-unified.json`), preserving
      * each extension's enabled state and user settings.
@@ -298,22 +342,31 @@ class MornyeExtensionRuntime(private val context: Context) {
         } else {
             val currentList = synchronized(lock) { extensions.values.toList() }
             val outdated = currentList.filter { ext ->
-                val latest = latestRegistryVersions[ext.id]
-                !latest.isNullOrBlank() && compareSemver(latest, ext.version) > 0
+                val latest = latestVersionOf(ext.id)
+                latest.isNotBlank() && compareSemver(latest, ext.version) > 0
             }.map { it.id }
-            if (outdated.isNotEmpty()) outdated else latestRegistryUrls.keys.toList()
+            if (outdated.isNotEmpty()) outdated else latestRegistryUrls.keys - removedBundled()
         }
+        // Without a connection, the bundled copy comes back instead.
+        if (!targetId.isNullOrBlank()) setBundledRemoved(targetId.trim(), false)
         for (id in idsToUpdate) {
+            val offered = offeredExtensions[id].takeIf { !latestRegistryUrls.containsKey(id) }
             val dlUrl = latestRegistryUrls[id]
                 ?: bundledAssetMap[id]?.let {
                     "https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/extensions/$it"
                 }
+                ?: offered?.downloadUrl
                 ?: continue
             val wasEnabled = synchronized(lock) {
                 extensions[id]?.enabled ?: statePrefs.getBoolean("enabled_$id", id != "jellyfin")
             }
             runCatching {
                 val pkgBytes = httpRequestBytes(dlUrl, "GET", null, mapOf("User-Agent" to "NocTune/2.0.0")).body
+                if (offered != null && offered.sha256.isNotEmpty()) {
+                    val sum = MessageDigest.getInstance("SHA-256").digest(pkgBytes)
+                        .joinToString("") { "%02x".format(it) }
+                    require(sum == offered.sha256) { "The download of $id is not what its repository lists" }
+                }
                 val tmp = File(tempDir, "upd_${System.nanoTime()}_$id.sflx")
                 try {
                     tmp.writeBytes(pkgBytes)
@@ -497,6 +550,7 @@ class MornyeExtensionRuntime(private val context: Context) {
                 rootSource.copyRecursively(targetDir, overwrite = true)
                 // Enable newly installed extensions by default.
                 statePrefs.edit().putBoolean("enabled_$extId", true).apply()
+                setBundledRemoved(extId, false)
                 reloadInstalledLocked()
             }
             return extId
@@ -673,6 +727,7 @@ class MornyeExtensionRuntime(private val context: Context) {
             File(installedDir, id).deleteRecursively()
             File(dataDir, id).deleteRecursively()
             statePrefs.edit().remove("enabled_$id").apply()
+            setBundledRemoved(id, true)
         }
     }
 
@@ -683,7 +738,7 @@ class MornyeExtensionRuntime(private val context: Context) {
             val iconFile = listOf("icon.png", "icon.jpg", "icon.jpeg", "icon.webp")
                 .map { File(ext.dir, it) }
                 .firstOrNull { it.isFile }
-            val latestVer = latestRegistryVersions[ext.id] ?: ""
+            val latestVer = latestVersionOf(ext.id)
             val currentSettings = loadExtensionSettingsMap(ext)
             val settingsList = mutableListOf<Map<String, Any?>>()
             for (i in 0 until ext.settingsSchema.length()) {
@@ -753,11 +808,33 @@ class MornyeExtensionRuntime(private val context: Context) {
                 "hasCustomSearch" to ext.hasCustomSearch,
                 "hasUrlHandler" to ext.hasUrlHandler,
                 "searchPlaceholder" to ext.searchPlaceholder,
+                "urlPatterns" to ext.urlPatterns,
+                "permissions" to declaredPermissions(ext.manifestJson),
+                "serviceHealth" to jsonToKotlin(
+                    ext.manifestJson.optJSONArray("serviceHealth")
+                        ?: ext.manifestJson.optJSONArray("service_health")
+                        ?: JSONArray()
+                ),
                 "settings" to settingsList,
                 "qualityOptions" to qualities,
             )
         }
         }
+    }
+
+    /** What the manifest says the extension uses, as `network:<host>`, `network:http`, `storage` and `file`. */
+    private fun declaredPermissions(manifest: JSONObject): List<String> {
+        val declared = manifest.optJSONObject("permissions") ?: return emptyList()
+        val result = mutableListOf<String>()
+        declared.optJSONArray("network")?.let { hosts ->
+            for (i in 0 until hosts.length()) {
+                hosts.optString(i).trim().takeIf { it.isNotEmpty() }?.let { result.add("network:$it") }
+            }
+        }
+        if (declared.optBoolean("allowHttp")) result.add("network:http")
+        if (declared.optBoolean("storage")) result.add("storage")
+        if (declared.optBoolean("file")) result.add("file")
+        return result
     }
 
     fun getExtensionSettings(id: String): Map<String, Any?> = synchronized(lock) {
@@ -1032,7 +1109,10 @@ class MornyeExtensionRuntime(private val context: Context) {
             if (tracks.isNotEmpty()) {
                 return mapOf(
                     "type" to (res["type"]?.toString() ?: "tracks"),
-                    "name" to (res["name"]?.toString() ?: ""),
+                    "name" to (
+                        listOf(res, res["album"], res["playlist"], res["artist"])
+                            .firstNotNullOfOrNull { (it as? Map<*, *>)?.get("name") as? String } ?: ""
+                        ),
                     "providerId" to ext.id,
                     "providerName" to ext.displayName,
                     "tracks" to tracks,
@@ -1630,6 +1710,7 @@ class MornyeExtensionRuntime(private val context: Context) {
 
         activeProgressCallback.set(reportProgress)
         activeDownloadTrack.set(track)
+        verificationAsked.set(false)
         val attempt = try {
             runCatching {
                 val settings = loadExtensionSettingsMap(ext)
@@ -1910,6 +1991,17 @@ class MornyeExtensionRuntime(private val context: Context) {
                     "providerId" to ext.id,
                     "providerName" to ext.displayName,
                 )
+            }
+            if (verificationAsked.get() == true) {
+                val errMsg = "${ext.displayName} needs a verification NocTune doesn't support. " +
+                    "Choose another provider."
+                postDownloadFinishedNotification(
+                    notificationId = notificationId,
+                    title = "Download failed: $title",
+                    subtitle = errMsg,
+                    success = false,
+                )
+                throw IllegalStateException(errMsg)
             }
         }
 
@@ -3096,6 +3188,9 @@ class MornyeExtensionRuntime(private val context: Context) {
                                 sessionFile.writeText(sessionObj.toString(), StandardCharsets.UTF_8)
                                 return true
                             }
+                            verificationAsked.set(true)
+                        } else if (bootResp.status in setOf(401, 403, 428)) {
+                            verificationAsked.set(true)
                         }
                         return false
                     }
@@ -3202,6 +3297,7 @@ class MornyeExtensionRuntime(private val context: Context) {
                     }
 
                     val respText = String(resp.body, StandardCharsets.UTF_8)
+                    if (resp.status == 428) verificationAsked.set(true)
                     val headersObj = JSONObject()
                     for ((k, v) in resp.headers) {
                         headersObj.put(k, v)

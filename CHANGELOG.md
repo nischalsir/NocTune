@@ -9,6 +9,49 @@ Release channels:
 - **Pre-release**: passes the automated checks, not yet confirmed on a device.
 - **Stable**: also confirmed on a real device.
 
+## 2.2.0 (build 29) - 2026-12-29
+
+The whole app has a new look, with many new functions. Published at the
+owner's request. The owner confirmed Search, Recently Played with online songs,
+Identify Song and the download messages on a phone. The home-screen widget,
+playing on when headphones connect, backups to a folder, AutoMix and volume
+levelling pass the automated tests but are not yet confirmed on a device. Both
+APKs carry version code `2029`.
+
+### Added
+
+- Home with Top Picks for You, daily mixes, Recently Played (songs played
+  online included), Quick play and pins, and Edit Home to arrange it.
+- A full player that grows out of the mini-player, with lyrics and the queue
+  opening in place, and the line being sung under the artist.
+- Autoplay that learns from your listening, a sleep timer, speed and pitch,
+  volume levelling, a volume for each song, and AutoMix.
+- Smart playlists, reading playlist files, a wishlist, pinned items, and
+  editing a song's details, cover and loudness tags.
+- Identify Song, which names music playing nearby. It asks for the microphone
+  when first used and sends a fingerprint of the sound, not the recording.
+- Rewind and listening statistics by month and year.
+- Audio info with a spectrum and lossless check, lyric cards, and a cover
+  viewer.
+- Links pasted into Search, and playlists among the results.
+- Extension repositories of your own, the status of each extension's services,
+  and what an extension says it uses.
+- A home-screen widget, backups by hand or automatic, a size for the
+  interface, and playing on when headphones connect.
+
+### Changed
+
+- The bottom bar has Home, Library, Repo and Search; Settings opens from the
+  profile picture. Downloads are in the Library.
+- Settings is searchable and has a page for each subject.
+- Inter replaces Google Sans Flex.
+- A download that fails says why in plain words, also when a provider needs a
+  verification NocTune does not support.
+
+### Removed
+
+- The Home hero, its counts and the List card.
+
 ## 2.1.1 (build 28) - 2026-11-24
 
 Bug-fix update fixing YouTube Music search results using LastWave-Native's

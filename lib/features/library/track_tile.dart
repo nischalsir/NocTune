@@ -1,12 +1,18 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
-import '../../core/format.dart';
-import '../../core/theme/noc_palette.dart';
 import '../../core/widgets/artwork.dart';
-import '../../core/widgets/glass_circle.dart';
 import '../../core/widgets/play_pause_icon.dart';
 import '../../core/widgets/press_scale.dart';
 import '../../data/models/track.dart';
+import '../../third_party/mornye/library_rows.dart';
+
+/// Opens a track's actions from [anchor]: the row that was held, or, when
+/// [button] is true, the row's menu button.
+typedef TrackMenuOpener = void Function(
+  BuildContext anchor, {
+  required bool button,
+});
 
 /// One row in a track list.
 class TrackTile extends StatelessWidget {
@@ -20,6 +26,9 @@ class TrackTile extends StatelessWidget {
     this.playing = false,
     this.onPlayPause,
     this.action,
+    this.number,
+    this.showArtist = true,
+    this.selected,
   });
 
   final Track track;
@@ -27,7 +36,7 @@ class TrackTile extends StatelessWidget {
 
   /// Opens the track's actions, from the menu button or by pressing and
   /// holding the row. There is neither when null.
-  final VoidCallback? onMenu;
+  final TrackMenuOpener? onMenu;
 
   /// End the row with a round play button in place of the menu button. The
   /// menu is then reached by pressing and holding only.
@@ -47,98 +56,193 @@ class TrackTile extends StatelessWidget {
   /// Ends the row in place of the menu button, such as a download button.
   final Widget? action;
 
+  /// Shown in place of the cover, on an album's own page. Zero for a track
+  /// that has none.
+  final int? number;
+
+  /// The line under the title.
+  final bool showArtist;
+
+  /// Whether the row is picked, while songs are being selected. Null
+  /// otherwise. The row then ends in nothing: a tap picks it.
+  final bool? selected;
+
+  /// How tall a row with a cover is, for lists that need to know.
+  static double extentOf(BuildContext context) {
+    final lines = MediaQuery.textScalerOf(context).scale(50);
+    return (lines > 56 ? lines : 56) + 28;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final palette = context.noc;
-    final text = Theme.of(context).textTheme;
-    final action = this.action;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final text = theme.textTheme;
+    final number = this.number;
+    final selected = this.selected;
+    final selecting = selected != null;
+    final action = selecting ? null : this.action;
+    final onMenu = selecting ? null : this.onMenu;
+    final playButton = this.playButton && !selecting;
     final menuButton = onMenu != null && !playButton && action == null;
     final pauses = isCurrent && onPlayPause != null;
-    return InkWell(
-      onTap: onTap,
-      onLongPress: onMenu,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          8,
-          menuButton || action != null ? 4 : 16,
-          8,
+
+    Widget play(Widget icon) => PressScale(
+      child: SizedBox.square(
+        dimension: 48,
+        child: Center(
+          child: Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: colors.primary,
+            ),
+            child: icon,
+          ),
         ),
-        child: Row(
-          children: [
-            Artwork(path: track.artPath, size: 48),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    track.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleSmall?.copyWith(
-                      color: isCurrent ? palette.accent : null,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${track.displayArtist} · ${track.displayAlbum}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              formatDuration(track.duration),
-              style: text.bodySmall?.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            if (playButton) ...[
-              const SizedBox(width: 12),
-              if (pauses)
-                // Unlike the row, which starts the track again.
-                Semantics(
-                  container: true,
-                  button: true,
-                  label: playing ? 'Pause' : 'Play',
-                  child: GestureDetector(
-                    onTap: onPlayPause,
-                    child: PressScale(
-                      child: GlassCircle.glyph(
-                        PlayPauseIcon(
-                          playing: playing,
-                          size: 18,
-                          color: palette.textPrimary,
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      child: Material(
+        color: selected ?? false
+            ? colors.primary.withValues(alpha: 0.12)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: Semantics(
+          selected: selected,
+          child: InkWell(
+            onTap: onTap,
+            onLongPress: onMenu == null
+                ? null
+                : () => onMenu(context, button: false),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  12,
+                  number == null
+                      ? 12
+                      : showArtist
+                      ? 8
+                      : 0,
+                  playButton || action != null || menuButton ? 6 : 12,
+                  number == null
+                      ? 12
+                      : showArtist
+                      ? 8
+                      : 0,
+                ),
+                child: Row(
+                  children: [
+                    if (selected != null) ...[
+                      MornyeSelectionCircle(checked: selected),
+                      const SizedBox(width: 12),
+                    ],
+                    if (number == null)
+                      Artwork(path: track.artPath, size: 56, radius: 8)
+                    else
+                      SizedBox(
+                        width: 24,
+                        child: Text(
+                          number == 0 ? '–' : '$number',
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                          style: text.bodyMedium?.copyWith(
+                            color: isCurrent
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
-                        size: 38,
+                      ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            track.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w500,
+                              color: isCurrent ? colors.primary : null,
+                            ),
+                          ),
+                          if (showArtist) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              track.displayArtist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.bodyMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                  ),
-                )
-              else
-                // The row plays on a tap as well, so to assistive technology
-                // this is one control, not two.
-                ExcludeSemantics(
-                  child: GestureDetector(
-                    onTap: onTap,
-                    child: const PressScale(
-                      child: GlassCircle(Icons.play_arrow_rounded, size: 38),
-                    ),
-                  ),
+                    const SizedBox(width: 8),
+                    if (playButton)
+                      if (pauses)
+                        // Unlike the row, which starts the track again.
+                        Semantics(
+                          container: true,
+                          button: true,
+                          label: playing ? 'Pause' : 'Play',
+                          child: GestureDetector(
+                            onTap: onPlayPause,
+                            child: play(
+                              PlayPauseIcon(
+                                playing: playing,
+                                size: 18,
+                                color: colors.onPrimary,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        // The row plays on a tap as well, so to assistive
+                        // technology this is one control, not two.
+                        ExcludeSemantics(
+                          child: GestureDetector(
+                            onTap: onTap,
+                            child: play(
+                              Icon(
+                                CupertinoIcons.play_fill,
+                                size: 18,
+                                color: colors.onPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ?action,
+                    if (menuButton)
+                      Builder(
+                        builder: (anchor) => IconButton(
+                          tooltip: 'More for ${track.title}',
+                          onPressed: () => onMenu(anchor, button: true),
+                          icon: Icon(
+                            CupertinoIcons.ellipsis,
+                            size: 18,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-            ],
-            ?action,
-            if (menuButton)
-              IconButton(
-                tooltip: 'More for ${track.title}',
-                onPressed: onMenu,
-                icon: const Icon(Icons.more_vert_rounded),
               ),
-          ],
+            ),
+          ),
         ),
       ),
     );

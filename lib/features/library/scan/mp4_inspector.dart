@@ -4,7 +4,13 @@ import 'dart:typed_data';
 
 /// What an MP4-family file (`.m4a`, `.mp4`) actually contains. The extension
 /// alone can't tell AAC from Apple Lossless or Dolby audio.
-typedef Mp4Info = ({String? audioCodec, Duration? duration});
+/// Apple Lossless also says how it was recorded.
+typedef Mp4Info = ({
+  String? audioCodec,
+  Duration? duration,
+  int? bitDepth,
+  int? sampleRate,
+});
 
 /// Codec names NocTune stores for the MP4 sample formats it recognises.
 const _codecNames = {
@@ -26,6 +32,7 @@ const _containerBoxes = {'moov', 'trak', 'mdia', 'minf', 'stbl', 'mvex'};
 Mp4Info inspectMp4(RandomAccessFile file) {
   String? handler;
   String? audioCodec;
+  ({int bitDepth, int sampleRate})? alac;
   int? timescale;
   int? movieDuration;
   int? fragmentDuration;
@@ -66,6 +73,7 @@ Mp4Info inspectMp4(RandomAccessFile file) {
         final format = String.fromCharCodes(entry, 4, 8);
         audioCodec = _codecNames[format] ?? format.trim().toLowerCase();
         if (format == 'ec-3' && _carriesAtmos(entry)) audioCodec = 'eac3-joc';
+        if (format == 'alac') alac = _alacConfig(entry);
     }
   }
 
@@ -84,6 +92,8 @@ Mp4Info inspectMp4(RandomAccessFile file) {
     duration: ticks != null && ticks > 0 && scale != null && scale > 0
         ? Duration(microseconds: ticks * 1000000 ~/ scale)
         : null,
+    bitDepth: alac?.bitDepth,
+    sampleRate: alac?.sampleRate,
   );
 }
 
@@ -122,21 +132,40 @@ void _walk(
   }
 }
 
-/// Whether an `ec-3` sample entry declares Dolby Atmos (the "JOC" extension)
-/// in its `dec3` configuration box.
-bool _carriesAtmos(Uint8List entry) {
+/// The payload of the box of [type] inside an audio sample [entry].
+Uint8List? _entryBox(Uint8List entry, String type) {
   // An audio sample entry is 36 bytes, followed by its child boxes.
   var offset = 36;
   while (offset + 8 <= entry.length) {
     final size = ByteData.sublistView(entry).getUint32(offset);
-    if (size < 8) return false;
-    if (String.fromCharCodes(entry, offset + 4, offset + 8) == 'dec3') {
+    if (size < 8) return null;
+    if (String.fromCharCodes(entry, offset + 4, offset + 8) == type) {
       final end = min(offset + size, entry.length);
-      return _dec3HasJoc(Uint8List.sublistView(entry, offset + 8, end));
+      return Uint8List.sublistView(entry, offset + 8, end);
     }
     offset += size;
   }
-  return false;
+  return null;
+}
+
+/// Whether an `ec-3` sample entry declares Dolby Atmos (the "JOC" extension)
+/// in its `dec3` configuration box.
+bool _carriesAtmos(Uint8List entry) {
+  final dec3 = _entryBox(entry, 'dec3');
+  return dec3 != null && _dec3HasJoc(dec3);
+}
+
+/// The bit depth and sample rate in an `alac` entry's decoder settings. The
+/// entry's own fields can't hold rates above 65535 Hz.
+({int bitDepth, int sampleRate})? _alacConfig(Uint8List entry) {
+  final config = _entryBox(entry, 'alac');
+  // Four bytes of version and flags, then the 24 of the settings.
+  if (config == null || config.length < 28) return null;
+  final sampleRate = ByteData.sublistView(config).getUint32(24);
+  final bitDepth = config[9];
+  return bitDepth >= 16 && bitDepth <= 32 && sampleRate > 0
+      ? (bitDepth: bitDepth, sampleRate: sampleRate)
+      : null;
 }
 
 bool _dec3HasJoc(Uint8List dec3) {

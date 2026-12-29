@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/pill_button.dart';
 import 'scan_controller.dart';
 
 /// The ways to get music into the library, offered on empty screens.
@@ -22,23 +23,18 @@ class AddMusicActions extends ConsumerWidget {
       runSpacing: 8,
       children: [
         if (isAndroid)
-          FilledButton.icon(
-            onPressed: busy ? null : controller.scan,
-            icon: const Icon(Icons.radar_rounded),
-            label: const Text('Scan this device'),
+          PillButton(
+            icon: Icons.radar_rounded,
+            label: 'Scan this device',
+            filled: true,
+            onTap: busy ? null : controller.scan,
           ),
-        if (isAndroid)
-          OutlinedButton.icon(
-            onPressed: busy ? null : controller.importFiles,
-            icon: const Icon(Icons.file_open_outlined),
-            label: const Text('Import files'),
-          )
-        else
-          FilledButton.icon(
-            onPressed: busy ? null : controller.importFiles,
-            icon: const Icon(Icons.file_open_outlined),
-            label: const Text('Import files'),
-          ),
+        PillButton(
+          icon: Icons.file_open_outlined,
+          label: 'Import files',
+          filled: !isAndroid,
+          onTap: busy ? null : controller.importFiles,
+        ),
       ],
     );
   }

@@ -1,0 +1,122 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/providers.dart';
+import '../../core/widgets/first_entrance.dart';
+import '../../data/models/track.dart';
+import 'library_selection.dart';
+import 'library_tiles.dart';
+import 'track_menu.dart';
+import 'track_tile.dart';
+
+/// [tracks] as the rows, or with [grid] the covers, of a page. A tap plays
+/// [queue] from that song on, or picks the song while songs are being
+/// selected.
+class SongRows extends ConsumerWidget {
+  const SongRows({
+    super.key,
+    required this.tracks,
+    required this.selection,
+    this.queue,
+    this.first = 0,
+    this.playlistId,
+    this.grid = false,
+    this.playButtons = false,
+    this.albumArtist,
+    this.numbered = false,
+  });
+
+  final List<Track> tracks;
+  final LibrarySelection selection;
+
+  /// Everything the page lists, when [tracks] are only a part of it that
+  /// starts at [first].
+  final List<Track>? queue;
+  final int first;
+  final int? playlistId;
+  final bool grid;
+  final bool playButtons;
+
+  /// An album's rows have their number in place of the cover, and name only
+  /// an artist other than [albumArtist].
+  final bool numbered;
+  final String? albumArtist;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final currentId = ref.watch(currentTrackIdProvider);
+    // Only whether it is playing, so the list is not rebuilt on every other
+    // change in the player's state.
+    final playing = ref.watch(
+      playbackStateProvider.select((state) => state.value?.playing ?? false),
+    );
+    final handler = ref.read(audioHandlerProvider);
+
+    void menu(BuildContext anchor, Track track, {bool button = false}) =>
+        showTrackMenu(
+          anchor,
+          ref,
+          track,
+          playlistId: playlistId,
+          button: button,
+          onSelect: () => selection.start(track.id),
+        );
+
+    return ListenableBuilder(
+      listenable: selection,
+      builder: (context, _) {
+        bool? picked(Track track) =>
+            selection.active ? selection.ids.contains(track.id) : null;
+        void tap(int index) => selection.active
+            ? selection.toggle(tracks[index].id)
+            : handler.playTracks(queue ?? tracks, initialIndex: first + index);
+
+        if (grid) {
+          return CoverGrid(
+            itemCount: tracks.length,
+            itemBuilder: (context, index, width) {
+              final track = tracks[index];
+              return CoverTile(
+                artPath: track.artPath,
+                title: track.title,
+                subtitle: track.displayArtist,
+                size: width,
+                isCurrent: track.id == currentId,
+                selected: picked(track),
+                onTap: (_) => tap(index),
+                onMenu: (anchor) => menu(anchor, track),
+              );
+            },
+          );
+        }
+        Widget row(BuildContext context, int index) {
+          final track = tracks[index];
+          return EntranceItem(
+            index: first + index,
+            child: TrackTile(
+              track: track,
+              isCurrent: track.id == currentId,
+              playButton: playButtons,
+              playing: playing,
+              number: numbered ? track.trackNumber ?? 0 : null,
+              showArtist: !numbered || track.displayArtist != albumArtist,
+              selected: picked(track),
+              onPlayPause: playing ? handler.pause : handler.play,
+              onTap: () => tap(index),
+              onMenu: (anchor, {required button}) =>
+                  menu(anchor, track, button: button),
+            ),
+          );
+        }
+
+        return numbered
+            ? SliverList.builder(itemCount: tracks.length, itemBuilder: row)
+            : SliverFixedExtentList.builder(
+                itemExtent: TrackTile.extentOf(context),
+                itemCount: tracks.length,
+                itemBuilder: row,
+              );
+      },
+    );
+  }
+}

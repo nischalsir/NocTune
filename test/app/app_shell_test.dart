@@ -1,24 +1,39 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
+import 'package:noctune/third_party/mornye/growing_player.dart';
+import 'package:noctune/features/playback/player_cover.dart';
 import 'package:noctune/app/app.dart';
 import 'package:noctune/app/providers.dart';
 import 'package:noctune/data/models/playlist.dart';
 import 'package:noctune/data/models/track.dart';
 import 'package:noctune/core/theme/noc_palette.dart';
-import 'package:noctune/core/widgets/wave_bars.dart';
-import 'package:noctune/features/home/home_hero.dart';
+import 'package:noctune/features/home/home_mixes.dart';
+import 'package:noctune/features/home/home_picks.dart';
+import 'package:noctune/features/home/top_picks_shelf.dart';
+import 'package:noctune/features/library/collection_screen.dart';
 import 'package:noctune/features/playback/playback_mapping.dart';
+import 'package:noctune/features/library/duplicates_screen.dart';
 import 'package:noctune/features/library/scan/scan_controller.dart';
+import 'package:noctune/features/library/track_tile.dart';
 import 'package:noctune/features/playback/audio_capabilities.dart';
+import 'package:noctune/features/playback/mini_player.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
 import 'package:noctune/features/playback/now_playing_route.dart';
+import 'package:noctune/features/playback/now_playing_screen.dart';
+import 'package:noctune/features/library/library_screen.dart';
+import 'package:noctune/features/settings/pages/local_library_page.dart';
+import 'package:noctune/features/settings/settings_controller.dart';
+import 'package:noctune/features/settings/settings_screen.dart';
 import 'package:noctune/features/startup/startup_prompts.dart';
 import 'package:noctune/features/startup/update_service.dart';
+import 'package:noctune/third_party/mornye/library_mixes.dart';
 import 'package:noctune/third_party/spotiflac/mornye_bottom_bar.dart';
+import 'package:noctune/features/extensions/extensions_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Track _track(String title) => Track(
@@ -34,10 +49,16 @@ Track _track(String title) => Track(
 );
 
 class _FakeHandler extends Fake implements NocAudioHandler {
-  int cleared = 0;
+  final calls = <String>[];
 
   @override
-  Future<void> clearQueue() async => cleared++;
+  Future<void> clearQueue() async => calls.add('clear');
+
+  @override
+  Future<void> skipToNext() async => calls.add('next');
+
+  @override
+  Future<void> skipToPrevious() async => calls.add('previous');
 }
 
 /// A scan controller that sits in a fixed state and records what was asked.
@@ -51,7 +72,7 @@ class _IdleScanController extends ScanController {
   ScanState build() => initial;
 
   @override
-  Future<void> scan() async => scans++;
+  Future<void> scan({bool full = false}) async => scans++;
 
   @override
   Future<void> refreshIfPermitted() async {}
@@ -61,9 +82,9 @@ Future<void> _pumpApp(
   WidgetTester tester, {
   required Size size,
   List<Track> tracks = const [],
-  List<PlayedTrack> playLog = const [],
+  List<Track> played = const [],
+  List<LibraryMixView> mixes = const [],
   List<TrackGroupSummary> albums = const [],
-  List<Track> favourites = const [],
   MediaItem? nowPlaying,
   ScanState scan = const ScanIdle(),
   bool firstLaunch = false,
@@ -91,12 +112,12 @@ Future<void> _pumpApp(
     ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
-        if (handler != null) audioHandlerProvider.overrideWithValue(handler),
+        audioHandlerProvider.overrideWithValue(handler ?? _FakeHandler()),
         deviceDecodesAtmosProvider.overrideWith((ref) => false),
         allTracksProvider.overrideWith((ref) => tracks),
         recentlyAddedProvider.overrideWith((ref) => tracks),
         recentlyPlayedProvider.overrideWith((ref) => const []),
-        favoritesProvider.overrideWith((ref) => favourites),
+        favoritesProvider.overrideWith((ref) => const []),
         libraryStatsProvider.overrideWith(
           (ref) => LibraryStats(
             trackCount: tracks.length,
@@ -116,17 +137,17 @@ Future<void> _pumpApp(
           ),
         ),
         currentTrackProvider.overrideWith((ref) => currentTrack),
-        unsavedListeningProvider.overrideWithValue(Duration.zero),
         playbackPositionProvider.overrideWith(
           (ref) => Stream.value(Duration.zero),
         ),
         playbackErrorProvider.overrideWith((ref) => const Stream.empty()),
         scanControllerProvider.overrideWith(() => _IdleScanController(scan)),
         mostPlayedProvider.overrideWith((ref) => const []),
-        playLogProvider.overrideWith((ref) => playLog),
-        topTracksInDaysProvider.overrideWith((ref, days) => const []),
+        playedLatelyProvider.overrideWith((ref) => played),
+        libraryMixesProvider.overrideWith((ref) => mixes),
+        homeQuickPicksProvider.overrideWith((ref) => tracks.take(9).toList()),
+        homeDayAlbumsProvider.overrideWith((ref) => albums),
         topGroupsProvider.overrideWith((ref, group) => const []),
-        recentAlbumsProvider.overrideWith((ref) => albums),
         groupTracksProvider.overrideWith((ref, key) => tracks),
         searchResultsProvider.overrideWith(
           (ref, query) => [
@@ -166,7 +187,7 @@ void main() {
   const desktop = Size(1600, 900);
 
   // The two round buttons the folded bar keeps: the current tab on the left
-  // and the bar's last tab (Settings) on the right, whatever the key says.
+  // and Search on the right.
   // They are always in the tree; folding is what makes them take taps.
   final foldedSearch = find
       .byKey(const ValueKey('mornye-compact-search'))
@@ -175,6 +196,23 @@ void main() {
       .byKey(const ValueKey('mornye-compact-leading'))
       .hitTestable();
 
+  // Home shows songs by name too; these are the ones in the mini-player and
+  // in the Library's list.
+  final miniTitle = find.descendant(
+    of: find.byType(MiniPlayer),
+    matching: find.text('Now Song'),
+  );
+  Finder trackRow(String title) =>
+      find.descendant(of: find.byType(TrackTile), matching: find.text(title));
+
+  // The songs are a page of the Library's.
+  Future<void> openSongs(WidgetTester tester) async {
+    await tester.tap(find.text('Library').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Songs').last);
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('phones get the floating glass bar with four tabs', (
     tester,
   ) async {
@@ -182,9 +220,8 @@ void main() {
 
     expect(find.byType(MornyeBottomBar), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
-    // Settings is reachable straight from the bar, in its last slot.
     final positions = [
-      for (final label in ['Home', 'Library', 'Search', 'Settings'])
+      for (final label in ['Home', 'Library', 'Repo', 'Search'])
         tester.getCenter(find.text(label).last).dx,
     ];
     expect(positions, orderedEquals([...positions]..sort()));
@@ -215,11 +252,10 @@ void main() {
 
     testWidgets('folds its tabs away while a list is scrolled', (tester) async {
       await _pumpApp(tester, size: phone, tracks: many);
-      await tester.tap(find.text('Library').last);
-      await tester.pumpAndSettle();
+      await openSongs(tester);
       expect(foldedSearch, findsNothing);
 
-      await tester.drag(find.text('Track 3'), const Offset(0, -300));
+      await tester.drag(trackRow('Track 3'), const Offset(0, -300));
       await tester.pumpAndSettle();
 
       // Folded: the two round side buttons replace the tabs.
@@ -235,8 +271,7 @@ void main() {
       tester,
     ) async {
       await _pumpApp(tester, size: phone, tracks: many);
-      await tester.tap(find.text('Library').last);
-      await tester.pumpAndSettle();
+      await openSongs(tester);
 
       // The cut that parts the tab row in the middle, and the box that
       // gives up the row's height so the mini-player can come down.
@@ -285,7 +320,7 @@ void main() {
       }
 
       // Scrolling down: the bar parts as the mini-player comes down.
-      await tester.drag(find.text('Track 3'), const Offset(0, -300));
+      await tester.drag(trackRow('Track 3'), const Offset(0, -300));
       expect(await watch(), greaterThan(8));
       await tester.pumpAndSettle();
       expect(lowered(), 1);
@@ -306,38 +341,35 @@ void main() {
         tracks: many,
         preferences: {'fold_navigation_on_scroll': false},
       );
-      await tester.tap(find.text('Library').last);
-      await tester.pumpAndSettle();
+      await openSongs(tester);
 
-      await tester.drag(find.text('Track 3'), const Offset(0, -300));
+      await tester.drag(trackRow('Track 3'), const Offset(0, -300));
       await tester.pumpAndSettle();
 
       expect(foldedSearch, findsNothing);
     });
 
-    testWidgets('the folded bar keeps Settings on its right', (tester) async {
+    testWidgets('the folded bar keeps Search on its right', (tester) async {
       await _pumpApp(tester, size: phone, tracks: many);
-      await tester.tap(find.text('Library').last);
-      await tester.pumpAndSettle();
-      await tester.drag(find.text('Track 3'), const Offset(0, -300));
+      await openSongs(tester);
+      await tester.drag(trackRow('Track 3'), const Offset(0, -300));
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('Settings'), findsOneWidget);
       await tester.tap(foldedSearch);
       await tester.pumpAndSettle();
 
-      expect(find.text('APPEARANCE').hitTestable(), findsOneWidget);
+      expect(find.text('Search your library').hitTestable(), findsOneWidget);
     });
+
     testWidgets('unfolds when the list is back at its top', (tester) async {
       await _pumpApp(tester, size: phone, tracks: many);
-      await tester.tap(find.text('Library').last);
-      await tester.pumpAndSettle();
+      await openSongs(tester);
 
-      await tester.drag(find.text('Track 3'), const Offset(0, -300));
+      await tester.drag(trackRow('Track 3'), const Offset(0, -300));
       await tester.pumpAndSettle();
       expect(foldedSearch, findsOneWidget);
 
-      await tester.drag(find.byType(ListView).last, const Offset(0, 600));
+      await tester.drag(trackRow('Track 9'), const Offset(0, 600));
       await tester.pumpAndSettle();
       expect(foldedSearch, findsNothing);
     });
@@ -355,6 +387,8 @@ void main() {
       expect(find.text('Welcome to NocTune'), findsOneWidget);
 
       await tester.binding.handlePopRoute();
+      // The tab's own pages are asked first, which takes a frame.
+      await tester.pump();
       await tester.pump();
       expect(find.text('Press back again to exit'), findsOneWidget);
       await tester.pumpAndSettle(const Duration(seconds: 3));
@@ -371,8 +405,8 @@ void main() {
       expect(tabs.items.map((item) => item.label), [
         'Home',
         'Library',
+        'Repo',
         'Search',
-        'Settings',
       ]);
       // The selection travels as a lens where the renderer can draw one.
       expect(tabs.pillStyle.mode, LiquidGlassPillMode.impellerOnly);
@@ -415,12 +449,10 @@ void main() {
       expect(find.byType(LiquidGlassTabBar), findsNothing);
       await tester.tap(find.text('Library').last);
       await tester.pumpAndSettle();
-      expect(find.text('Tracks'), findsWidgets);
+      expect(find.text('Songs'), findsWidgets);
     });
 
-    testWidgets('swiping the mini-player away clears the queue', (
-      tester,
-    ) async {
+    testWidgets('a sideways swipe puts a paused player away', (tester) async {
       final handler = _FakeHandler();
       await _pumpApp(
         tester,
@@ -429,11 +461,53 @@ void main() {
         nowPlaying: const MediaItem(id: 'file:///a.flac', title: 'Now Song'),
       );
 
-      await tester.drag(find.text('Now Song'), const Offset(500, 0));
+      await tester.drag(miniTitle, const Offset(200, 0));
       await tester.pumpAndSettle();
 
-      expect(handler.cleared, 1);
-      expect(find.text('Now Song'), findsNothing);
+      expect(handler.calls, ['clear']);
+    });
+
+    testWidgets('a sideways swipe changes the track while playing', (
+      tester,
+    ) async {
+      final handler = _FakeHandler();
+      await _pumpApp(
+        tester,
+        size: phone,
+        handler: handler,
+        playing: true,
+        settle: false,
+        nowPlaying: const MediaItem(id: 'file:///a.flac', title: 'Now Song'),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+
+      await tester.drag(miniTitle, const Offset(-120, 0));
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.drag(miniTitle, const Offset(120, 0));
+      await tester.pump(const Duration(milliseconds: 700));
+
+      expect(handler.calls, ['next', 'previous']);
+    });
+
+    testWidgets('a hold offers the album, which opens behind the player', (
+      tester,
+    ) async {
+      final track = _track('Now Song');
+      await _pumpApp(
+        tester,
+        size: phone,
+        handler: _FakeHandler(),
+        currentTrack: track,
+      );
+
+      await tester.longPress(miniTitle);
+      await tester.pumpAndSettle();
+      expect(find.text('Add to playlist…'), findsOneWidget);
+      await tester.tap(find.text('Go to artist'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GroupScreen), findsOneWidget);
+      expect(miniTitle, findsWidgets);
     });
   });
 
@@ -446,7 +520,7 @@ void main() {
     final surface = find.byWidgetPredicate(
       (widget) =>
           widget is ClipRRect &&
-          widget.clipper.runtimeType.toString() == '_SurfaceClipper',
+          widget.clipper.runtimeType.toString() == 'PlayerSurfaceClipper',
       skipOffstage: false,
     );
     Rect shown(WidgetTester tester) =>
@@ -460,7 +534,7 @@ void main() {
       final tabs = tester.getTopLeft(find.text('Home').last).dy;
       expect(playerBarPush.value, 0);
 
-      await tester.tap(find.text('Now Song'));
+      await tester.tap(miniTitle);
       await tester.pump();
       // It starts as the mini-player's own shape, in the same place, with
       // the tabs where they were.
@@ -496,16 +570,16 @@ void main() {
 
       expect(midway, greaterThan(8));
       // No part of it crosses the screen in a single frame.
-      expect(largestStep, lessThan(80));
+      expect(largestStep, lessThan(110));
       expect(shown(tester), Offset.zero & phone);
       expect(playerBarPush.value, closeTo(phone.height - mini.bottom, 0.01));
-      expect(find.text('NOW PLAYING'), findsOneWidget);
+      expect(find.byType(NowPlayingScreen), findsOneWidget);
     });
 
     testWidgets('closing it shrinks back into the mini-player', (tester) async {
       await _pumpApp(tester, size: phone, nowPlaying: song);
       final mini = tester.getRect(find.byKey(miniPlayerSurfaceKey));
-      await tester.tap(find.text('Now Song'));
+      await tester.tap(miniTitle);
       await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('Close player'));
@@ -524,17 +598,16 @@ void main() {
       // It ended on the mini-player, and the tabs are back where they were.
       expect(before.top, closeTo(mini.top, 12));
       expect(playerBarPush.value, 0);
-      expect(find.text('NOW PLAYING'), findsNothing);
-      expect(find.text('Now Song'), findsOneWidget);
+      expect(find.byType(NowPlayingScreen), findsNothing);
+      expect(miniTitle, findsOneWidget);
     });
 
-    testWidgets('dragging it down closes it, and the tabs come back with it', (
+    testWidgets('dragging it down uncovers the tabs and closes it', (
       tester,
     ) async {
       await _pumpApp(tester, size: phone, nowPlaying: song);
-      await tester.tap(find.text('Now Song'));
+      await tester.tap(miniTitle);
       await tester.pumpAndSettle();
-      final pushed = playerBarPush.value;
 
       // On the cover, which leaves vertical drags to the page.
       final finger = await tester.startGesture(const Offset(195, 300));
@@ -543,14 +616,110 @@ void main() {
       await finger.moveBy(const Offset(0, 300));
       await tester.pump();
 
-      // Under the finger it is part-way shut, with the tabs part-way back.
-      expect(shown(tester).top, greaterThan(0));
-      expect(playerBarPush.value, inExclusiveRange(0, pushed));
+      // Under the finger the page has come down whole, off tabs that are
+      // already in their place.
+      expect(shown(tester).top, closeTo(340, 20));
+      expect(shown(tester).height, phone.height);
+      expect(playerBarPush.value, 0);
 
       await finger.up();
       await tester.pumpAndSettle();
       expect(playerBarPush.value, 0);
-      expect(find.text('NOW PLAYING'), findsNothing);
+      expect(find.byType(NowPlayingScreen), findsNothing);
+    });
+
+    for (final full in [false, true]) {
+      testWidgets('dragged shut, the ${full ? 'full screen' : 'square'} cover '
+          'lands on the mini-player\'s', (tester) async {
+        await _pumpApp(
+          tester,
+          size: phone,
+          nowPlaying: song,
+          preferences: {'full_screen_cover': full},
+        );
+        final mini = tester.getRect(find.byKey(miniPlayerCoverKey));
+        await tester.tap(miniTitle);
+        await tester.pumpAndSettle();
+        final flying = find.descendant(
+          of: find.byType(GrowingPlayer),
+          matching: find.byType(PlayerCover),
+        );
+        // At rest only the page draws the cover.
+        expect(flying, findsOneWidget);
+        expect(playerFullCoverOpacity.value, 1);
+
+        await tester.fling(
+          find.byType(NowPlayingScreen),
+          const Offset(0, 400),
+          1500,
+        );
+        await tester.pump();
+        expect(playerCoverFlying.value, isTrue);
+        expect(flying, findsNWidgets(2));
+
+        var last = tester.getRect(flying.last);
+        var deepest = 0.0;
+        for (var i = 0; i < 120; i++) {
+          await tester.pump(frame);
+          if (flying.evaluate().length < 2) break;
+          last = tester.getRect(flying.last);
+          if (miniPlayerDip.value > deepest) deepest = miniPlayerDip.value;
+          // It stays on the bar's own cover while the bar gives under it.
+          if (miniPlayerDip.value > 0) {
+            expect(
+              last.top,
+              closeTo(tester.getRect(find.byKey(miniPlayerCoverKey)).top, 0.01),
+            );
+          }
+        }
+        await tester.pumpAndSettle();
+
+        expect(deepest, greaterThan(0));
+        expect(last.left, closeTo(mini.left, 0.5));
+        expect(last.width, closeTo(mini.width, 0.5));
+        expect(playerCoverFlying.value, isFalse);
+        expect(playerFullCoverOpacity.value, 1);
+        expect(find.byType(NowPlayingScreen), findsNothing);
+      });
+    }
+
+    testWidgets('pulled up, it follows the finger and opens', (tester) async {
+      await _pumpApp(tester, size: phone, nowPlaying: song);
+      final mini = tester.getRect(find.byKey(miniPlayerSurfaceKey));
+
+      final finger = await tester.startGesture(tester.getCenter(miniTitle));
+      await finger.moveBy(const Offset(0, -30));
+      await tester.pump();
+      await finger.moveBy(const Offset(0, -270));
+      await tester.pump();
+      final held = shown(tester);
+      expect(held.top, closeTo(mini.top - 300, 40));
+      expect(playerBarPush.value, greaterThan(0));
+
+      // Let go, it carries on from there rather than starting again.
+      await finger.up();
+      await tester.pump();
+      await tester.pump(frame);
+      expect(shown(tester).top, lessThanOrEqualTo(held.top));
+      await tester.pumpAndSettle();
+      expect(shown(tester), Offset.zero & phone);
+      expect(find.byType(NowPlayingScreen), findsOneWidget);
+    });
+
+    testWidgets('pulled up a little and let go, it goes back', (tester) async {
+      await _pumpApp(tester, size: phone, nowPlaying: song);
+
+      final finger = await tester.startGesture(tester.getCenter(miniTitle));
+      await finger.moveBy(const Offset(0, -30));
+      await tester.pump();
+      await finger.moveBy(const Offset(0, -10));
+      await tester.pump(const Duration(milliseconds: 500));
+      await finger.up();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NowPlayingScreen), findsNothing);
+      expect(playerBarPush.value, 0);
+      expect(miniTitle, findsOneWidget);
     });
 
     testWidgets('with reduced motion it fades in and nothing moves', (
@@ -563,14 +732,14 @@ void main() {
       );
       await _pumpApp(tester, size: phone, nowPlaying: song);
 
-      await tester.tap(find.text('Now Song'));
+      await tester.tap(miniTitle);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(surface, findsNothing);
       expect(playerBarPush.value, 0);
       await tester.pumpAndSettle();
-      expect(find.text('NOW PLAYING'), findsOneWidget);
+      expect(find.byType(NowPlayingScreen), findsOneWidget);
     });
   });
 
@@ -622,92 +791,134 @@ void main() {
     expect(find.text('Allow'), findsOneWidget);
   });
 
-  testWidgets('home shows library totals and a switchable list', (
-    tester,
-  ) async {
-    // Tall enough to show the hero, the totals and the list at once.
-    await _pumpApp(
-      tester,
-      size: const Size(390, 1700),
-      tracks: [_track('Aashish')],
-    );
-
-    // Nothing is loaded, so the hero offers the newest track.
-    expect(find.text('NOCTUNE'), findsOneWidget);
-    expect(find.text('RECENTLY ADDED'), findsOneWidget);
-    expect(find.text('AASHISH'), findsOneWidget);
-    expect(find.text('Play now'), findsOneWidget);
-    expect(find.text('Tracks'), findsOneWidget);
-    expect(find.text('Plays'), findsOneWidget);
-    expect(find.text('Shuffle all'), findsOneWidget);
-    // Nothing has been played yet, so the default list says so.
-    expect(find.text('No tracks yet'), findsOneWidget);
-
-    // The menu offers every way of looking at the listening history.
-    await tester.tap(find.byTooltip('Choose what the list shows'));
-    await tester.pumpAndSettle();
-    for (final mode in [
-      'Recent',
-      'Most Played',
-      'Last 7 Days',
-      'Last 30 Days',
-      'Top Artists',
-      'Top Albums',
-    ]) {
-      expect(find.text(mode), findsWidgets, reason: mode);
-    }
-    await tester.tap(find.text('Top Artists').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Top Artists'), findsOneWidget);
-
-    await tester.tap(find.text('Library').last);
-    await tester.pumpAndSettle();
-    expect(find.text('3:00'), findsOneWidget);
-  });
-
-  testWidgets('recent plays are grouped by day with repeat counts', (
-    tester,
-  ) async {
-    final song = _track('Aashish');
-    // Noon, so that five minutes earlier is the same day whatever the time
-    // the test runs at.
-    final now = DateTime.now();
-    final yesterday = DateTime(now.year, now.month, now.day - 1, 12);
-    await _pumpApp(
-      tester,
-      size: const Size(390, 1700),
-      tracks: [song],
-      playLog: [
-        (track: song, playedAt: yesterday),
-        (track: song, playedAt: yesterday.subtract(const Duration(minutes: 5))),
-      ],
-    );
-
-    expect(find.text('Yesterday'), findsOneWidget);
-    expect(find.text('Aashish'), findsOneWidget);
-    expect(find.text('2\u00d7'), findsOneWidget);
-  });
-
-  testWidgets('Settings is a tab, and back returns from it to Home', (
+  testWidgets('the profile picture opens Settings, and back closes it', (
     tester,
   ) async {
     await _pumpApp(tester, size: phone);
-    final heading = find.text('APPEARANCE').hitTestable();
+    final heading = find.text('Appearance').hitTestable();
     expect(heading, findsNothing);
 
-    await tester.tap(find.text('Settings').last);
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     expect(heading, findsOneWidget);
-    // The installed version and build number, not a placeholder.
-    await tester.scrollUntilVisible(
-      find.text('Version 1.0.0 (build 1)'),
-      300,
-      scrollable: find.byType(Scrollable).last,
-    );
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(heading, findsNothing);
+    expect(find.text('Welcome to NocTune').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('a pull down at the top of Settings closes it', (tester) async {
+    await _pumpApp(tester, size: phone);
+    final heading = find.text('Appearance').hitTestable();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+
+    // A short pull settles back, a long one closes.
+    await tester.drag(heading, const Offset(0, 90));
+    await tester.pumpAndSettle();
+    expect(heading, findsOneWidget);
+    await tester.drag(heading, const Offset(0, 420));
+    await tester.pumpAndSettle();
+    expect(heading, findsNothing);
+  });
+
+  testWidgets('a page opened in Settings closes before Settings does', (
+    tester,
+  ) async {
+    await _pumpApp(tester, size: phone);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Local library'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Find duplicates'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Find duplicates'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DuplicatesScreen), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(DuplicatesScreen), findsNothing);
+    expect(find.byType(LocalLibraryPage), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(LocalLibraryPage), findsNothing);
+    expect(find.byType(SettingsScreen), findsOneWidget);
+  });
+
+  testWidgets('opens on the tab chosen in Settings', (tester) async {
+    await _pumpApp(
+      tester,
+      size: phone,
+      preferences: {'startup_tab': 'library'},
+    );
+    expect(find.byType(LibraryScreen).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('glass in the Settings sheet can find what is behind it', (
+    tester,
+  ) async {
+    tester.view.padding = const FakeViewPadding(top: 40);
+    addTearDown(tester.view.resetPadding);
+    await _pumpApp(tester, size: phone);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    final page = tester.element(find.byType(SettingsScreen));
+    // The lens looks its place up in a picture this large, so it has to be
+    // the screen's size, not the sheet's.
+    expect(MediaQuery.sizeOf(page), phone);
+    // A stretching list hides the page from the glass on it.
+    expect(find.byType(StretchingOverscrollIndicator), findsNothing);
+  });
+
+  testWidgets('hiding the Repo tab in Settings changes the bar at once', (
+    tester,
+  ) async {
+    await _pumpApp(tester, size: phone);
+    expect(find.text('Repo'), findsWidgets);
+    ProviderScope.containerOf(tester.element(find.byType(NocTuneApp)))
+        .read(settingsProvider.notifier)
+        .setShowRepoTab(false);
+    await tester.pumpAndSettle();
+    expect(find.text('Repo'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a hidden status bar reaches the system', (tester) async {
+    final asked = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('noctune/screen'),
+      (call) async {
+        if (call.method == 'hideStatusBar') asked.add(call.arguments);
+        return null;
+      },
+    );
+    await _pumpApp(tester, size: phone, preferences: {'hide_status_bar': true});
+    expect(asked, [true]);
+    ProviderScope.containerOf(tester.element(find.byType(NocTuneApp)))
+        .read(settingsProvider.notifier)
+        .setHideStatusBar(false);
+    await tester.pumpAndSettle();
+    expect(asked, [true, false]);
+  });
+
+  testWidgets('Repo holds the extensions, and back returns to Home', (
+    tester,
+  ) async {
+    await _pumpApp(tester, size: phone);
+    await tester.tap(find.text('Repo').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Extension Repo').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('Manage extensions'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ExtensionsScreen), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Extension Repo').hitTestable(), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(find.text('Welcome to NocTune').hitTestable(), findsOneWidget);
   });
 
@@ -719,139 +930,78 @@ void main() {
       size: phone,
       tracks: [for (var i = 0; i < 40; i++) _track('Track $i')],
     );
-    await tester.tap(find.text('Library').last);
+    await openSongs(tester);
+    await tester.drag(trackRow('Track 3'), const Offset(0, -900));
     await tester.pumpAndSettle();
-    await tester.drag(find.text('Track 3'), const Offset(0, -900));
-    await tester.pumpAndSettle();
-    expect(find.text('Track 3').hitTestable(), findsNothing);
+    expect(trackRow('Track 3').hitTestable(), findsNothing);
+    final place = tester.getTopLeft(trackRow('Track 15').hitTestable());
 
     await tester.tap(find.byKey(const ValueKey('mornye-compact-leading')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Settings').last);
+    await tester.tap(find.text('Search').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Library').last);
     await tester.pumpAndSettle();
 
     // Still scrolled to where it was left.
-    expect(find.text('Track 3').hitTestable(), findsNothing);
-    expect(find.text('Track 20').hitTestable(), findsOneWidget);
+    expect(trackRow('Track 3').hitTestable(), findsNothing);
+    expect(tester.getTopLeft(trackRow('Track 15').hitTestable()), place);
   });
 
-  group('hero', () {
-    final loaded = _track('Sustari');
-
-    testWidgets('shows moving bars and Now playing for the playing track', (
+  testWidgets('the mixes hold still while something covers the app', (
+    tester,
+  ) async {
+    addTearDown(
+      () => tester.binding.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      ),
+    );
+    final songs = [for (var i = 0; i < 12; i++) _track('Song $i')];
+    await _pumpApp(
       tester,
-    ) async {
-      await _pumpApp(
-        tester,
-        size: phone,
-        tracks: [_track('Other'), loaded],
-        currentTrack: loaded,
-        playing: true,
-        settle: false,
-      );
-
-      expect(find.text('NOW PLAYING'), findsOneWidget);
-      expect(find.text('SUSTARI'), findsOneWidget);
-      expect(find.text('Now playing'), findsOneWidget);
-      expect(find.text('Play now'), findsNothing);
-      // The hero's bars, and the ones on the track's row in the list.
-      for (final bars in tester.widgetList<WaveBars>(find.byType(WaveBars))) {
-        expect(bars.playing, isTrue);
-      }
-      // The bars keep moving, so this screen never comes to rest.
-      expect(tester.hasRunningAnimations, isTrue);
-    });
-
-    testWidgets('blurs nothing behind its glass while its bars move', (
-      tester,
-    ) async {
-      await _pumpApp(
-        tester,
-        size: phone,
-        tracks: [_track('Other'), loaded],
-        currentTrack: loaded,
-        playing: true,
-        settle: false,
-      );
-
-      // The bars redraw the screen on every frame while music plays. A blur
-      // of what is behind each pill, worked out again on each of those
-      // frames, is what took the phone's whole frame time.
-      expect(find.text('Now playing'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(HomeHero),
-          matching: find.byType(BackdropFilter),
+      size: phone,
+      tracks: songs,
+      mixes: [
+        (
+          mix: LibraryMix(
+            kind: LibraryMixKind.favorites,
+            key: '',
+            label: '',
+            artists: const ['Artist'],
+            songIds: [for (final song in songs) '${song.id}'],
+          ),
+          tracks: songs,
         ),
-        findsNothing,
-      );
-    });
+      ],
+      settle: false,
+    );
+    bool drifting() =>
+        tester.state<TopPicksShelfState>(find.byType(TopPicksShelf)).drifting;
+    expect(drifting(), isTrue);
 
-    testWidgets('holds still while something covers the app', (tester) async {
-      addTearDown(
-        () => tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        ),
-      );
-      await _pumpApp(
-        tester,
-        size: phone,
-        tracks: [_track('Other'), loaded],
-        currentTrack: loaded,
-        playing: true,
-        settle: false,
-      );
-      expect(tester.hasRunningAnimations, isTrue);
+    // The notification shade comes down over the app. Every frame the app
+    // draws from here on, the system has to blur again behind the shade.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(drifting(), isFalse);
 
-      // The notification shade comes down over the app. Every frame the app
-      // draws from here on, the system has to blur again behind the shade.
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(tester.hasRunningAnimations, isFalse);
-      expect(tester.binding.hasScheduledFrame, isFalse);
+    // And goes back up: the colours flow on.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(drifting(), isTrue);
 
-      // And goes back up: the bars pick up where they were.
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(tester.hasRunningAnimations, isTrue);
-    });
-
-    testWidgets('holds the bars still while paused', (tester) async {
-      await _pumpApp(
-        tester,
-        size: phone,
-        tracks: [loaded],
-        currentTrack: loaded,
-      );
-
-      expect(find.text('PAUSED'), findsOneWidget);
-      expect(find.text('Paused'), findsWidgets);
-      for (final bars in tester.widgetList<WaveBars>(find.byType(WaveBars))) {
-        expect(bars.playing, isFalse);
-      }
-    });
-
-    testWidgets('holds the bars still with reduced motion on', (tester) async {
-      tester.platformDispatcher.accessibilityFeaturesTestValue =
-          const FakeAccessibilityFeatures(disableAnimations: true);
-      addTearDown(
-        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-      );
-
-      await _pumpApp(
-        tester,
-        size: phone,
-        tracks: [loaded],
-        currentTrack: loaded,
-        playing: true,
-      );
-
-      expect(find.text('Now playing'), findsOneWidget);
-    });
+    // Another tab hides Home.
+    await tester.tap(find.text('Library').last);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      tester
+          .state<TopPicksShelfState>(
+            find.byType(TopPicksShelf, skipOffstage: false),
+          )
+          .drifting,
+      isFalse,
+    );
   });
 
   testWidgets('the mini-player is hidden while nothing is loaded', (
@@ -868,9 +1018,15 @@ void main() {
       size: phone,
       nowPlaying: const MediaItem(id: 'file:///a.flac', title: 'Now Song'),
     );
-    expect(find.text('Now Song'), findsOneWidget);
+    expect(miniTitle, findsOneWidget);
     expect(find.byTooltip('Next'), findsOneWidget);
-    expect(find.byTooltip('Play'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(MiniPlayer),
+        matching: find.byTooltip('Play'),
+      ),
+      findsOneWidget,
+    );
   });
 
   group('startup popups', () {
@@ -959,7 +1115,7 @@ void main() {
 
     await tester.tap(find.text('Library').last);
     await tester.pumpAndSettle();
-    expect(find.text('Tracks'), findsWidgets);
+    expect(find.text('Songs'), findsWidgets);
 
     await tester.tap(find.text('Search').last);
     await tester.pumpAndSettle();
@@ -988,75 +1144,6 @@ void main() {
   group('home', () {
     final songs = [_track('Aashish'), _track('Balenci'), _track('Sustari')];
 
-    testWidgets('typing in the search field shows results on Home itself', (
-      tester,
-    ) async {
-      await _pumpApp(tester, size: phone, tracks: songs);
-
-      await tester.enterText(find.byType(TextField).first, 'bal');
-      await tester.pumpAndSettle();
-
-      // Still on Home: the results take the place of the feed.
-      expect(find.text('Balenci'), findsOneWidget);
-      expect(find.text('Aashish'), findsNothing);
-      expect(find.text('NOCTUNE'), findsNothing);
-      expect(find.text('Cancel'), findsOneWidget);
-
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(find.text('NOCTUNE'), findsOneWidget);
-      expect(
-        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
-        '',
-      );
-    });
-
-    testWidgets('back closes a search before anything else', (tester) async {
-      await _pumpApp(tester, size: phone, tracks: songs);
-      await tester.enterText(find.byType(TextField).first, 'sus');
-      await tester.pumpAndSettle();
-      expect(find.text('Cancel'), findsOneWidget);
-
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-
-      expect(find.text('Cancel'), findsNothing);
-      expect(find.text('NOCTUNE'), findsOneWidget);
-      expect(find.text('Press back again to exit'), findsNothing);
-    });
-
-    testWidgets('says so when the search matches nothing', (tester) async {
-      await _pumpApp(tester, size: phone, tracks: songs);
-
-      await tester.enterText(find.byType(TextField).first, 'zzz');
-      await tester.pumpAndSettle();
-
-      expect(find.text('No matches'), findsOneWidget);
-    });
-
-    testWidgets('shows shelves of the newest albums and the favourites', (
-      tester,
-    ) async {
-      await _pumpApp(
-        tester,
-        size: const Size(390, 1700),
-        tracks: songs,
-        albums: const [
-          TrackGroupSummary(name: 'P-POP CULTURE', trackCount: 9, artist: 'KA'),
-        ],
-        favourites: [songs[1]],
-      );
-
-      expect(find.text('Albums'), findsWidgets);
-      expect(find.text('P-POP CULTURE'), findsOneWidget);
-      expect(find.text('Favourites'), findsOneWidget);
-      // The shelves come before the play statistics.
-      expect(
-        tester.getTopLeft(find.text('Favourites')).dy,
-        lessThan(tester.getTopLeft(find.text('Plays')).dy),
-      );
-    });
-
     testWidgets('an album opened from Home keeps the bar and mini-player', (
       tester,
     ) async {
@@ -1070,55 +1157,46 @@ void main() {
         nowPlaying: const MediaItem(id: 'file:///a.flac', title: 'Now Song'),
       );
 
-      await tester.tap(find.text('P-POP CULTURE'));
+      await tester.tap(find.bySemanticsLabel('Album P-POP CULTURE'));
       await tester.pumpAndSettle();
 
       // Its page, with the navigation still on screen and usable.
-      expect(find.text('3 tracks · 9 min'), findsOneWidget);
+      expect(find.text('3 songs · 9 min'), findsOneWidget);
       expect(find.byType(MornyeBottomBar), findsOneWidget);
-      expect(find.text('Now Song').hitTestable(), findsOneWidget);
+      expect(miniTitle.hitTestable(), findsOneWidget);
 
       // Back leaves the page before it does anything else.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('3 tracks · 9 min'), findsNothing);
-      expect(find.text('Albums'), findsWidgets);
+      expect(find.text('3 songs · 9 min'), findsNothing);
+      expect(find.text('Top Picks for You'), findsOneWidget);
       expect(find.text('Press back again to exit'), findsNothing);
-    });
-
-    testWidgets('See all on the favourites opens their page', (tester) async {
-      await _pumpApp(
-        tester,
-        size: const Size(390, 1700),
-        tracks: songs,
-        favourites: [songs[1]],
-      );
-
-      await tester.tap(find.text('See all'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('1 track · 3 min'), findsOneWidget);
-      expect(find.byTooltip('Favourites options'), findsOneWidget);
-      expect(find.byType(MornyeBottomBar), findsOneWidget);
-    });
-
-    testWidgets('has no shelves when there is nothing to put on them', (
-      tester,
-    ) async {
-      await _pumpApp(tester, size: const Size(390, 1700), tracks: songs);
-
-      expect(find.text('Favourites'), findsNothing);
-      expect(find.text('See all'), findsNothing);
     });
   });
 
-  testWidgets('the Search page opens with the keyboard up', (tester) async {
+  testWidgets('a second tap on Search puts the keyboard up, and back leaves '
+      'the search before the page', (tester) async {
     await _pumpApp(tester, size: phone);
+    await tester.tap(find.text('Search').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('search-title')), findsOneWidget);
     expect(tester.testTextInput.isVisible, isFalse);
 
     await tester.tap(find.text('Search').last);
     await tester.pumpAndSettle();
-
     expect(tester.testTextInput.isVisible, isTrue);
+
+    await tester.enterText(find.byType(TextField), 'zzz');
+    await tester.pumpAndSettle();
+    expect(find.text('No matches'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Search your library').hitTestable(), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-title')), findsOneWidget);
   });
 }

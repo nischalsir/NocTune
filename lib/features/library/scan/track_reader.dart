@@ -12,7 +12,7 @@ import 'mp4_inspector.dart';
 
 /// Bump this whenever the reader learns to describe files better. The next
 /// scan then re-reads every file an older version described.
-const kTrackReaderVersion = 3;
+const kTrackReaderVersion = 4;
 
 /// Reads the tags and embedded artwork of [files] and returns one [Track] per
 /// file. Does blocking file IO, so call it from a background isolate.
@@ -85,12 +85,14 @@ Track readTrack(DiscoveredFile file, String artworkDir) {
     // For MP4 containers the codec comes from inside the file; for FLAC and
     // WAV the contents must confirm what the extension claims.
     codec: mp4?.audioCodec ?? sniffCodec(file.path, extension),
-    sampleRate:
-        _positive(tags?.sampleRate) ??
-        _positive((sidecarMeta?['sample_rate'] as num?)?.toInt()),
-    bitDepth:
-        (extension == 'flac' ? _flacBitDepth(tags) : null) ??
-        _positive((sidecarMeta?['bit_depth'] as num?)?.toInt()),
+    // Only what the file itself says: a downloader's note beside it tells
+    // what was asked for, which isn't always what came.
+    sampleRate: mp4?.sampleRate ?? _positive(tags?.sampleRate),
+    bitDepth: switch (extension) {
+      'flac' => _flacBitDepth(tags),
+      'wav' => wavBitDepth(file.path),
+      _ => mp4?.bitDepth,
+    },
     // The tag library's own bitrate field means something different for
     // every format, so the average is worked out from the file instead.
     bitrate: _averageBitrate(file.sizeBytes, duration),

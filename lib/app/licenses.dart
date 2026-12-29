@@ -8,8 +8,8 @@ void registerBundledLicenses() {
   LicenseRegistry.addLicense(() async* {
     for (final (name, asset) in const [
       ('SpotiFLAC-Mobile', 'assets/licenses/SpotiFLAC-Mobile-MIT.txt'),
+      ('Mornye', 'assets/licenses/Mornye-LGPL-3.0.txt'),
       ('Inter (typeface)', 'assets/licenses/Inter-OFL.txt'),
-      ('Google Sans Flex (typeface)', 'assets/licenses/GoogleSansFlex-OFL.txt'),
       ('FFmpeg', 'assets/licenses/FFmpeg-LGPL-2.1.txt'),
       (
         'AndroidX Media (media3)',

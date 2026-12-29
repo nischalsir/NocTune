@@ -1,670 +1,386 @@
-import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
-import '../../core/theme/flex_type.dart';
-import '../../core/theme/noc_palette.dart';
+import '../../core/motion.dart';
+import '../../core/theme/mornye_text_theme.dart';
 import '../../core/widgets/empty_state.dart';
-import '../../core/widgets/first_entrance.dart';
-import '../../core/widgets/frosted.dart';
-import '../../core/widgets/pressable.dart';
+import '../../core/widgets/pill_button.dart';
+import '../../core/widgets/status_bar_shade.dart';
 import '../../data/models/track.dart';
-import '../../data/repositories/library_repository.dart';
-import '../library/collection_screen.dart';
+import '../../third_party/mornye/home_layout.dart';
 import '../library/scan/add_music_actions.dart';
 import '../library/scan/scan_banner.dart';
-import '../library/track_list_view.dart';
 import '../library/track_menu.dart';
-import '../playback/now_playing_screen.dart';
 import '../playback/playback_mapping.dart';
-import 'home_feed.dart';
-import 'home_hero.dart';
-import 'home_rows.dart';
-import 'taste_artists_shelf.dart';
-import 'taste_mix.dart';
+import '../profile/profile_avatar.dart';
+import '../settings/settings_controller.dart';
+import 'home_layout_page.dart';
+import 'home_mixes.dart';
+import 'home_picks.dart';
+import 'home_pins.dart';
+import 'home_pins_shelf.dart';
+import 'home_shelf_page.dart';
+import 'home_shelves.dart';
+import 'recommended_page.dart';
+import 'top_picks_shelf.dart';
 
-/// The home screen: a hero featuring one track, then the listening feed: a
-/// pill row with the listening time, the newest albums, a statistics card,
-/// and a list that can show recent plays by day, the most played tracks
-/// overall or lately, and the top artists and albums. Every number and row
-/// comes from what is on, and has been played on, this device.
-///
-/// Typing in the search field at the top searches the library right here:
-/// the results take the place of the feed until the search is closed.
+/// The home screen, laid out as Mornye's glass style: the day's mixes and
+/// albums, what was played last, nine songs one tap from playing, the newest
+/// songs, and the way to what is recommended online. The listener chooses
+/// which sections show and in what order; one with nothing to show is left
+/// out. The profile picture at the top opens Settings.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({
     super.key,
-    required this.onOpenSearch,
+    required this.onOpenSettings,
     required this.onOpenLibrary,
   });
 
-  final VoidCallback onOpenSearch;
+  final VoidCallback onOpenSettings;
   final VoidCallback onOpenLibrary;
 
   @override
-  ConsumerState<HomeScreen> createState() => HomeScreenState();
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class HomeScreenState extends ConsumerState<HomeScreen> {
-  // The list card shows about seven rows and scrolls the rest; a list this
-  // short or shorter is laid out whole instead.
-  static const _listHeight = 448.0;
-  static const _shortList = 6;
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  /// Library albums among the Top Picks.
+  static const _pickedAlbums = 3;
 
-  HomeSort _sort = HomeSort.recent;
+  void _open(Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
-  // The search field keeps its text, cursor and keyboard as it moves between
-  // the hero and the top of the results.
-  final _searchFieldKey = GlobalKey();
-  final _search = TextEditingController();
-  final _searchFocus = FocusNode();
-  String _query = '';
-
-  bool get _searching => _query.trim().isNotEmpty;
-
-  /// Leaves the search, if one is open. Returns whether there was one, so
-  /// the back button can close a search before it does anything else.
-  bool closeSearch() {
-    if (!_searching && !_searchFocus.hasFocus) return false;
-    _search.clear();
-    _searchFocus.unfocus();
-    setState(() => _query = '');
-    return true;
+  /// The track in the player: the library's record of it, or what the player
+  /// says of a song that is not in the library.
+  Track? _currentTrack() {
+    final id = ref.watch(currentTrackIdProvider);
+    final item = ref.watch(currentMediaItemProvider).value;
+    final track = ref.watch(currentTrackProvider).value;
+    if (id != null) return track?.id == id ? track : null;
+    if (item == null) return null;
+    return track != null && track.id == 0 && track.uri == item.id
+        ? track
+        : mediaItemToTrack(item);
   }
 
   @override
-  void dispose() {
-    _search.dispose();
-    _searchFocus.dispose();
-    super.dispose();
-  }
-
-  /// The search field, drawn for the dark hero or for the page it sits on.
-  Widget _searchField({required bool onHero}) {
-    final palette = context.noc;
-    final color = onHero ? Colors.white : palette.textPrimary;
-    final faint = onHero ? Colors.white70 : palette.textSecondary;
-    final field = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-      child: Row(
-        children: [
-          Icon(Icons.search_rounded, size: 20, color: faint),
-          const SizedBox(width: 10),
-          Expanded(
-            child: TextField(
-              key: _searchFieldKey,
-              controller: _search,
-              focusNode: _searchFocus,
-              onChanged: (value) => setState(() => _query = value),
-              textInputAction: TextInputAction.search,
-              cursorColor: color,
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(color: color),
-              decoration: InputDecoration.collapsed(
-                hintText: 'Search tracks, artists, albums…',
-                hintStyle: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: faint),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    return Semantics(
-      label: 'Search your library',
-      child: onHero
-          ? Frosted(child: field)
-          : DecoratedBox(
-              decoration: ShapeDecoration(
-                color: palette.glass,
-                shape: StadiumBorder(
-                  side: BorderSide(color: palette.glassBorder),
-                ),
-              ),
-              child: field,
-            ),
-    );
-  }
-
-  /// The rows of the list in its current mode, and whether they are still
-  /// being read.
-  (List<HomeRow>, bool) _rows(Track? nowPlaying) {
-    switch (_sort) {
-      case HomeSort.recent:
-        final log = ref.watch(playLogProvider);
-        return (
-          recentRows(
-            log.value ?? const [],
-            now: DateTime.now(),
-            nowPlaying: nowPlaying,
-          ),
-          log.isLoading,
-        );
-      case HomeSort.mostPlayed:
-        final tracks = ref.watch(mostPlayedProvider);
-        return (
-          rankedRows([
-            for (final track in tracks.value ?? const <Track>[])
-              (track: track, plays: track.playCount),
-          ], nowPlaying: nowPlaying),
-          tracks.isLoading,
-        );
-      case HomeSort.last7Days || HomeSort.last30Days:
-        final ranked = ref.watch(
-          topTracksInDaysProvider(_sort == HomeSort.last7Days ? 7 : 30),
-        );
-        return (
-          rankedRows(ranked.value ?? const [], nowPlaying: nowPlaying),
-          ranked.isLoading,
-        );
-      case HomeSort.topArtists:
-        final artists = ref.watch(topGroupsProvider(TrackGroup.artist));
-        return (
-          [for (final artist in artists.value ?? const []) ArtistRow(artist)],
-          artists.isLoading,
-        );
-      case HomeSort.topAlbums:
-        final albums = ref.watch(topGroupsProvider(TrackGroup.album));
-        return (
-          [for (final album in albums.value ?? const []) AlbumRow(album)],
-          albums.isLoading,
-        );
-    }
-  }
-
-  void _openGroup(
-    TrackGroup group,
-    String name, {
-    String? artPath,
-    Object? heroTag,
-  }) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => GroupScreen(
-          group: group,
-          name: name,
-          artPath: artPath,
-          heroTag: heroTag,
+  Widget build(BuildContext context) => MornyeType(
+    child: Material(
+      type: MaterialType.transparency,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 860),
+          child: Builder(builder: _content),
         ),
       ),
-    );
-  }
+    ),
+  );
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _content(BuildContext context) {
     final stats = ref.watch(libraryStatsProvider);
-    final currentId = ref.watch(currentTrackIdProvider);
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-
-    Future<void> shuffleAll() async {
-      final all = await ref.read(allTracksProvider.future);
-      if (all.isEmpty) return;
-      final handler = ref.read(audioHandlerProvider);
-      await handler.playTracks(all);
-      await handler.setShuffleMode(AudioServiceShuffleMode.all);
-    }
-
-    // Shown while there is no track to feature: an empty or loading library.
-    final header = _Header(onOpenSearch: widget.onOpenSearch);
-    final mediaItem = ref.watch(currentMediaItemProvider).value;
-    final playing = ref.watch(currentTrackProvider).value;
-    final current =
-        (currentId != null && playing != null && playing.id == currentId)
-        ? playing
-        : (currentId == null && mediaItem != null)
-        ? (playing != null && playing.id == 0 && playing.uri == mediaItem.id
-              ? playing
-              : mediaItemToTrack(mediaItem))
-        : null;
-    final isPlaying = ref.watch(
-      playbackStateProvider.select((state) => state.value?.playing ?? false),
-    );
-
-    final summary = stats.value;
-    if (stats.isLoading && summary == null) {
-      return Column(
-        children: [
-          header,
-          const Expanded(child: Center(child: CircularProgressIndicator())),
-        ],
-      );
-    }
-    if (summary == null || summary.trackCount == 0) {
-      return Column(
-        children: [
-          if (current != null)
-            HomeHero(
-              track: current,
-              isCurrent: true,
-              eyebrow: isPlaying ? 'NOW PLAYING' : 'PAUSED',
-              search: _searchField(onHero: true),
-              onPlay: () =>
-                  ref.read(audioHandlerProvider).playTracks([current]),
-            )
-          else
-            header,
-          const ScanBanner(),
-          const HomeOnlineSuggestionsSection(),
-          Expanded(
-            child: EmptyState(
-              icon: Icons.graphic_eq_rounded,
-              title: 'Welcome to NocTune',
-              message: Theme.of(context).platform == TargetPlatform.android
-                  ? 'Scan this device to build your library. Your music '
-                        'stays on the device.'
-                  : 'Import audio files, or copy them into the NocTune '
-                        'folder in the Files app, to build your library.',
-              action: const AddMusicActions(),
-            ),
+    final count = stats.value?.trackCount ?? 0;
+    if (count == 0) {
+      final current = _currentTrack();
+      final loading = stats.isLoading && !stats.hasValue;
+      return CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: _TitleRow(onOpenSettings: widget.onOpenSettings),
+          ),
+          if (!loading) ...[
+            const SliverToBoxAdapter(child: _ScanStatus()),
+            if (current != null)
+              SliverToBoxAdapter(child: HomeContinueListening(track: current)),
+            if (ref.watch(hasRecommendationsProvider))
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: _recommended(),
+                ),
+              ),
+          ],
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: loading
+                ? const Center(child: CircularProgressIndicator())
+                : EmptyState(
+                    icon: Icons.graphic_eq_rounded,
+                    title: 'Welcome to NocTune',
+                    message:
+                        Theme.of(context).platform == TargetPlatform.android
+                        ? 'Scan this device to build your library. Your music '
+                              'stays on the device.'
+                        : 'Import audio files, or copy them into the NocTune '
+                              'folder in the Files app, to build your library.',
+                    action: const AddMusicActions(),
+                  ),
           ),
         ],
       );
     }
+    return _feed(count);
+  }
 
-    if (_searching) {
-      final query = _query.trim();
-      return SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 4, 6),
-              child: Row(
-                children: [
-                  Expanded(child: _searchField(onHero: false)),
-                  TextButton(
-                    onPressed: closeSearch,
-                    child: const Text('Cancel'),
-                  ),
-                ],
-              ),
+  /// A shelf of songs. A tap plays the shelf from there, and a long press
+  /// opens the song's menu.
+  Widget _songShelf(List<Track> tracks, {Widget? end}) => HomeShelf(
+    itemCount: tracks.length + (end == null ? 0 : 1),
+    itemBuilder: (_, index) => index == tracks.length
+        ? end!
+        : HomeShelfTile(
+            artPath: tracks[index].artPath,
+            title: tracks[index].title,
+            subtitle: tracks[index].displayArtist,
+            onTap: () => _play(tracks, index),
+            onLongPress: (tile) => showTrackMenu(tile, ref, tracks[index]),
+          ),
+  );
+
+  Widget _recommended() =>
+      RecommendedEntry(onTap: () => _open(const RecommendedPage()));
+
+  void _editHome() => _open(const HomeLayoutPage());
+
+  void _play(List<Track> tracks, int index) =>
+      ref.read(audioHandlerProvider).playTracks(tracks, initialIndex: index);
+
+  /// What [part] of Home has to show now: null for nothing. [loading] is
+  /// told when that isn't known yet.
+  Widget? _part(HomePart part, int count, {required VoidCallback loading}) {
+    T? latest<T>(AsyncValue<T> value) {
+      if (value.isLoading && !value.hasValue) loading();
+      return value.value;
+    }
+
+    switch (part) {
+      case HomePart.topPicks:
+        final mixes = latest(ref.watch(libraryMixesProvider)) ?? const [];
+        final albums = latest(ref.watch(homeDayAlbumsProvider)) ?? const [];
+        final picks = takeByTurns<TopPick>([
+          [for (final view in mixes) MixPick(view)],
+          [for (final album in albums.take(_pickedAlbums)) AlbumPick(album)],
+        ]);
+        if (picks.isEmpty) return null;
+        return HomeSection(
+          key: const ValueKey('home-top-picks'),
+          title: 'Top Picks for You',
+          onShowAll: () => _open(const TopPicksPage()),
+          child: TopPicksShelf(picks: picks),
+        );
+      case HomePart.recentlyPlayed:
+        final played = recentAlbumTracks(
+          latest(ref.watch(playedLatelyProvider)) ?? const [],
+        ).take(homeShelfLimit).toList();
+        if (played.isNotEmpty) {
+          return HomeSection(
+            key: const ValueKey('home-recently-played'),
+            title: 'Recently Played',
+            onShowAll: () => _open(const RecentlyPlayedPage()),
+            child: HomeShelf(
+              itemCount: played.length,
+              itemBuilder: (_, index) =>
+                  RecentlyPlayedTile(tracks: played, index: index),
             ),
-            Expanded(
-              child: TrackListView(
-                tracks: ref.watch(searchResultsProvider(query)),
-                empty: EmptyState(
-                  icon: Icons.music_off_outlined,
-                  title: 'No matches',
-                  message: 'Nothing in your library matches "$query".',
+          );
+        }
+        final current = _currentTrack();
+        if (current == null) return null;
+        return HomeSection(
+          key: const ValueKey('home-continue-listening'),
+          title: 'Continue listening',
+          child: HomeContinueListening(track: current),
+        );
+      case HomePart.quickPlay:
+        final quick = latest(ref.watch(homeQuickPicksProvider)) ?? const [];
+        if (quick.isEmpty) return null;
+        return HomeSection(
+          key: const ValueKey('home-quick-play'),
+          title: 'Quick play',
+          child: HomeQuickPlay(
+            tracks: quick,
+            onPlay: (index) => _play(quick, index),
+          ),
+        );
+      case HomePart.pins:
+        final pins = ref.watch(homePinsProvider);
+        if (pins.isEmpty) return null;
+        return HomeSection(
+          key: const ValueKey('home-pins'),
+          title: 'Pinned',
+          child: HomePinsShelf(pins: pins),
+        );
+      case HomePart.recentlyAdded:
+        final added = (latest(ref.watch(recentlyAddedProvider)) ?? const [])
+            .take(homeShelfLimit)
+            .toList();
+        if (added.isEmpty) return null;
+        return HomeSection(
+          key: const ValueKey('home-recently-added'),
+          title: 'Recently added',
+          child: _songShelf(
+            added,
+            end: HomeLibraryTile(
+              trackCount: count,
+              onTap: widget.onOpenLibrary,
+            ),
+          ),
+        );
+      case HomePart.recommended:
+        return ref.watch(hasRecommendationsProvider) ? _recommended() : null;
+    }
+  }
+
+  Widget _feed(int count) {
+    final inset = MediaQuery.paddingOf(context);
+    final layout = ref.watch(settingsProvider.select((s) => s.homeLayout));
+    var loading = false;
+    // Every section keeps its place in the list, so one that comes or goes
+    // opens or closes its space. A hidden one looks nothing up.
+    final sections = [
+      for (final part in layout.parts)
+        (
+          part: part,
+          child: layout.shows(part)
+              ? _part(part, count, loading: () => loading = true)
+              : null,
+        ),
+    ];
+    final first = sections.indexWhere((section) => section.child != null);
+    // The first sections of the library to arrive show at their full height,
+    // and what is there without a wait doesn't come ahead of them.
+    final started =
+        !loading ||
+        sections.any(
+          (section) =>
+              section.child != null && section.part != HomePart.recommended,
+        );
+
+    return Stack(
+      children: [
+        CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: _TitleRow(onOpenSettings: widget.onOpenSettings),
+            ),
+            const SliverToBoxAdapter(child: _ScanStatus()),
+            if (started && first < 0)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: EmptyState(
+                  icon: Icons.dashboard_customize_rounded,
+                  title: 'Nothing to show here',
+                  message:
+                      'Choose the sections you want on Home, and their order.',
+                  action: PillButton(
+                    label: 'Edit Home',
+                    filled: true,
+                    onTap: _editHome,
+                  ),
+                ),
+              )
+            else if (started) ...[
+              for (final (index, (:part, :child)) in sections.indexed)
+                SliverToBoxAdapter(
+                  key: ValueKey(part),
+                  child: _FoldingSection(
+                    child: child == null
+                        ? null
+                        : Padding(
+                            padding: EdgeInsets.only(
+                              top: index == first ? 8 : 28,
+                            ),
+                            child: child,
+                          ),
+                  ),
+                ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 24),
+                  child: Center(
+                    child: PillButton(
+                      icon: Icons.tune_rounded,
+                      label: 'Edit Home',
+                      onTap: _editHome,
+                    ),
+                  ),
                 ),
               ),
-            ),
+            ],
+            SliverToBoxAdapter(child: SizedBox(height: inset.bottom + 24)),
           ],
         ),
-      );
-    }
+        const StatusBarShade(),
+      ],
+    );
+  }
+}
 
-    // The hero features what is in the player; failing that, the last thing
-    // played; failing that, the newest arrival.
-    final lastPlayed = ref.watch(recentlyPlayedProvider).value?.firstOrNull;
-    final featured =
-        current ??
-        lastPlayed ??
-        ref.watch(recentlyAddedProvider).value?.firstOrNull;
-    final albums = ref.watch(recentAlbumsProvider).value ?? const [];
-    final mix = ref.watch(tasteMixProvider).value ?? const <Track>[];
-    final favourites = (ref.watch(favoritesProvider).value ?? const <Track>[])
-        .take(30)
-        .toList();
+/// Opens or closes the space a section takes, on a spring that does not
+/// overshoot. With reduced motion on it does so at once.
+class _FoldingSection extends StatelessWidget {
+  const _FoldingSection({required this.child});
 
-    final (rows, loading) = _rows(current);
-    // Tapping a track plays the list from there, in the order shown.
-    final queue = [
-      for (final row in rows)
-        if (row is TrackRow) row.track,
-    ];
-    final queueIndex = <HomeRow, int>{};
-    for (final row in rows) {
-      if (row is TrackRow) queueIndex[row] = queueIndex.length;
-    }
-    // The first column numbers the rows, leaving out the track in the
-    // player, which is marked by its own pill, and the day headings.
-    final numbers = <HomeRow, int>{};
-    for (final row in rows) {
-      if (row is DateHeaderRow || (row is TrackRow && row.isNowPlaying)) {
-        continue;
-      }
-      numbers[row] = numbers.length + 1;
-    }
-    final localizations = MaterialLocalizations.of(context);
-    final use24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
+  final Widget? child;
 
-    Widget buildRow(BuildContext context, int index) {
-      final row = rows[index];
-      return KeyedSubtree(
-        key: ValueKey(row.key),
-        child: EntranceItem(
-          index: index,
-          child: switch (row) {
-            DateHeaderRow(:final label) => HomeDateHeader(label: label),
-            TrackRow(
-              :final track,
-              :final badge,
-              :final isNowPlaying,
-              :final playedAt,
-            ) =>
-              HomeTrackRow(
-                track: track,
-                number: numbers[row],
-                // In the play log the last column is when it was played, with
-                // how many times that day under it; elsewhere, the plays.
-                value: playedAt == null
-                    ? badge
-                    : localizations.formatTimeOfDay(
-                        TimeOfDay.fromDateTime(playedAt),
-                        alwaysUse24HourFormat: use24Hour,
-                      ),
-                detail: playedAt == null ? null : badge,
-                isNowPlaying: isNowPlaying,
-                isPlaying: isPlaying,
-                // The track in the player opens the player rather than
-                // starting itself over.
-                onTap: isNowPlaying
-                    ? () => showNowPlaying(context)
-                    : () => ref
-                          .read(audioHandlerProvider)
-                          .playTracks(queue, initialIndex: queueIndex[row]!),
-                onMenu: () => showTrackMenu(context, ref, track),
-              ),
-            AlbumRow(:final album) => HomeGroupRow(
-              group: album,
-              number: numbers[row],
-              isArtist: false,
-              heroTag: ('home-list', TrackGroup.album, album.name),
-              onTap: () => _openGroup(
-                TrackGroup.album,
-                album.name,
-                artPath: album.artPath,
-                heroTag: ('home-list', TrackGroup.album, album.name),
-              ),
-            ),
-            ArtistRow(:final artist) => HomeGroupRow(
-              group: artist,
-              number: numbers[row],
-              isArtist: true,
-              heroTag: ('home-list', TrackGroup.artist, artist.name),
-              onTap: () => _openGroup(
-                TrackGroup.artist,
-                artist.name,
-                artPath: artist.artPath,
-                heroTag: ('home-list', TrackGroup.artist, artist.name),
-              ),
-            ),
-          },
-        ),
-      );
-    }
+  @override
+  Widget build(BuildContext context) {
+    final child = this.child ?? const SizedBox(width: double.infinity);
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return AnimatedSize(
+      alignment: AlignmentDirectional.topStart,
+      duration: const Duration(milliseconds: 500),
+      curve: const SpringCurve(frequency: 17.95, seconds: 0.5),
+      child: child,
+    );
+  }
+}
 
-    return Center(
+/// The scan's progress or what it needs, in line with Home's sections.
+class _ScanStatus extends StatelessWidget {
+  const _ScanStatus();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    // The banner brings 16 of its own.
+    padding: EdgeInsets.symmetric(horizontal: homeInset - 16),
+    child: ScanBanner(),
+  );
+}
+
+/// The page's name with the profile picture at the end.
+class _TitleRow extends StatelessWidget {
+  const _TitleRow({required this.onOpenSettings});
+
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        homeInset,
+        MediaQuery.paddingOf(context).top + 6,
+        // The picture has 6 of its own around it.
+        homeInset - 6,
+        16,
+      ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 860),
-        // The list's rows come in the first time Home shows them.
-        child: EntranceScope(
-          id: 'home',
-          child: CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: featured == null
-                    ? header
-                    : HomeHero(
-                        track: featured,
-                        isCurrent: current != null,
-                        eyebrow: current != null
-                            ? (isPlaying ? 'NOW PLAYING' : 'PAUSED')
-                            : (lastPlayed != null
-                                  ? 'JUMP BACK IN'
-                                  : 'RECENTLY ADDED'),
-                        search: _searchField(onHero: true),
-                        onPlay: () => ref.read(audioHandlerProvider).playTracks(
-                          [featured],
-                        ),
-                      ),
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 10)),
-              SliverToBoxAdapter(
-                child: HomeHeaderRow(onShuffleAll: shuffleAll),
-              ),
-              const SliverToBoxAdapter(child: ScanBanner()),
-              const SliverToBoxAdapter(child: HomeOnlineSuggestionsSection()),
-              if (mix.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: HomeShelf(
-                    title: 'Mixed for you',
-                    items: [
-                      // From your own plays; tapping one plays the mix from it.
-                      for (final (index, track) in mix.indexed)
-                        (
-                          artPath: track.artPath,
-                          title: track.title,
-                          subtitle: track.displayArtist,
-                          onTap: () => ref
-                              .read(audioHandlerProvider)
-                              .playTracks(mix, initialIndex: index),
-                        ),
-                    ],
-                  ),
-                ),
-              if (albums.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: HomeShelf(
-                    title: 'Albums',
-                    items: [
-                      for (final album in albums)
-                        (
-                          artPath: album.artPath,
-                          title: album.name,
-                          subtitle: album.artist,
-                          onTap: () => _openGroup(
-                            TrackGroup.album,
-                            album.name,
-                            artPath: album.artPath,
-                            heroTag: ('home-shelf', album.name),
-                          ),
-                        ),
-                    ],
-                    heroTagOf: (index) => ('home-shelf', albums[index].name),
-                    onSeeAll: widget.onOpenLibrary,
-                  ),
-                ),
-              if (favourites.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: HomeShelf(
-                    title: 'Favourites',
-                    items: [
-                      // Tapping one plays the favourites from there.
-                      for (final (index, track) in favourites.indexed)
-                        (
-                          artPath: track.artPath,
-                          title: track.title,
-                          subtitle: track.displayArtist,
-                          onTap: () => ref
-                              .read(audioHandlerProvider)
-                              .playTracks(favourites, initialIndex: index),
-                        ),
-                    ],
-                    onSeeAll: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const FavouritesScreen(),
-                      ),
-                    ),
-                  ),
-                ),
-              const SliverToBoxAdapter(child: SizedBox(height: 12)),
-              SliverToBoxAdapter(
-                child: HomeStatsCard(
-                  stats: summary,
-                  onOpenLibrary: widget.onOpenLibrary,
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Home',
+                  key: const ValueKey('home-title'),
+                  style: Theme.of(context).textTheme.headlineMedium
+                      ?.copyWith(letterSpacing: -0.7),
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 12)),
-              // One rounded container holding the list heading and its rows.
-              // Rows are built lazily as they scroll into view.
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                sliver: DecoratedSliver(
-                  decoration: ShapeDecoration(
-                    color: context.feedCard,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(28),
-                      side: context.feedRim,
-                    ),
-                  ),
-                  sliver: SliverMainAxisGroup(
-                    slivers: [
-                      SliverPadding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        sliver: SliverToBoxAdapter(
-                          child: HomeListHeader(
-                            sort: _sort,
-                            onSortChanged: (sort) =>
-                                setState(() => _sort = sort),
-                          ),
-                        ),
-                      ),
-                      if (rows.isEmpty)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 48),
-                            child: Text(
-                              loading ? 'Loading…' : 'No tracks yet',
-                              textAlign: TextAlign.center,
-                              style: FlexType.bodyLarge.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                          sliver: SliverToBoxAdapter(
-                            child: Column(
-                              children: [
-                                HomeListColumns(
-                                  title: switch (_sort) {
-                                    HomeSort.topArtists => 'Artist',
-                                    HomeSort.topAlbums => 'Album',
-                                    _ => 'Song',
-                                  },
-                                  value: _sort == HomeSort.recent
-                                      ? 'Played'
-                                      : 'Plays',
-                                  menu:
-                                      _sort != HomeSort.topArtists &&
-                                      _sort != HomeSort.topAlbums,
-                                ),
-                                // A table of its own height that scrolls
-                                // inside the card, so the page stays the same
-                                // length however much has been played. Short
-                                // lists take only the room they need.
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxHeight: _listHeight,
-                                  ),
-                                  child: ListView.builder(
-                                    shrinkWrap: rows.length <= _shortList,
-                                    padding: EdgeInsets.zero,
-                                    itemCount: rows.length,
-                                    itemBuilder: buildRow,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(child: SizedBox(height: bottomInset + 24)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The rounded header panel shown before there is a track to feature: the
-/// app's name and a way into search.
-class _Header extends StatelessWidget {
-  const _Header({required this.onOpenSearch});
-
-  final VoidCallback onOpenSearch;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.noc;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [palette.glassSolid, palette.background],
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
-          child: Row(
-            children: [
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'NocTune',
-                    style: Theme.of(context).textTheme.displaySmall
-                        ?.copyWith(fontSize: 34),
-                  ),
-                ),
-              ),
-              _RoundAction(
-                icon: Icons.search_rounded,
-                label: 'Search',
-                onTap: onOpenSearch,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RoundAction extends StatelessWidget {
-  const _RoundAction({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.noc;
-    return Tooltip(
-      message: label,
-      excludeFromSemantics: true,
-      child: Pressable(
-        semanticLabel: label,
-        onTap: onTap,
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: palette.background.withValues(alpha: 0.7),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, color: palette.textPrimary),
+            ),
+            HomeProfileButton(onTap: onOpenSettings),
+          ],
         ),
       ),
     );

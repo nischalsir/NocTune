@@ -9,6 +9,7 @@ import 'package:noctune/features/library/scan/discovered_file.dart';
 import 'package:noctune/features/library/scan/library_permission.dart';
 import 'package:noctune/features/library/scan/library_scanner.dart';
 import 'package:noctune/features/library/scan/scan_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _Permission extends LibraryPermission {
@@ -42,6 +43,7 @@ class _Source implements LibrarySource {
 void main() {
   late Database db;
   late _Source source;
+  late SharedPreferences preferences;
 
   setUpAll(sqfliteFfiInit);
 
@@ -51,6 +53,8 @@ void main() {
       factory: databaseFactoryFfi,
     );
     source = _Source();
+    SharedPreferences.setMockInitialValues({});
+    preferences = await SharedPreferences.getInstance();
   });
 
   tearDown(() => db.close());
@@ -59,6 +63,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(db),
+        sharedPreferencesProvider.overrideWithValue(preferences),
         libraryPermissionProvider.overrideWithValue(permission),
         libraryScannerProvider.overrideWith(
           (ref) => LibraryScanner(
@@ -118,6 +123,21 @@ void main() {
     await c.read(scanControllerProvider.notifier).refreshIfPermitted();
 
     expect(await c.read(libraryRepositoryProvider).tracks(), hasLength(1));
+  });
+
+  test('the launch refresh follows how often to scan', () async {
+    await preferences.setString('auto_scan', 'off');
+    final off = container(_Permission(LibraryAccess.granted));
+    await off.read(scanControllerProvider.notifier).refreshIfPermitted();
+    expect(await off.read(libraryRepositoryProvider).tracks(), isEmpty);
+    // Asked for, it scans all the same, and the next one waits for its day.
+    await off.read(scanControllerProvider.notifier).scan();
+    expect(await off.read(libraryRepositoryProvider).tracks(), hasLength(1));
+
+    await preferences.setString('auto_scan', 'daily');
+    final daily = container(_Permission(LibraryAccess.granted));
+    await daily.read(scanControllerProvider.notifier).refreshIfPermitted();
+    expect((daily.read(scanControllerProvider) as ScanIdle).lastScan, isNull);
   });
 
   test('reports a failed media query', () async {

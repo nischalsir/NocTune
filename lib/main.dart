@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
@@ -12,17 +13,33 @@ import 'app/app.dart';
 import 'app/device_profile.dart';
 import 'app/licenses.dart';
 import 'app/providers.dart';
+import 'core/app_log.dart';
 import 'data/db/app_database.dart';
+import 'data/models/track.dart';
 import 'data/online_leftovers.dart';
+import 'core/interface_scale.dart';
 import 'data/repositories/library_repository.dart';
 import 'features/audio_output/audio_output_settings.dart';
 import 'features/equalizer/equalizer_settings.dart';
+import 'features/library/song_files.dart';
+import 'features/playback/analysis/audio_analysis.dart';
+import 'features/playback/autoplay.dart';
+import 'features/playback/autoplay_learning.dart';
 import 'features/playback/noc_audio_handler.dart';
+import 'features/playback/online_plays.dart';
 import 'features/playback/play_history_recorder.dart';
+import 'features/playback/playback_mapping.dart';
+import 'features/playback/playback_options.dart';
 import 'features/playback/playback_session.dart';
+import 'features/playback/player_widget.dart';
+import 'features/playback/volume_leveller.dart';
+import 'features/settings/settings_controller.dart';
+import 'third_party/mornye/song_analysis.dart';
+import 'third_party/mornye/song_feature_extractor.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  InterfaceBinding.ensureInitialized();
+  AppLog.instance.catchUnhandledErrors();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   registerBundledLicenses();
 
@@ -69,6 +86,7 @@ Future<void> main() async {
     repository: repository,
     handler: audioHandler,
   );
+  final onlinePlays = OnlinePlays(preferences);
   final recorder = PlayHistoryRecorder(
     repository: repository,
     mediaItems: audioHandler.mediaItem,
@@ -76,7 +94,44 @@ Future<void> main() async {
         .map((state) => state.playing)
         .distinct(),
     resumedTrackId: session.resumedTrackId,
+    recording: () =>
+        preferences.getBool(SettingsController.recordListeningKey) ?? true,
+    onOnlinePlay: onlinePlays.add,
   );
+  audioHandler.stopWhenCleared = () =>
+      preferences.getBool(SettingsController.stopWhenClearedKey) ?? false;
+  final analysis = AudioAnalysisService(
+    p.join(supportDir.path, 'audio_analysis_cache'),
+  );
+  Track at(String uri) =>
+      mediaItemToTrack(MediaItem(id: uri, title: p.basename(uri)));
+  audioHandler.leveller = VolumeLeveller(
+    store: File(p.join(supportDir.path, 'song_loudness.tsv')),
+    readTags: (uri) => analysis.gainTags(at(uri)),
+    measure: (uri) => analysis.loudness(at(uri)),
+  );
+  audioHandler.mixWindows = analysis.window;
+  unawaited(audioHandler.applySongTempos(SongTempos.load(preferences)));
+  unawaited(audioHandler.applySongGains(SongGains.load(preferences)));
+  unawaited(audioHandler.applyOptions(PlaybackOptions.load(preferences)));
+  final learning = AutoplayLearning(
+    handler: audioHandler,
+    repository: repository,
+    model: File(p.join(supportDir.path, 'autoplay_model.json')),
+    analysis: SongAnalysis(
+      librarySongs: () async => [
+        for (final track in await repository.tracks())
+          (source: '${track.playbackUri}', duration: track.duration),
+      ],
+      read: (source, offset, seconds) =>
+          analysis.window(source, offset, seconds, rate: songFeatureRate),
+      isCharging: analysis.charging,
+      mixing: () => audioHandler.isMixing,
+    ),
+    recording: () =>
+        preferences.getBool(SettingsController.recordListeningKey) ?? true,
+  );
+  Autoplay(repository: repository, handler: audioHandler, learning: learning);
   // The equaliser as the user left it. It finishes once a first track is
   // loaded, so it is not waited for here.
   unawaited(audioHandler.applyEqualizer(EqualizerSettings.load(preferences)));
@@ -87,6 +142,12 @@ Future<void> main() async {
     reload: false,
   );
 
+  final AppPaths paths = (
+    artworkDir: p.join(cacheDir.path, 'artwork'),
+    musicDir: documentsDir.path,
+    coverDir: p.join(supportDir.path, 'covers'),
+  );
+  await SongFiles.recover(paths);
   runApp(
     ProviderScope(
       overrides: [
@@ -94,11 +155,9 @@ Future<void> main() async {
         sharedPreferencesProvider.overrideWithValue(preferences),
         audioHandlerProvider.overrideWithValue(audioHandler),
         playHistoryRecorderProvider.overrideWithValue(recorder),
-        appPathsProvider.overrideWithValue((
-          artworkDir: p.join(cacheDir.path, 'artwork'),
-          musicDir: documentsDir.path,
-          coverDir: p.join(supportDir.path, 'covers'),
-        )),
+        onlinePlaysProvider.overrideWithValue(onlinePlays),
+        autoplayLearningProvider.overrideWithValue(learning),
+        appPathsProvider.overrideWithValue(paths),
         ...deviceProfileOverrides,
       ],
       child: const NocTuneApp(),
@@ -116,5 +175,8 @@ Future<void> main() async {
       artworkDir: p.join(cacheDir.path, 'artwork'),
     );
     await session.restoreAndTrack();
+    if (Platform.isAndroid) {
+      await PlayerWidget(handler: audioHandler, repository: repository).start();
+    }
   });
 }

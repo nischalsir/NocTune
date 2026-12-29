@@ -47,6 +47,9 @@ class TrackGroupSummary {
     this.artPath,
     this.artist,
     this.playCount = 0,
+    this.addedAt,
+    this.year,
+    this.sizeBytes = 0,
   });
 
   factory TrackGroupSummary.fromRow(Map<String, Object?> row) =>
@@ -56,6 +59,12 @@ class TrackGroupSummary {
         artPath: row['art_path'] as String?,
         artist: row['artist'] as String?,
         playCount: row['plays'] as int? ?? 0,
+        addedAt: switch (row['added_at']) {
+          final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+          _ => null,
+        },
+        year: row['year'] as int?,
+        sizeBytes: row['size_bytes'] as int? ?? 0,
       );
 
   final String name;
@@ -70,6 +79,13 @@ class TrackGroupSummary {
   /// Plays of the group's tracks added together; only filled in by the
   /// most-played queries.
   final int playCount;
+
+  /// When the newest of the group's tracks joined the library, the latest
+  /// year among them and the room they take. Not filled in by the
+  /// most-played queries.
+  final DateTime? addedAt;
+  final int? year;
+  final int sizeBytes;
 }
 
 /// Headline numbers for the whole library.

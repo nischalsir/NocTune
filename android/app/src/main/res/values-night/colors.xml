@@ -2,4 +2,13 @@
 <resources>
     <!-- NocTune's dark background (NocPalette.dark.background). -->
     <color name="noc_splash_background">#FF07080C</color>
+    <!-- The home-screen widget, where the wallpaper gives no colours. -->
+    <color name="widgetBackground">#211E1F</color>
+    <color name="widgetTextPrimary">#EFEAEA</color>
+    <color name="widgetTextSecondary">#C6BFC0</color>
+    <color name="widgetAccent">#FF6B72</color>
+    <color name="widgetOnAccent">#3B0508</color>
+    <color name="widgetAccentContainer">#5A2A2D</color>
+    <color name="widgetOnAccentContainer">#FFDADA</color>
+    <color name="widgetTrack">#453E3F</color>
 </resources>

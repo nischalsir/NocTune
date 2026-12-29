@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:noctune/data/db/app_database.dart';
 import 'package:noctune/data/models/track.dart';
 import 'package:noctune/data/repositories/library_repository.dart';
+import 'package:noctune/features/home/home_mixes.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Track _track(
@@ -407,6 +408,49 @@ void main() {
         expect(all.map((e) => e.track.title), ['C', 'B', 'A']);
       },
     );
+
+    test('counts the plays of a period, leaving out its end', () async {
+      expect(
+        await repository.playsBetween(
+          DateTime(2026, 10, 1, 9),
+          DateTime(2026, 10, 9, 10),
+        ),
+        {ids['A']: 1, ids['C']: 2},
+      );
+    });
+
+    test('mixes weigh the last two weeks twice and the past apart', () async {
+      final request = await libraryMixRequest(
+        repository,
+        DateTime(2026, 10, 20, 12),
+      );
+      expect(request.songs, hasLength(4));
+      // Fewer than eight songs have been played, so favourites would count
+      // too; there are none.
+      expect(request.plays, {
+        '${ids['A']}': 1.0,
+        '${ids['B']}': 2.0,
+        '${ids['C']}': 4.0,
+      });
+      expect(request.pastPlays, isEmpty);
+
+      final later = await libraryMixRequest(repository, DateTime(2027, 3));
+      expect(later.plays, isEmpty);
+      expect(later.pastPlays, {
+        '${ids['A']}': 1.0,
+        '${ids['B']}': 1.0,
+        '${ids['C']}': 2.0,
+      });
+    });
+
+    test('favourites stand for taste while little was played', () async {
+      final loved = (await repository.tracks())
+          .firstWhere((track) => track.title == 'Unplayed');
+      await repository.setFavorite(loved.id, favorite: true);
+
+      final request = await libraryMixRequest(repository, DateTime(2027, 3));
+      expect(request.plays, {'${loved.id}': 3.0});
+    });
 
     test(
       'ranks albums and artists by plays, leaving out unplayed ones',

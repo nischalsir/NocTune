@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noctune/app/providers.dart';
@@ -16,6 +17,7 @@ import 'package:noctune/features/extensions/extensions_screen.dart';
 import 'package:noctune/features/lyrics/lyrics_source.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
 import 'package:noctune/features/search/search_screen.dart';
+import 'package:noctune/third_party/mornye/switch.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -30,6 +32,9 @@ class _FakeExtensionChannel extends ExtensionChannel {
   final List<ExtensionTrackResult> searchResults;
   final String? lyricsText;
   final List<String> downloadedTitles = [];
+
+  /// Thrown by the next downloads.
+  Object? refusal;
 
   @override
   bool get isSupported => true;
@@ -123,6 +128,11 @@ class _FakeExtensionChannel extends ExtensionChannel {
     String? quality,
   }) async {
     final effectiveProvider = providerId ?? track.providerId;
+    if (refusal case final refusal?) {
+      // Asking the service takes a while.
+      await Future<void>.delayed(const Duration(seconds: 1));
+      throw refusal;
+    }
     downloadedTitles.add(
       '$effectiveProvider:${track.title}:${quality ?? 'default'}',
     );
@@ -240,7 +250,7 @@ void main() {
           ],
           child: MaterialApp(
             theme: buildNocTheme(Brightness.dark, NocAccent.red),
-            home: const Scaffold(body: SearchScreen()),
+            home: Scaffold(body: SearchScreen(onOpenSettings: () {})),
           ),
         ),
       );
@@ -251,15 +261,14 @@ void main() {
 
       expect(find.text('In your library'), findsOneWidget);
       expect(find.text('Starlight Local'), findsOneWidget);
-      expect(find.text('Extensions'), findsOneWidget);
+      // Beside the category of that name.
+      expect(find.text('Songs'), findsNWidgets(2));
       expect(find.text('Starlight FLAC'), findsOneWidget);
       expect(find.text('Starlight Acoustic'), findsOneWidget);
-      // Both separate Play and Download buttons are shown on the search result row.
-      expect(find.byTooltip('Play Starlight FLAC'), findsOneWidget);
       expect(find.byTooltip('Download Starlight FLAC'), findsOneWidget);
 
-      // Tapping Play queues all online search results so Next advances to the next track.
-      await tester.tap(find.byTooltip('Play Starlight FLAC'));
+      // Tapping a song queues all online search results so Next advances to the next track.
+      await tester.tap(find.text('Starlight FLAC'));
       await tester.pumpAndSettle();
       expect(fakeHandler.lastQueuedTracks.map((t) => t.title), [
         'Starlight FLAC',
@@ -281,6 +290,9 @@ void main() {
         channel.downloadedTitles,
         ['qobuz-ext:Starlight FLAC:LOSSLESS'],
       );
+      // After the message that it has started.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       expect(
         find.text('Downloaded "Starlight FLAC" to library.'),
         findsOneWidget,
@@ -291,10 +303,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Download queue'), findsOneWidget);
-      expect(find.text('COMPLETED (1)'), findsOneWidget);
+      expect(find.text('Completed (1)'), findsOneWidget);
       expect(find.text('Starlight FLAC'), findsOneWidget);
 
-      await tester.tap(find.text('Clear finished'));
+      await tester.tap(find.byTooltip('Clear finished'));
       await tester.pumpAndSettle();
       expect(find.text('No downloads in queue'), findsOneWidget);
     },
@@ -336,11 +348,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Tidal HiRes'), findsOneWidget);
-    expect(find.textContaining('v2.1.0 · Search · Download'), findsOneWidget);
+    expect(find.text('v2.1.0'), findsOneWidget);
 
-    await tester.tap(find.byType(Switch).evaluate().isNotEmpty
-        ? find.byType(Switch)
-        : find.byWidgetPredicate((w) => w.runtimeType.toString() == 'CupertinoSwitch'));
+    await tester.tap(find.byType(MornyeSwitch));
     await tester.pumpAndSettle();
 
     final container = ProviderScope.containerOf(
@@ -461,10 +471,15 @@ void main() {
           ],
           child: MaterialApp(
             theme: buildNocTheme(Brightness.dark, NocAccent.red),
-            home: const Scaffold(body: SearchScreen()),
+            home: Scaffold(body: SearchScreen(onOpenSettings: () {})),
           ),
         ),
       );
+      await tester.pumpAndSettle();
+
+      // The categories belong to a search, and come with it.
+      expect(find.byKey(const ValueKey('search-category-all')), findsNothing);
+      await tester.enterText(find.byType(TextField), 'midnight');
       await tester.pumpAndSettle();
 
       // Category chips All, Songs, Albums, Artists and search icon dropdown are shown.
@@ -485,9 +500,6 @@ void main() {
         find.byKey(const ValueKey('search-provider-dropdown')),
         findsOneWidget,
       );
-
-      await tester.enterText(find.byType(TextField), 'midnight');
-      await tester.pumpAndSettle();
 
       // Default source is Deezer (first active extension); All shows song, album, artist.
       expect(find.text('Midnight Song'), findsOneWidget);
@@ -557,7 +569,7 @@ void main() {
           ],
           child: MaterialApp(
             theme: buildNocTheme(Brightness.dark, NocAccent.red),
-            home: const Scaffold(body: SearchScreen()),
+            home: Scaffold(body: SearchScreen(onOpenSettings: () {})),
           ),
         ),
       );
@@ -623,7 +635,7 @@ void main() {
           ],
           child: MaterialApp(
             theme: buildNocTheme(Brightness.dark, NocAccent.red),
-            home: const Scaffold(body: SearchScreen()),
+            home: Scaffold(body: SearchScreen(onOpenSettings: () {})),
           ),
         ),
       );
@@ -731,7 +743,7 @@ void main() {
           ],
           child: MaterialApp(
             theme: buildNocTheme(Brightness.dark, NocAccent.red),
-            home: const Scaffold(body: SearchScreen()),
+            home: Scaffold(body: SearchScreen(onOpenSettings: () {})),
           ),
         ),
       );
@@ -775,6 +787,33 @@ void main() {
       expect(
         channel.downloadedTitles,
         ['mornye-lossless:Blinding Lights:LOSSLESS'],
+      );
+
+      // What stops a download is said in plain words, here and in the queue.
+      const reason =
+          "Mornye needs a verification NocTune doesn't support. "
+          'Choose another provider.';
+      channel.refusal = PlatformException(
+        code: 'extension_error',
+        message: reason,
+      );
+      await tester.tap(find.byTooltip('Download Save Your Tears'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('picker-provider-mornye-lossless')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('picker-quality-LOSSLESS')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Download failed: $reason'), findsOneWidget);
+      final queue = ProviderScope.containerOf(
+        tester.element(find.byType(SearchScreen)),
+      ).read(extensionControllerProvider).downloadQueue;
+      expect(
+        [for (final item in queue) item.errorMessage],
+        contains(reason),
       );
     },
   );

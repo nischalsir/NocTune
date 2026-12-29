@@ -64,7 +64,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: buildNocTheme(Brightness.dark, NocAccent.red),
-          home: const Scaffold(body: SearchScreen()),
+          home: Scaffold(body: SearchScreen(onOpenSettings: () {})),
         ),
       ),
     );

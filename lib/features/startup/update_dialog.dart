@@ -35,13 +35,9 @@ Future<UpdateChoice?> showUpdateDialog(
               label: 'Later',
               onTap: () => Navigator.of(context).pop(UpdateChoice.later),
             ),
-            TextButton(
-              onPressed: () =>
-                  Navigator.of(context).pop(UpdateChoice.dontRemind),
-              style: TextButton.styleFrom(
-                foregroundColor: palette.textSecondary,
-              ),
-              child: const Text("Don't remind me about this version"),
+            PillButton(
+              label: "Don't remind me about this version",
+              onTap: () => Navigator.of(context).pop(UpdateChoice.dontRemind),
             ),
           ],
         ],

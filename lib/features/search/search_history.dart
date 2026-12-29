@@ -27,6 +27,11 @@ class SearchHistory extends Notifier<List<String>> {
     );
   }
 
+  void remove(String search) => _save([
+    for (final earlier in state)
+      if (earlier != search) earlier,
+  ]);
+
   void clear() => _save(const []);
 
   void _save(List<String> searches) {

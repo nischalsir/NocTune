@@ -85,7 +85,8 @@ class Track {
   /// Sample rate in Hz.
   final int? sampleRate;
 
-  /// Bits per sample, where the format records it (FLAC).
+  /// Bits per sample, where the format records it (FLAC, Apple Lossless and
+  /// WAV).
   final int? bitDepth;
 
   /// Average bitrate of the whole file, in bits per second.
@@ -114,6 +115,39 @@ class Track {
           uri.startsWith('https://'))
       ? Uri.parse(uri)
       : Uri.file(uri);
+
+  /// This track with another audio format; null where it isn't known.
+  Track withFormat({
+    String? codec,
+    int? sampleRate,
+    int? bitDepth,
+    int? bitrate,
+  }) => Track(
+    id: id,
+    uri: uri,
+    fileName: fileName,
+    folder: folder,
+    title: title,
+    artist: artist,
+    album: album,
+    albumArtist: albumArtist,
+    genre: genre,
+    duration: duration,
+    sizeBytes: sizeBytes,
+    codec: codec,
+    sampleRate: sampleRate,
+    bitDepth: bitDepth,
+    bitrate: bitrate,
+    trackNumber: trackNumber,
+    discNumber: discNumber,
+    year: year,
+    dateAdded: dateAdded,
+    dateModified: dateModified,
+    artPath: artPath,
+    isFavorite: isFavorite,
+    playCount: playCount,
+    lastPlayedAt: lastPlayedAt,
+  );
 
   /// Columns describing the file itself. Favourites, play counts and the
   /// date added are owned by the user and never overwritten by a rescan.

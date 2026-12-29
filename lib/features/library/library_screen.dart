@@ -1,586 +1,541 @@
+// The first page of the library, as Mornye's glass style draws it
+// (lib/screens/mornye_library_screen.dart),
+// https://github.com/zarzet/Mornye
+// Copyright 2026 zarzet
+// SPDX-License-Identifier: LGPL-3.0-only
+// See lib/third_party/mornye/LICENSE. Changed for NocTune's sections,
+// library and player.
+
+import 'dart:async';
+
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
 
 import '../../app/providers.dart';
+import '../../core/theme/mornye_text_theme.dart';
 import '../../core/theme/noc_palette.dart';
-import '../../core/widgets/artwork.dart';
-import '../../core/widgets/cover_hero.dart';
-import '../../core/widgets/empty_state.dart';
-import '../../core/widgets/first_entrance.dart';
-import '../../core/widgets/frosted.dart';
-import '../../core/widgets/pressable.dart';
+import '../../core/widgets/noc_backdrop.dart';
+import '../../core/widgets/status_bar_shade.dart';
+import '../../data/models/playlist.dart';
+import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
+import '../../third_party/mornye/library_rows.dart';
+import '../../third_party/mornye/motion.dart';
+import '../../third_party/mornye/rewind/rewind_card.dart';
+import '../../third_party/mornye/settings_rows.dart';
+import '../extensions/extension_controller.dart';
+import '../extensions/extension_downloads_screen.dart';
+import '../extensions/extension_models.dart';
+import '../home/home_shelves.dart' show homeInset;
+import '../profile/profile_avatar.dart';
+import '../settings/settings_controller.dart';
 import 'collection_screen.dart';
-import 'playlist_dialogs.dart';
+import 'groups_page.dart';
+import 'library_page.dart';
+import 'library_selection.dart';
+import 'library_tiles.dart';
+import 'library_view.dart';
+import 'playlists_page.dart';
 import 'scan/add_music_actions.dart';
 import 'scan/scan_banner.dart';
 import 'scan/scan_controller.dart';
-import 'track_list_view.dart';
+import 'smart_playlists.dart';
+import 'song_rows.dart';
+import 'songs_page.dart';
+import 'wishlist.dart';
 
-/// The ways to browse the library, shown as filter chips.
-enum LibrarySection {
-  tracks('Tracks'),
-  albums('Albums'),
-  artists('Artists'),
-  playlists('Playlists'),
-  genres('Genres'),
-  folders('Folders');
-
-  const LibrarySection(this.label);
-
-  final String label;
-}
-
-/// The whole library, browsable by track, album, artist, playlist, genre or
-/// folder, with the favourites a tap away and a search of its own.
-///
-/// From the top: the title, a wide search button with scanning and
-/// sorting on its right, each with a word saying what it does, the chips,
-/// and the list they choose. The chosen chip is kept across launches.
+/// The library: its sections as rows, which the listener can hide and put in
+/// their own order, over the albums added last. The search looks through all
+/// of it. The profile picture at the top opens Settings.
 class LibraryScreen extends ConsumerStatefulWidget {
-  const LibraryScreen({super.key});
+  const LibraryScreen({super.key, required this.onOpenSettings});
+
+  final VoidCallback onOpenSettings;
 
   @override
   ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
 }
 
-class _LibraryScreenState extends ConsumerState<LibraryScreen> {
-  static const _sectionKey = 'library_section';
+class _LibraryScreenState extends ConsumerState<LibraryScreen>
+    with SingleTickerProviderStateMixin {
+  /// How many albums are shown under the sections.
+  static const _recentAlbums = 40;
 
-  late LibrarySection _section =
-      LibrarySection.values.asNameMap()[ref
-          .read(sharedPreferencesProvider)
-          .getString(_sectionKey)] ??
-      LibrarySection.tracks;
+  late final _edit = AnimationController(
+    vsync: this,
+    duration: MornyeMotion.glassMorph.duration,
+  )..addStatusListener((_) => setState(() {}));
+  late final _swap = CurvedAnimation(
+    parent: _edit,
+    curve: MornyeMotion.glassMorph.curve,
+    reverseCurve: MornyeMotion.glassMorph.curve.flipped,
+  );
+  bool _editing = false;
 
-  void _choose(LibrarySection section) {
-    setState(() => _section = section);
-    ref.read(sharedPreferencesProvider).setString(_sectionKey, section.name);
-  }
-
-  // The search takes the place of the buttons and title while it is open,
-  // and its results the place of the list once something is typed.
+  final _scroll = ScrollController();
+  final _field = TextEditingController();
+  final _focus = FocusNode();
+  final _selection = LibrarySelection();
+  Timer? _debounce;
   bool _searching = false;
   String _query = '';
 
-  void _closeSearch() => setState(() {
-    _searching = false;
-    _query = '';
-  });
-
-  void _open(Widget page) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-
   @override
-  Widget build(BuildContext context) {
-    final order = ref.watch(trackOrderProvider);
-    final palette = context.noc;
-    final text = Theme.of(context).textTheme;
-    final scanning = ref.watch(scanControllerProvider) is ScanRunning;
-    final scanController = ref.read(scanControllerProvider.notifier);
-    final query = _query.trim();
+  void dispose() {
+    _debounce?.cancel();
+    _swap.dispose();
+    _edit.dispose();
+    _scroll.dispose();
+    _field.dispose();
+    _focus.dispose();
+    _selection.dispose();
+    super.dispose();
+  }
 
-    // Back closes an open search before it leaves the library.
-    return PopScope(
-      canPop: !_searching,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _closeSearch();
-      },
-      child: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (_searching)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 4, 6),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Semantics(
-                        label: 'Search your library',
-                        child: DecoratedBox(
-                          decoration: ShapeDecoration(
-                            color: palette.glass,
-                            shape: StadiumBorder(
-                              side: BorderSide(color: palette.glassBorder),
-                            ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 9,
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.search_rounded,
-                                  size: 20,
-                                  color: palette.textSecondary,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: TextField(
-                                    autofocus: true,
-                                    onChanged: (value) =>
-                                        setState(() => _query = value),
-                                    textInputAction: TextInputAction.search,
-                                    style: text.bodyMedium,
-                                    decoration: InputDecoration.collapsed(
-                                      hintText:
-                                          'Search tracks, artists, albums…',
-                                      hintStyle: text.bodyMedium?.copyWith(
-                                        color: palette.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _closeSearch,
-                      child: const Text('Cancel'),
-                    ),
-                  ],
-                ),
-              )
-            else ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    'Your library',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                child: Row(
-                  children: [
-                    // Wide, like the search field it opens into.
-                    Expanded(
-                      child: _HeaderButton(
-                        icon: Icons.search_rounded,
-                        label: 'Search',
-                        tooltip: 'Search the library',
-                        wide: true,
-                        onTap: () => setState(() => _searching = true),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _HeaderButton(
-                      icon: Icons.refresh_rounded,
-                      label: 'Scan',
-                      tooltip: 'Rescan library',
-                      onTap: scanning ? null : scanController.scan,
-                    ),
-                    if (_section == LibrarySection.tracks) ...[
-                      const SizedBox(width: 8),
-                      PopupMenuButton<TrackSort>(
-                        tooltip: 'Sort tracks',
-                        onSelected: ref
-                            .read(trackOrderProvider.notifier)
-                            .select,
-                        itemBuilder: (context) => [
-                          for (final sort in TrackSort.values)
-                            CheckedPopupMenuItem(
-                              value: sort,
-                              checked: sort == order.sort,
-                              child: Text(
-                                sort == order.sort
-                                    ? '${sort.label} '
-                                          '${order.ascending ? '↑' : '↓'}'
-                                    : sort.label,
-                              ),
-                            ),
-                        ],
-                        child: const _HeaderPill(
-                          icon: Icons.sort_rounded,
-                          label: 'Sort',
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+  void _setEditing(bool editing) {
+    if (editing) _closeSearch();
+    setState(() => _editing = editing);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _edit.value = editing ? 1 : 0;
+    } else {
+      editing ? _edit.forward() : _edit.reverse();
+    }
+  }
+
+  void _toggleSearch() {
+    if (_searching) return _closeSearch();
+    setState(() => _searching = true);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _focus.requestFocus();
+  }
+
+  void _closeSearch() {
+    _debounce?.cancel();
+    _field.clear();
+    setState(() {
+      _searching = false;
+      _query = '';
+    });
+  }
+
+  void _searchChanged(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _query = value.trim());
+    });
+  }
+
+  void _moveSection(List<LibrarySection> listed, int from, int to) {
+    final moved = [...listed];
+    moved.insert(to, moved.removeAt(from));
+    ref
+        .read(libraryViewProvider.notifier)
+        .change(
+          (view) => view.copyWith(
+            order: [
+              ...moved,
+              // One this device doesn't offer keeps to the end.
+              for (final section in view.order)
+                if (!moved.contains(section)) section,
             ],
-            if (query.isEmpty)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Row(
-                  children: [
-                    for (final section in LibrarySection.values) ...[
-                      if (section != LibrarySection.values.first)
-                        const SizedBox(width: 8),
-                      _SectionChip(
-                        label: section.label,
-                        selected: section == _section,
-                        onTap: () => _choose(section),
-                      ),
-                      // The favourites are a page of their own, opened from
-                      // their place among the chips.
-                      if (section == LibrarySection.playlists) ...[
-                        const SizedBox(width: 8),
-                        _SectionChip(
-                          label: 'Favourites',
-                          selected: false,
-                          onTap: () => _open(const FavouritesScreen()),
-                        ),
-                      ],
-                    ],
-                  ],
-                ),
-              ),
-            const ScanBanner(),
-            Expanded(
-              child: query.isNotEmpty
-                  ? TrackListView(
-                      tracks: ref.watch(searchResultsProvider(query)),
-                      playButtons: true,
-                      empty: EmptyState(
-                        icon: Icons.music_off_outlined,
-                        title: 'No matches',
-                        message: 'Nothing in your library matches "$query".',
-                      ),
-                    )
-                  // Each section's rows come in the first time it is shown.
-                  : EntranceScope(
-                      key: ValueKey(_section),
-                      id: 'library-${_section.name}',
-                      child: switch (_section) {
-                        LibrarySection.tracks => TrackListView(
-                          tracks: ref.watch(allTracksProvider),
-                          playButtons: true,
-                          empty: const EmptyState(
-                            icon: Icons.library_music_outlined,
-                            title: 'No music yet',
-                            message: 'Add music to see your tracks here.',
-                            action: AddMusicActions(),
-                          ),
-                        ),
-                        LibrarySection.albums => const _GroupList(
-                          TrackGroup.album,
-                        ),
-                        LibrarySection.artists => const _GroupList(
-                          TrackGroup.artist,
-                        ),
-                        LibrarySection.genres => const _GroupList(
-                          TrackGroup.genre,
-                        ),
-                        LibrarySection.folders => const _GroupList(
-                          TrackGroup.folder,
-                        ),
-                        LibrarySection.playlists => const _PlaylistList(),
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A glass button at the top of the library: an icon and the word for
-/// what it does. Without [onTap] it is dimmed and does nothing.
-class _HeaderButton extends StatelessWidget {
-  const _HeaderButton({
-    required this.icon,
-    required this.label,
-    required this.tooltip,
-    required this.onTap,
-    this.wide = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final String tooltip;
-  final VoidCallback? onTap;
-
-  /// Fills the width it is given, its word in the quieter colour of a
-  /// field's hint, as the search does.
-  final bool wide;
-
-  @override
-  Widget build(BuildContext context) {
-    final onTap = this.onTap;
-    final pill = _HeaderPill(icon: icon, label: label, wide: wide);
-    return Tooltip(
-      message: tooltip,
-      excludeFromSemantics: true,
-      child: onTap == null
-          ? Opacity(opacity: 0.4, child: pill)
-          : Pressable(semanticLabel: tooltip, onTap: onTap, child: pill),
-    );
-  }
-}
-
-/// The face of a header button, in the glass finish of the chips below it.
-class _HeaderPill extends StatelessWidget {
-  const _HeaderPill({
-    required this.icon,
-    required this.label,
-    this.wide = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool wide;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.noc;
-    final color = wide ? palette.textSecondary : palette.textPrimary;
-    return Frosted(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 9, 16, 9),
-        child: Row(
-          mainAxisSize: wide ? MainAxisSize.max : MainAxisSize.min,
-          children: [
-            Icon(icon, size: 20, color: color),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelLarge
-                    ?.copyWith(color: color),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// One of the pills that choose what the library lists: filled with the
-/// accent when it is the one chosen, glass otherwise.
-class _SectionChip extends StatelessWidget {
-  const _SectionChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.noc;
-    final content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-      child: Text(
-        label,
-        maxLines: 1,
-        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-          color: selected ? palette.onAccent : palette.textPrimary,
-        ),
-      ),
-    );
-    return Semantics(
-      selected: selected,
-      child: Pressable(
-        semanticLabel: label,
-        onTap: onTap,
-        child: selected
-            ? DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: palette.accent,
-                  shape: const StadiumBorder(),
-                ),
-                child: content,
-              )
-            : Frosted(child: content),
-      ),
-    );
-  }
-}
-
-/// Albums, artists, genres or folders; tapping one opens its tracks.
-class _GroupList extends ConsumerWidget {
-  const _GroupList(this.group);
-
-  final TrackGroup group;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final text = Theme.of(context).textTheme;
-    return ref
-        .watch(trackGroupsProvider(group))
-        .when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) => EmptyState(
-            icon: Icons.error_outline_rounded,
-            title: "Couldn't load your library",
-            message: '$error',
           ),
-          data: (groups) {
-            if (groups.isEmpty) {
-              return EmptyState(
-                icon: Icons.library_music_outlined,
-                title: 'Nothing to show',
-                message: switch (group) {
-                  TrackGroup.genre => 'None of your tracks has a genre tag.',
-                  TrackGroup.album => 'None of your tracks has an album tag.',
-                  TrackGroup.artist => 'None of your tracks has an artist tag.',
-                  TrackGroup.folder => 'Add music to browse it by folder.',
-                },
-              );
-            }
-            return ListView.builder(
-              itemCount: groups.length,
-              itemExtent: 68,
-              itemBuilder: (context, index) {
-                final summary = groups[index];
-                final count =
-                    '${summary.trackCount} '
-                    '${summary.trackCount == 1 ? 'track' : 'tracks'}';
-                final heroTag = ('library', group, summary.name);
-                return EntranceItem(
-                  index: index,
-                  child: ListTile(
-                    leading: CoverHero(
-                      tag: heroTag,
-                      child: Artwork(path: summary.artPath, size: 48),
-                    ),
-                    title: Text(
-                      group == TrackGroup.folder
-                          ? p.basename(summary.name)
-                          : summary.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.titleSmall,
-                    ),
-                    subtitle: Text(
-                      group == TrackGroup.album && summary.artist != null
-                          ? '${summary.artist} · $count'
-                          : count,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall,
-                    ),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => GroupScreen(
-                          group: group,
-                          name: summary.name,
-                          artPath: summary.artPath,
-                          heroTag: heroTag,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            );
-          },
         );
   }
-}
 
-/// The user's playlists, each pictured by its cover, with a way to start a
-/// new one. A new playlist opens straight away, ready for tracks and a
-/// cover.
-class _PlaylistList extends ConsumerWidget {
-  const _PlaylistList();
+  /// Shows or hides [section]; the last one shown stays.
+  void _toggleSection(List<LibrarySection> listed, LibrarySection section) =>
+      ref.read(libraryViewProvider.notifier).change((view) {
+        final hidden = {...view.hidden};
+        if (!hidden.remove(section)) hidden.add(section);
+        return listed.every(hidden.contains)
+            ? view
+            : view.copyWith(hidden: hidden);
+      });
+
+  void _open(LibrarySection section) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => switch (section) {
+        LibrarySection.playlists => const PlaylistsPage(),
+        LibrarySection.favourites => const FavouritesScreen(),
+        LibrarySection.artists => GroupsPage(
+          section: section,
+          group: TrackGroup.artist,
+        ),
+        LibrarySection.albums => const AlbumsPage(),
+        LibrarySection.tracks => const SongsPage(),
+        LibrarySection.genres => GroupsPage(
+          section: section,
+          group: TrackGroup.genre,
+        ),
+        LibrarySection.folders => GroupsPage(
+          section: section,
+          group: TrackGroup.folder,
+        ),
+        LibrarySection.wishlist => const WishlistPage(),
+        LibrarySection.downloads => const ExtensionDownloadsScreen(),
+      },
+    ),
+  );
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final playlists = ref.watch(playlistsProvider).value ?? const [];
-    final text = Theme.of(context).textTheme;
-
-    Future<void> create() async {
-      final name = await askPlaylistName(context);
-      if (name == null) return;
-      final repository = ref.read(libraryRepositoryProvider);
-      final id = await repository.createPlaylist(name);
-      final created = (await repository.playlists()).firstWhere(
-        (playlist) => playlist.id == id,
-      );
-      if (!context.mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => PlaylistScreen(playlist: created),
+  Widget build(BuildContext context) {
+    final found = _query.isEmpty
+        ? const <Track>[]
+        : ref.watch(searchResultsProvider(_query)).value ?? const <Track>[];
+    return SongSelectionHost(
+      selection: _selection,
+      tracks: found,
+      // Back closes an open search, or ends the editing, before it leaves
+      // the library.
+      child: PopScope(
+        canPop: !_searching && !_editing,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop || _selection.active) return;
+          _editing ? _setEditing(false) : _closeSearch();
+        },
+        child: NocBackdrop(
+          child: MornyeType(child: Builder(builder: _page)),
         ),
-      );
-    }
+      ),
+    );
+  }
 
-    if (playlists.isEmpty) {
-      return EmptyState(
-        icon: Icons.queue_music_rounded,
-        title: 'No playlists yet',
-        message:
-            'Make an album of your own: name it, pick its tracks and '
-            'give it a cover.',
-        action: FilledButton.icon(
-          onPressed: create,
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('New playlist'),
-        ),
-      );
-    }
-    return ListView(
+  Widget _page(BuildContext context) {
+    final inset = MediaQuery.paddingOf(context);
+    return Stack(
       children: [
-        ListTile(
-          // A tile the size and shape of the playlist covers below it.
-          leading: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: SizedBox.square(
-              dimension: 48,
-              child: ColoredBox(
-                color: context.noc.glassSolid,
-                child: const Icon(Icons.add_rounded),
-              ),
-            ),
-          ),
-          title: Text('New playlist', style: text.titleSmall),
-          onTap: create,
-        ),
-        for (final (index, playlist) in playlists.indexed)
-          EntranceItem(
-            index: index + 1,
-            child: ListTile(
-              leading: CoverHero(
-                tag: ('library-playlist', playlist.id),
-                child: Artwork(path: playlist.cover, size: 48),
-              ),
-              title: Text(
-                playlist.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.titleSmall,
-              ),
-              subtitle: Text(
-                '${playlist.trackCount} '
-                '${playlist.trackCount == 1 ? 'track' : 'tracks'}',
-                style: text.bodySmall,
-              ),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => PlaylistScreen(
-                    playlist: playlist,
-                    heroTag: ('library-playlist', playlist.id),
+        CustomScrollView(
+          controller: _scroll,
+          slivers: [
+            SliverToBoxAdapter(child: _titleRow(context, inset.top)),
+            if (_searching)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    homeInset,
+                    0,
+                    homeInset,
+                    12,
+                  ),
+                  child: SettingsSearchField(
+                    controller: _field,
+                    focusNode: _focus,
+                    hint: 'Search songs, artists, albums…',
+                    onChanged: _searchChanged,
                   ),
                 ),
               ),
+            const SliverToBoxAdapter(
+              child: Padding(
+                // The banner brings 16 of its own.
+                padding: EdgeInsets.symmetric(horizontal: homeInset - 16),
+                child: ScanBanner(),
+              ),
+            ),
+            if (_query.isNotEmpty)
+              _LibraryResults(query: _query, selection: _selection)
+            else ...[
+              ..._sections(context),
+              if (!_editing &&
+                  ref.watch(settingsProvider.select((s) => s.recordListening)))
+                const SliverToBoxAdapter(
+                  child: ListeningRewindBanner(
+                    margin: EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  ),
+                ),
+              ..._recentlyAdded(context),
+            ],
+            SliverToBoxAdapter(child: SizedBox(height: inset.bottom + 24)),
+          ],
+        ),
+        const StatusBarShade(),
+      ],
+    );
+  }
+
+  Widget _titleRow(BuildContext context, double top) => Padding(
+    // The picture has 6 of its own around it.
+    padding: EdgeInsets.fromLTRB(homeInset, top + 6, homeInset - 6, 16),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 56),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Library',
+                key: const ValueKey('library-title'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.headlineMedium
+                    ?.copyWith(letterSpacing: -0.7),
+              ),
             ),
           ),
+          MornyeLibraryHeaderControls(
+            swap: _swap,
+            editing: _editing,
+            onSearch: _toggleSearch,
+            onEdit: () => _setEditing(true),
+            onDone: () => _setEditing(false),
+            profile: HomeProfileButton(onTap: widget.onOpenSettings),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// The library's sections, every one of them while editing, then the ways
+  /// to add music, which editing sets aside.
+  List<Widget> _sections(BuildContext context) {
+    final (order, hidden) = ref.watch(
+      libraryViewProvider.select((view) => (view.order, view.hidden)),
+    );
+    // Downloads need the extensions, which only Android runs.
+    final downloads = ref.watch(extensionChannelProvider).isSupported;
+    final offered = [
+      for (final section in order)
+        if (downloads || section != LibrarySection.downloads) section,
+    ];
+    final sections = [
+      for (final section in offered)
+        if (!_edit.isDismissed || !hidden.contains(section)) section,
+    ];
+    final scanning = ref.watch(scanControllerProvider) is ScanRunning;
+    final scan = ref.read(scanControllerProvider.notifier);
+    const padding = EdgeInsets.symmetric(
+      horizontal: homeInset - MornyeLibrarySectionRow.padding,
+    );
+    Widget action(IconData icon, String label, VoidCallback run) =>
+        MornyeLibrarySectionRow(
+          icon: icon,
+          label: label,
+          edit: _swap,
+          editing: _editing,
+          editable: false,
+          onOpen: scanning || _editing ? null : run,
+        );
+
+    return [
+      SliverPadding(
+        padding: padding,
+        sliver: SliverReorderableList(
+          itemCount: sections.length,
+          onReorderStart: (_) => HapticFeedback.selectionClick(),
+          onReorderItem: (from, to) => _moveSection(offered, from, to),
+          proxyDecorator: (child, _, _) => Material(
+            color: context.noc.glassSolid,
+            borderRadius: BorderRadius.circular(12),
+            child: child,
+          ),
+          itemBuilder: (context, index) {
+            final section = sections[index];
+            Widget row({int badge = 0}) => MornyeLibrarySectionRow(
+              index: index,
+              icon: section.icon,
+              label: section.label,
+              edit: _swap,
+              editing: _editing,
+              checked: !hidden.contains(section),
+              badge: badge,
+              onOpen: () => _open(section),
+              onToggle: () => _toggleSection(offered, section),
+              onMoveUp: index > 0
+                  ? () => _moveSection(offered, index, index - 1)
+                  : null,
+              onMoveDown: index < sections.length - 1
+                  ? () => _moveSection(offered, index, index + 1)
+                  : null,
+            );
+            if (section != LibrarySection.downloads) {
+              return KeyedSubtree(key: ValueKey(section), child: row());
+            }
+            return Consumer(
+              key: ValueKey(section),
+              builder: (context, ref, _) => row(
+                badge: ref.watch(
+                  extensionControllerProvider.select(
+                    (state) => state.downloadQueue
+                        .where(
+                          (item) =>
+                              item.status != ExtensionDownloadStatus.completed,
+                        )
+                        .length,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+      SliverPadding(
+        padding: padding.copyWith(bottom: 20),
+        sliver: SliverList.list(
+          children: [
+            // An app on iOS sees only its own folder, so there is nothing to
+            // scan there.
+            if (Theme.of(context).platform == TargetPlatform.android)
+              action(
+                CupertinoIcons.arrow_clockwise,
+                'Scan for music',
+                scan.scan,
+              ),
+            action(CupertinoIcons.doc, 'Import files', scan.importFiles),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _recentlyAdded(BuildContext context) {
+    final tracks = ref.watch(allTracksProvider).value;
+    if (tracks != null && tracks.isEmpty) {
+      return const [
+        LibraryEmpty(
+          icon: CupertinoIcons.music_note,
+          title: 'No music yet',
+          message: 'Add music to see your library here.',
+          action: AddMusicActions(),
+        ),
+      ];
+    }
+    final albums = AlbumSort.added
+        .apply(
+          ref.watch(trackGroupsProvider(TrackGroup.album)).value ??
+              const <TrackGroupSummary>[],
+        )
+        .take(_recentAlbums)
+        .toList();
+    if (albums.isEmpty) return const [];
+    return [
+      const SliverToBoxAdapter(child: _Heading('Recently Added')),
+      CoverGrid(
+        itemCount: albums.length,
+        itemBuilder: (_, index, width) =>
+            AlbumTile(album: albums[index], size: width),
+      ),
+    ];
+  }
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(homeInset, 8, homeInset, 16),
+    child: Semantics(
+      header: true,
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.headlineSmall
+            ?.copyWith(fontWeight: FontWeight.w700),
+      ),
+    ),
+  );
+}
+
+/// What the library holds that matches [query]: playlists, artists, albums,
+/// genres and songs.
+class _LibraryResults extends ConsumerWidget {
+  const _LibraryResults({required this.query, required this.selection});
+
+  final String query;
+  final LibrarySelection selection;
+
+  /// Most of one kind shown before the songs, which are all listed.
+  static const _limit = 6;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final wanted = query.toLowerCase();
+    List<TrackGroupSummary> groups(TrackGroup group) =>
+        (ref.watch(trackGroupsProvider(group)).value ??
+                const <TrackGroupSummary>[])
+            .where((summary) => summary.name.toLowerCase().contains(wanted))
+            .take(_limit)
+            .toList();
+    final playlists =
+        (ref.watch(sortedPlaylistsProvider).value ?? const <Playlist>[])
+            .where((playlist) => playlist.name.toLowerCase().contains(wanted))
+            .take(_limit)
+            .toList();
+    final smart = ref
+        .watch(smartPlaylistsProvider)
+        .where((playlist) => playlist.name.toLowerCase().contains(wanted))
+        .take(_limit)
+        .toList();
+    final artists = groups(TrackGroup.artist);
+    final albums = groups(TrackGroup.album);
+    final genres = groups(TrackGroup.genre);
+    final songs = ref.watch(searchResultsProvider(query));
+    if (songs.hasValue &&
+        [
+          songs.requireValue,
+          playlists,
+          smart,
+          artists,
+          albums,
+          genres,
+        ].every((found) => found.isEmpty)) {
+      return LibraryEmpty(
+        icon: CupertinoIcons.search,
+        title: 'No matches',
+        message: 'Nothing in your library matches "$query".',
+      );
+    }
+    Widget heading(LibrarySection section) => SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: _Heading(section.label),
+      ),
+    );
+    return SliverMainAxisGroup(
+      slivers: [
+        if (playlists.isNotEmpty || smart.isNotEmpty) ...[
+          heading(LibrarySection.playlists),
+          SliverList.list(
+            children: [
+              for (final playlist in playlists) PlaylistRow(playlist: playlist),
+              for (final playlist in smart)
+                SmartPlaylistRow(playlist: playlist),
+            ],
+          ),
+        ],
+        for (final (section, group, found) in [
+          (LibrarySection.artists, TrackGroup.artist, artists),
+          (LibrarySection.genres, TrackGroup.genre, genres),
+        ])
+          if (found.isNotEmpty) ...[
+            heading(section),
+            SliverList.list(
+              children: [
+                for (final summary in found)
+                  GroupRow(group: group, summary: summary),
+              ],
+            ),
+          ],
+        if (albums.isNotEmpty) ...[
+          heading(LibrarySection.albums),
+          CoverGrid(
+            itemCount: albums.length,
+            itemBuilder: (_, index, width) =>
+                AlbumTile(album: albums[index], size: width),
+          ),
+        ],
+        if (songs.value?.isNotEmpty ?? false) ...[
+          heading(LibrarySection.tracks),
+          SongRows(
+            tracks: songs.requireValue,
+            selection: selection,
+            playButtons: true,
+          ),
+        ],
       ],
     );
   }

@@ -12,7 +12,10 @@ enum TrackSort {
   album('Album', 'album COLLATE NOCASE, disc_no, track_no'),
   dateAdded('Date added', 'date_added'),
   duration('Duration', 'duration_ms'),
-  fileName('File name', 'file_name COLLATE NOCASE');
+  fileName('File name', 'file_name COLLATE NOCASE'),
+  size('Size', 'size_bytes'),
+  year('Year', 'year IS NULL, year'),
+  genre('Genre', 'genre IS NULL, genre COLLATE NOCASE');
 
   const TrackSort(this.label, this._orderBy);
 
@@ -46,6 +49,10 @@ class LibraryRepository {
 
   /// Fires after every write, so listeners can re-query.
   Stream<void> get changes => _changes.stream;
+
+  /// Told when the listener makes a song a favourite, or puts it in a
+  /// playlist.
+  void Function(int trackId, {required bool loved})? onChosen;
 
   // ---- Tracks ----
 
@@ -180,6 +187,7 @@ class LibraryRepository {
       _queryTracks(orderBy: 'date_added DESC, id DESC', limit: limit);
 
   Future<void> setFavorite(int trackId, {required bool favorite}) async {
+    if (favorite) onChosen?.call(trackId, loved: true);
     await _db.update(
       'tracks',
       {'is_favorite': favorite ? 1 : 0},
@@ -254,18 +262,16 @@ class LibraryRepository {
     ];
   }
 
-  /// The albums most recently added to the library, newest first.
-  Future<List<TrackGroupSummary>> recentAlbums({int limit = 20}) async {
+  /// How often each track was played from [start] up to [end], by track id.
+  Future<Map<int, int>> playsBetween(DateTime start, DateTime end) async {
     final rows = await _db.rawQuery(
-      'SELECT album AS name, COUNT(*) AS track_count, '
-      'MAX(art_path) AS art_path, '
-      'MIN(COALESCE(album_artist, artist)) AS artist, '
-      'MAX(date_added) AS added '
-      'FROM tracks WHERE album IS NOT NULL '
-      'GROUP BY album ORDER BY added DESC, album COLLATE NOCASE LIMIT ?',
-      [limit],
+      'SELECT track_id, COUNT(*) AS plays FROM plays '
+      'WHERE played_at >= ? AND played_at < ? GROUP BY track_id',
+      [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch],
     );
-    return rows.map(TrackGroupSummary.fromRow).toList();
+    return {
+      for (final row in rows) row['track_id']! as int: row['plays']! as int,
+    };
   }
 
   /// The albums or artists that have been played, most played first.
@@ -326,7 +332,9 @@ class LibraryRepository {
     final rows = await _db.rawQuery(
       'SELECT $column AS name, COUNT(*) AS track_count, '
       'MAX(art_path) AS art_path, '
-      'MIN(COALESCE(album_artist, artist)) AS artist '
+      'MIN(COALESCE(album_artist, artist)) AS artist, '
+      'MAX(date_added) AS added_at, MAX(year) AS year, '
+      'SUM(size_bytes) AS size_bytes '
       'FROM tracks WHERE $column IS NOT NULL '
       'GROUP BY $column ORDER BY $column COLLATE NOCASE',
     );
@@ -463,6 +471,12 @@ class LibraryRepository {
   /// any that are already in it.
   Future<void> addTracksToPlaylist(int playlistId, List<int> trackIds) async {
     if (trackIds.isEmpty) return;
+    // Many at once, such as a whole album, says little about each.
+    if (trackIds.length <= 3) {
+      for (final trackId in trackIds) {
+        onChosen?.call(trackId, loved: false);
+      }
+    }
     await _db.transaction((txn) async {
       for (final trackId in trackIds) {
         await txn.rawInsert(
@@ -486,6 +500,33 @@ class LibraryRepository {
     _changes.add(null);
   }
 
+  /// Puts the tracks of a playlist in the order given. Tracks it does not
+  /// name keep their order after them.
+  Future<void> reorderPlaylist(int playlistId, List<int> trackIds) async {
+    await _db.transaction((txn) async {
+      final rows = await txn.query(
+        'playlist_tracks',
+        columns: ['track_id'],
+        where: 'playlist_id = ?',
+        whereArgs: [playlistId],
+        orderBy: 'position',
+      );
+      final held = {for (final row in rows) row['track_id']! as int};
+      final order = {...trackIds.where(held.contains), ...held};
+      final batch = txn.batch();
+      for (final (position, trackId) in order.indexed) {
+        batch.update(
+          'playlist_tracks',
+          {'position': position},
+          where: 'playlist_id = ? AND track_id = ?',
+          whereArgs: [playlistId, trackId],
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+    _changes.add(null);
+  }
+
   Future<List<Track>> playlistTracks(int playlistId) async {
     final rows = await _db.rawQuery(
       'SELECT t.* FROM tracks t '
@@ -496,11 +537,288 @@ class LibraryRepository {
     return rows.map(Track.fromRow).toList();
   }
 
+  // ---- Statistics ----
+
+  /// When each play in a period happened, and of which track.
+  Future<List<({int trackId, DateTime at})>> playTimes(
+    DateTime start,
+    DateTime end,
+  ) async {
+    final rows = await _db.query(
+      'plays',
+      columns: ['track_id', 'played_at'],
+      where: 'played_at >= ? AND played_at < ?',
+      whereArgs: [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch],
+    );
+    return [
+      for (final row in rows)
+        (
+          trackId: row['track_id']! as int,
+          at: DateTime.fromMillisecondsSinceEpoch(row['played_at']! as int),
+        ),
+    ];
+  }
+
+  /// How long each song is listened to on average when it is played.
+  Future<Map<int, Duration>> listenedPerPlay() async {
+    final rows = await _db.rawQuery(
+      'SELECT id, listened_ms / play_count AS average FROM tracks '
+      'WHERE play_count > 0 AND listened_ms > 0',
+    );
+    return {
+      for (final row in rows)
+        row['id']! as int: Duration(milliseconds: row['average']! as int),
+    };
+  }
+
+  /// The first time anything was played, or null.
+  Future<DateTime?> firstPlay() async {
+    final row = (await _db.rawQuery(
+      'SELECT MIN(played_at) AS first FROM plays',
+    )).single;
+    final first = row['first'] as int?;
+    return first == null ? null : DateTime.fromMillisecondsSinceEpoch(first);
+  }
+
+  // ---- Backup ----
+
+  /// What the user made of the library, for a backup. Songs are listed once
+  /// and referred to by their place in that list, since a track's id means
+  /// nothing on another device.
+  Future<Map<String, Object?>> exportLibrary({
+    required bool collections,
+    required bool history,
+    Map<int, int> lyricsOffsets = const {},
+  }) => _db.transaction((txn) async {
+    final places = <int, int>{};
+    int place(Object? id) =>
+        places.putIfAbsent(id! as int, () => places.length);
+
+    final result = <String, Object?>{};
+    if (collections) {
+      result['favourites'] = [
+        for (final row in await txn.query(
+          'tracks',
+          columns: ['id'],
+          where: 'is_favorite = 1',
+        ))
+          place(row['id']),
+      ];
+      result['playlists'] = [
+        for (final playlist in await txn.query('playlists', orderBy: 'id'))
+          {
+            'name': playlist['name'],
+            'createdAt': playlist['created_at'],
+            'songs': [
+              for (final row in await txn.query(
+                'playlist_tracks',
+                columns: ['track_id'],
+                where: 'playlist_id = ?',
+                whereArgs: [playlist['id']],
+                orderBy: 'position',
+              ))
+                place(row['track_id']),
+            ],
+          },
+      ];
+      result['lyrics'] = [
+        for (final row in await txn.query('lyrics'))
+          {'song': place(row['track_id']), 'text': row['content']},
+      ];
+      final known = {
+        for (final row in await txn.query('tracks', columns: ['id']))
+          row['id']! as int,
+      };
+      result['lyricsOffsets'] = [
+        for (final MapEntry(key: id, value: ms) in lyricsOffsets.entries)
+          if (known.contains(id)) {'song': place(id), 'ms': ms},
+      ];
+    }
+    if (history) {
+      result['counts'] = [
+        for (final row in await txn.query(
+          'tracks',
+          columns: ['id', 'play_count', 'listened_ms', 'last_played_at'],
+          where: 'play_count > 0 OR listened_ms > 0',
+        ))
+          {
+            'song': place(row['id']),
+            'plays': row['play_count'],
+            'listenedMs': row['listened_ms'],
+            'lastPlayedAt': row['last_played_at'],
+          },
+      ];
+      result['plays'] = [
+        for (final row in await txn.query('plays', orderBy: 'played_at'))
+          [place(row['track_id']), row['played_at']],
+      ];
+    }
+    final songs = List<Object?>.filled(places.length, null);
+    for (final row in await txn.query(
+      'tracks',
+      columns: ['id', 'uri', 'file_name', 'size_bytes', 'title', 'artist'],
+    )) {
+      if (places[row['id']] case final place?) {
+        songs[place] = {
+          'uri': row['uri'],
+          'fileName': row['file_name'],
+          'sizeBytes': row['size_bytes'],
+          'title': row['title'],
+          'artist': row['artist'],
+        };
+      }
+    }
+    return {'songs': songs, ...result};
+  });
+
+  /// Brings back what [exportLibrary] wrote. It only adds: favourites and
+  /// playlists made since stay, and a playlist of the same name is filled
+  /// up. Restoring the same backup twice changes nothing.
+  ///
+  /// Returns how many of its songs aren't in this library, and the lyric
+  /// timings by track id.
+  Future<({int missing, Map<int, int> lyricsOffsets})> importLibrary(
+    Map<String, Object?> data,
+  ) async {
+    final offsets = <int, int>{};
+    var missing = 0;
+    List<Object?> list(String key) => switch (data[key]) {
+      final List<Object?> list => list,
+      _ => const [],
+    };
+    await _db.transaction((txn) async {
+      final byUri = <Object?, int>{};
+      final byFile = <Object?, int>{};
+      final byName = <Object?, int>{};
+      for (final row in await txn.query(
+        'tracks',
+        columns: ['id', 'uri', 'file_name', 'size_bytes', 'title', 'artist'],
+      )) {
+        final id = row['id']! as int;
+        byUri[row['uri']] = id;
+        byFile[(row['file_name'], row['size_bytes'])] = id;
+        byName[_songName(row['title'], row['artist'])] = id;
+      }
+      // The same file first; then the file moved; then the song by name.
+      final ids = [
+        for (final song in list('songs'))
+          if (song is Map<String, Object?>)
+            byUri[song['uri']] ??
+                byFile[(song['fileName'], song['sizeBytes'])] ??
+                byName[_songName(song['title'], song['artist'])]
+          else
+            null,
+      ];
+      missing = ids.where((id) => id == null).length;
+      int? idAt(Object? place) =>
+          place is int && place >= 0 && place < ids.length ? ids[place] : null;
+
+      for (final place in list('favourites')) {
+        if (idAt(place) case final id?) {
+          await txn.update(
+            'tracks',
+            {'is_favorite': 1},
+            where: 'id = ?',
+            whereArgs: [id],
+          );
+        }
+      }
+      for (final playlist in list('playlists')) {
+        if (playlist case {
+          'name': final String name,
+          'songs': final List<Object?> songs,
+        }) {
+          final existing = await txn.query(
+            'playlists',
+            columns: ['id'],
+            where: 'name = ?',
+            whereArgs: [name],
+            limit: 1,
+          );
+          final id = existing.isNotEmpty
+              ? existing.single['id']! as int
+              : await txn.insert('playlists', {
+                  'name': name,
+                  'created_at': playlist['createdAt'] is int
+                      ? playlist['createdAt']
+                      : DateTime.now().millisecondsSinceEpoch,
+                });
+          for (final place in songs) {
+            if (idAt(place) case final trackId?) {
+              await txn.rawInsert(_appendToPlaylist, [id, trackId]);
+            }
+          }
+        }
+      }
+      for (final lyrics in list('lyrics')) {
+        if (lyrics case {
+          'song': final Object? place,
+          'text': final String text,
+        }) {
+          if (idAt(place) case final id?) {
+            await txn.insert('lyrics', {
+              'track_id': id,
+              'content': text,
+            }, conflictAlgorithm: ConflictAlgorithm.replace);
+          }
+        }
+      }
+      for (final offset in list('lyricsOffsets')) {
+        if (offset case {'song': final Object? place, 'ms': final int ms}) {
+          if (idAt(place) case final id?) offsets[id] = ms;
+        }
+      }
+      for (final count in list('counts')) {
+        if (count case {
+          'song': final Object? place,
+          'plays': final int plays,
+          'listenedMs': final int listened,
+        }) {
+          final last = count['lastPlayedAt'];
+          if (idAt(place) case final id?) {
+            await txn.rawUpdate(
+              'UPDATE tracks SET play_count = MAX(play_count, ?), '
+              'listened_ms = MAX(listened_ms, ?), last_played_at = '
+              'NULLIF(MAX(COALESCE(last_played_at, 0), ?), 0) WHERE id = ?',
+              [plays, listened, last is int ? last : 0, id],
+            );
+          }
+        }
+      }
+      for (final play in list('plays')) {
+        if (play case [final Object? place, final int at]) {
+          if (idAt(place) case final id?) {
+            await txn.rawInsert(
+              'INSERT INTO plays(track_id, played_at) SELECT ?1, ?2 '
+              'WHERE NOT EXISTS (SELECT 1 FROM plays '
+              'WHERE track_id = ?1 AND played_at = ?2)',
+              [id, at],
+            );
+          }
+        }
+      }
+    });
+    _changes.add(null);
+    return (missing: missing, lyricsOffsets: offsets);
+  }
+
+  static Object _songName(Object? title, Object? artist) =>
+      ('$title'.toLowerCase(), '$artist'.toLowerCase());
+
+  static const _appendToPlaylist =
+      'INSERT OR IGNORE INTO playlist_tracks(playlist_id, track_id, position) '
+      'VALUES(?1, ?2, (SELECT COALESCE(MAX(position), -1) + 1 '
+      'FROM playlist_tracks WHERE playlist_id = ?1))';
+
   // ---- Internals ----
 
   String _order(TrackSort sort, bool ascending) => ascending
       ? sort._orderBy
-      : sort._orderBy.split(', ').map((column) => '$column DESC').join(', ');
+      : sort._orderBy
+            .split(', ')
+            // What has no value stays at the end in either direction.
+            .map((c) => c.endsWith('IS NULL') ? c : '$c DESC')
+            .join(', ');
 
   Future<List<Track>> _queryTracks({
     String? where,

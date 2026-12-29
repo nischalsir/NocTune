@@ -8,17 +8,20 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import androidx.media3.common.C;
 import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.audio.SonicAudioProcessor;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import androidx.media3.exoplayer.audio.ForwardingAudioSink;
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.LivePlaybackSpeedControl;
 import androidx.media3.exoplayer.LoadControl;
+import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
@@ -108,6 +111,10 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     private Map<String, AudioEffect> audioEffectsMap = new HashMap<String, AudioEffect>();
     private int lastPlaylistLength = 0;
     private Map<String, Object> pendingPlaybackEvent;
+    // NocTune: for the sleep timer that waits for the end of a song.
+    private boolean pauseAtEndOfMediaItems;
+    // NocTune: only for a player that plays the end of a song into the next.
+    private final MixEffectProcessor mixEffect;
 
     private ExoPlayer player;
     private Integer audioSessionId;
@@ -156,6 +163,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     ) {
         this.context = applicationContext;
         this.rawAudioEffects = rawAudioEffects;
+        this.mixEffect = id.startsWith("mix-") ? new MixEffectProcessor() : null;
         this.offloadSchedulingEnabled = offloadSchedulingEnabled != null ? offloadSchedulingEnabled : false;
         this.useLazyPreparation = useLazyPreparation;
 
@@ -275,6 +283,33 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 }
             }
         }
+    }
+
+    // NocTune: what the playing item's audio is, as read from the audio itself
+    // rather than told by whoever offered it. Null until that is known.
+    private Map<String, Object> getAudioFormat() {
+        final MediaItem item = player.getCurrentMediaItem();
+        if (item == null || item.localConfiguration == null) return null;
+        for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int i = 0; i < group.length; i++) {
+                if (!group.isTrackSelected(i)) continue;
+                final Format format = group.getTrackFormat(i);
+                final Map<String, Object> map = new HashMap<>();
+                map.put("uri", item.localConfiguration.uri.toString());
+                map.put("mimeType", format.sampleMimeType);
+                if (format.sampleRate > 0) map.put("sampleRate", format.sampleRate);
+                if (format.bitrate > 0) map.put("bitrate", format.bitrate);
+                switch (format.pcmEncoding) {
+                case C.ENCODING_PCM_16BIT: map.put("bitDepth", 16); break;
+                case C.ENCODING_PCM_24BIT: map.put("bitDepth", 24); break;
+                case C.ENCODING_PCM_32BIT: map.put("bitDepth", 32); break;
+                default: break;
+                }
+                return map;
+            }
+        }
+        return null;
     }
 
     private boolean updatePositionIfChanged() {
@@ -397,6 +432,22 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 playResult = null;
             }
             break;
+        }
+    }
+
+    // NocTune: Dart keeps its own idea of whether music plays, so it is told
+    // when the player stopped by itself at the end of an item.
+    @Override
+    public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+        if (playWhenReady || reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) return;
+        updatePosition();
+        broadcastImmediatePlaybackEvent();
+        Map<String, Object> data = new HashMap<>();
+        data.put("playing", false);
+        dataEventChannel.success(data);
+        if (playResult != null) {
+            playResult.success(new HashMap<String, Object>());
+            playResult = null;
         }
     }
 
@@ -553,6 +604,42 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             case "androidEqualizerBandSetGain":
                 equalizerBandSetGain(call.argument("bandIndex"), call.argument("gain"));
                 result.success(new HashMap<String, Object>());
+                break;
+            // NocTune: playback stops where the playing item ends, before any
+            // of the next one is heard.
+            case "setPauseAtEndOfMediaItems":
+                pauseAtEndOfMediaItems = (Boolean) call.argument("enabled");
+                if (player != null) player.setPauseAtEndOfMediaItems(pauseAtEndOfMediaItems);
+                result.success(null);
+                break;
+            // NocTune: where playback is and when that was, so that two
+            // players can be told apart to the millisecond.
+            case "getClock":
+                result.success(player == null ? null : mapOf(
+                    "position", player.getCurrentPosition(),
+                    "time", SystemClock.elapsedRealtime()
+                ));
+                break;
+            // NocTune: the equaliser of one player then shapes both.
+            case "setAudioSessionId":
+                ensurePlayerInitialized();
+                player.setAudioSessionId((Integer) call.argument("id"));
+                result.success(null);
+                break;
+            case "setMixEffect":
+                if (mixEffect != null) {
+                    mixEffect.set(
+                        (Boolean) call.argument("lowPass"),
+                        (Boolean) call.argument("highPass"),
+                        (Boolean) call.argument("echo"),
+                        ((Number) call.argument("wet")).floatValue()
+                    );
+                }
+                result.success(null);
+                break;
+            // NocTune: for the player's quality label.
+            case "getAudioFormat":
+                result.success(getAudioFormat());
                 break;
             default:
                 result.notImplemented();
@@ -785,6 +872,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     private DefaultRenderersFactory createNocTuneRenderersFactory() {
         final boolean ffmpeg = NocTuneAudioConfig.ffmpeg;
         final int outputRate = NocTuneAudioConfig.outputSampleRateHz;
+        if (mixEffect != null) return createMixRenderersFactory(ffmpeg, outputRate);
         DefaultRenderersFactory factory = outputRate <= 0
             ? new DefaultRenderersFactory(context)
             : new DefaultRenderersFactory(context) {
@@ -803,7 +891,41 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             .setExtensionRendererMode(ffmpeg
                 ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
                 : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
-            .setEnableAudioFloatOutput(ffmpeg && outputRate <= 0);
+            .setEnableAudioFloatOutput(ffmpeg && outputRate <= 0)
+            // ExoPlayer's own speed and pitch change works on 16-bit audio
+            // only and is left out for float output, where Android's does it.
+            .setEnableAudioTrackPlaybackParams(ffmpeg && outputRate <= 0);
+    }
+
+    // NocTune: the effects of a mix work on 16-bit audio. What the encoder put
+    // before the song is kept, as a player that starts within the song would
+    // otherwise cut it out there.
+    private DefaultRenderersFactory createMixRenderersFactory(boolean ffmpeg, int outputRate) {
+        return new DefaultRenderersFactory(context) {
+            @Override
+            protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
+                AudioProcessor[] processors = {mixEffect};
+                if (outputRate > 0) {
+                    SonicAudioProcessor resampler = new SonicAudioProcessor();
+                    resampler.setOutputSampleRateHz(outputRate);
+                    processors = new AudioProcessor[] {mixEffect, resampler};
+                }
+                return new ForwardingAudioSink(new DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(processors)
+                    .build()) {
+                    @Override
+                    public void configure(Format format, int bufferSize, int[] channels) throws ConfigurationException {
+                        super.configure(
+                            format.buildUpon().setEncoderDelay(0).setEncoderPadding(0).build(),
+                            bufferSize,
+                            channels
+                        );
+                    }
+                };
+            }
+        }.setExtensionRendererMode(ffmpeg
+            ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+            : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF);
     }
 
     private void ensurePlayerInitialized() {
@@ -832,6 +954,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                     .build()
             );
             setAudioSessionId(player.getAudioSessionId());
+            player.setPauseAtEndOfMediaItems(pauseAtEndOfMediaItems);
             player.addListener(this);
         }
     }

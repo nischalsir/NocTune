@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2.1.1+28
+version: 2.2.0+29
 
 environment:
   sdk: ^3.13.4
@@ -50,8 +50,11 @@ dependencies:
   package_info_plus: ^10.2.2
   url_launcher: ^6.3.3
   liquid_glass_easy: 4.3.4
+  share_plus: ^13.3.1
+  intl: ^0.20.2
 
 dev_dependencies:
+  fake_async: ^1.3.3
   flutter_test:
     sdk: flutter
 
@@ -77,20 +80,19 @@ flutter:
   # Licence texts shown on the in-app open-source licences page.
   assets:
     - assets/licenses/
+    - assets/images/
 
-  # Fragment shader used by the navigation bar's glass selection pill.
+  # Fragment shader used by the navigation bar's glass selection
+  # pill, and the moving colour folds of the mix cards on Home.
   shaders:
     - assets/shaders/mornye_selection_mask.frag
+    - assets/shaders/mornye_banner_silk.frag
 
   fonts:
-    # Navigation bar typeface.
+    # The app's typeface.
     - family: Inter
       fonts:
         - asset: assets/fonts/InterVariable.ttf
-    # Home and lyrics typeface.
-    - family: Google Sans Flex
-      fonts:
-        - asset: assets/fonts/GoogleSansFlex.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

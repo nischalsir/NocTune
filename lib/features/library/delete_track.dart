@@ -51,27 +51,28 @@ final trackFileDeleterProvider = Provider<Future<bool> Function(Track track)>((
 
 /// Asks first, then removes [track]'s file from the device and the track
 /// from the library and the queue.
-Future<void> deleteTrack(
+Future<void> deleteTrack(BuildContext context, WidgetRef ref, Track track) =>
+    deleteTracks(context, ref, [track]);
+
+/// [deleteTrack] for several at once. The first that cannot be deleted, or
+/// that the phone's own question is answered no for, ends it.
+Future<void> deleteTracks(
   BuildContext context,
   WidgetRef ref,
-  Track track,
+  List<Track> tracks,
 ) async {
+  if (tracks.isEmpty) return;
   // Read now: the widget that opened this may be gone by the time it ends.
   final handler = ref.read(audioHandlerProvider);
   final repository = ref.read(libraryRepositoryProvider);
   final deleteFile = ref.read(trackFileDeleterProvider);
   final messenger = ScaffoldMessenger.of(context);
-
-  void say(String message) {
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  final one = tracks.length == 1;
 
   final confirmed = await showNocDialog<bool>(
     context,
     builder: (context) => NocDialogCard(
-      title: 'Delete this song?',
+      title: one ? 'Delete this song?' : 'Delete ${tracks.length} songs?',
       actions: [
         PillButton(
           label: 'Delete',
@@ -85,24 +86,39 @@ Future<void> deleteTrack(
       ],
       children: [
         Text(
-          '"${track.title}" is removed from this device for good. This '
-          'cannot be undone.',
+          one
+              ? '"${tracks.single.title}" is removed from this device for '
+                    'good. This cannot be undone.'
+              : 'They are removed from this device for good. This cannot be '
+                    'undone.',
         ),
       ],
     ),
   );
   if (confirmed != true) return;
 
-  final bool deleted;
-  try {
-    deleted = await deleteFile(track);
-  } on DeleteFailed catch (failure) {
-    say("Couldn't delete ${track.title}. ${failure.reason}");
-    return;
+  var deleted = 0;
+  String? failure;
+  for (final track in tracks) {
+    try {
+      if (!await deleteFile(track)) break;
+    } on DeleteFailed catch (failed) {
+      failure = "Couldn't delete ${track.title}. ${failed.reason}";
+      break;
+    }
+    await handler.removeTrack(track);
+    await repository.removeTracks([track.uri]);
+    deleted++;
   }
-  if (!deleted) return;
-
-  await handler.removeTrack(track);
-  await repository.removeTracks([track.uri]);
-  say('Deleted ${track.title}');
+  final message =
+      failure ??
+      switch (deleted) {
+        0 => null,
+        1 => 'Deleted ${tracks.first.title}',
+        _ => 'Deleted $deleted songs',
+      };
+  if (message == null) return;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
 }

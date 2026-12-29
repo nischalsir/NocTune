@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -10,6 +12,12 @@ const kBitrateExtra = 'bitrate';
 const kSampleRateExtra = 'sampleRate';
 const kBitDepthExtra = 'bitDepth';
 const kFolderExtra = 'folder';
+const kAlbumArtistExtra = 'albumArtist';
+const kTrackNumberExtra = 'trackNumber';
+const kDiscNumberExtra = 'discNumber';
+
+/// Set on a song autoplay put in the queue.
+const kAutoplayExtra = 'autoplay';
 
 /// Converts [MediaItem.artUri] back into a local file path or remote HTTP(S)
 /// URL understood by `Artwork`.
@@ -43,6 +51,47 @@ MediaItem mediaItemFromTrack(Track track) => MediaItem(
     if (track.sampleRate != null) kSampleRateExtra: track.sampleRate,
     if (track.bitDepth != null) kBitDepthExtra: track.bitDepth,
     if (track.folder.isNotEmpty) kFolderExtra: track.folder,
+    kAlbumArtistExtra: ?track.albumArtist,
+    kTrackNumberExtra: ?track.trackNumber,
+    kDiscNumberExtra: ?track.discNumber,
+  },
+);
+
+/// Whether [next] is the song after [current] on one album: the next track of
+/// the disc or the first of the next.
+bool continuesAlbum(MediaItem current, MediaItem next) {
+  // From Mornye. See lib/third_party/mornye/LICENSE. Changed for NocTune.
+  int number(MediaItem item, String key) => (item.extras?[key] as int?) ?? 0;
+  String albumOf(MediaItem item) {
+    final artist = (item.extras?[kAlbumArtistExtra] as String?)?.trim() ?? '';
+    final album = (item.album ?? '').trim();
+    return album.isEmpty
+        ? ''
+        : '$album|${artist.isEmpty ? item.artist : artist}'.toLowerCase();
+  }
+
+  final track = number(current, kTrackNumberExtra);
+  final nextTrack = number(next, kTrackNumberExtra);
+  final album = albumOf(current);
+  if (track <= 0 || nextTrack <= 0 || album.isEmpty || album != albumOf(next)) {
+    return false;
+  }
+  // An untagged disc is the first.
+  final disc = math.max(1, number(current, kDiscNumberExtra));
+  final nextDisc = math.max(1, number(next, kDiscNumberExtra));
+  if (nextDisc == disc) return nextTrack == track + 1;
+  return nextDisc == disc + 1 && nextTrack == 1;
+}
+
+bool isAutoplay(MediaItem item) => item.extras?[kAutoplayExtra] == true;
+
+/// [item] as one autoplay added, or, without [autoplay], as the listener's.
+MediaItem markAutoplay(MediaItem item, {bool autoplay = true}) => item.copyWith(
+  extras: {
+    for (final MapEntry(:key, :value)
+        in (item.extras ?? const <String, dynamic>{}).entries)
+      if (key != kAutoplayExtra) key: value,
+    if (autoplay) kAutoplayExtra: true,
   },
 );
 
@@ -51,8 +100,6 @@ MediaItem mediaItemFromTrack(Track track) => MediaItem(
 Track mediaItemToTrack(MediaItem item) {
   final now = DateTime.now();
   final extras = item.extras;
-  final isHttp =
-      item.id.startsWith('http://') || item.id.startsWith('https://');
   return Track(
     id: (extras?[kTrackIdExtra] as int?) ?? 0,
     uri: item.id,
@@ -64,11 +111,9 @@ Track mediaItemToTrack(MediaItem item) {
     genre: item.genre,
     duration: item.duration ?? Duration.zero,
     artPath: artUriToPathOrUrl(item.artUri),
-    codec: (extras?[kCodecExtra] as String?) ?? (isHttp ? 'aac' : null),
-    bitrate:
-        (extras?[kBitrateExtra] as num?)?.toInt() ?? (isHttp ? 128000 : null),
-    sampleRate:
-        (extras?[kSampleRateExtra] as num?)?.toInt() ?? (isHttp ? 44100 : null),
+    codec: extras?[kCodecExtra] as String?,
+    bitrate: (extras?[kBitrateExtra] as num?)?.toInt(),
+    sampleRate: (extras?[kSampleRateExtra] as num?)?.toInt(),
     bitDepth: (extras?[kBitDepthExtra] as num?)?.toInt(),
     dateAdded: now,
     dateModified: now,
@@ -140,3 +185,15 @@ int? relativeQueueIndex({
   if (target >= 0 && target < playOrder.length) return playOrder[target];
   return wrap ? playOrder[target % playOrder.length] : null;
 }
+
+/// The places of the songs at [uris] that are still to come after the one at
+/// [currentIndex], in play order.
+List<int> comingUp(
+  Set<String> uris, {
+  required List<MediaItem> queue,
+  required List<int> playOrder,
+  required int currentIndex,
+}) => [
+  for (final index in playOrder.skip(playOrder.indexOf(currentIndex) + 1))
+    if (index < queue.length && uris.contains(queue[index].id)) index,
+];

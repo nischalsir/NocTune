@@ -1,8 +1,10 @@
 import 'dart:math' as math;
+import 'dart:ui' show BoxHeightStyle, ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../third_party/mornye/lyric_motion.dart';
 import 'lyrics.dart';
 
 /// A stretch of a lyric line, as character offsets into its text, and the
@@ -117,11 +119,11 @@ LyricFillState lyricFillAt(List<LyricUnit> units, Duration position) {
   return (sungEnd: sungEnd, current: null, fraction: 0);
 }
 
-/// The lit part of a lyric line, drawn over the same text in its dim colour:
-/// everything already sung, and the word being sung up to a soft edge that
-/// moves across it. It repaints with [position], frame by frame.
+/// The line being sung: its words wait in a dim colour, and light up one
+/// after another behind a soft edge that moves across them. A word rises a
+/// little as it is sung. It repaints with [position], frame by frame.
 ///
-/// It lays the text out exactly as the dim copy beneath it is laid out (see
+/// It lays the text out exactly as the [Text] it takes the place of (see
 /// [layOut]), so the two coincide however the line wraps and whatever the
 /// script.
 class LyricFill extends StatefulWidget {
@@ -131,6 +133,10 @@ class LyricFill extends StatefulWidget {
     required this.style,
     required this.units,
     required this.position,
+    this.waiting = 0.4,
+    this.lift = 0,
+    this.timed = false,
+    this.singleLine = false,
   });
 
   final String text;
@@ -140,14 +146,27 @@ class LyricFill extends StatefulWidget {
   final List<LyricUnit> units;
   final ValueListenable<Duration> position;
 
+  /// How bright the words still to come are, next to the sung ones.
+  final double waiting;
+
+  /// How far a word stands above its place once it is sung.
+  final double lift;
+
+  /// Whether the file times each word. Only then is it known which words are
+  /// held, and those rise further and glow.
+  final bool timed;
+
+  /// Keeps the text on one line, however long.
+  final bool singleLine;
+
   /// Lays [text] out the way a [Text] placed at [context] would: in [style]
   /// over the text style of the page around it, for the app's language, with
   /// the same alignment and scale.
   ///
-  /// The dim copy of a line is such a [Text], and the lit copy has to land
-  /// on the same pixels. The language matters: in the app's typeface, text
+  /// A line is such a [Text] until it is sung, and this has to land on the
+  /// same pixels. The language matters: in the app's typeface, text
   /// laid out without it sits about a pixel lower than text laid out for
-  /// it, which showed as the lit words standing a little below the dim ones.
+  /// it, which showed as the line dropping a little when it lit up.
   static TextPainter layOut(
     BuildContext context, {
     required String text,
@@ -220,10 +239,19 @@ class _LyricFillState extends State<LyricFill> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, box) {
-        final painter = _layout(box.maxWidth);
+        final painter = _layout(
+          widget.singleLine ? double.infinity : box.maxWidth,
+        );
         return CustomPaint(
           size: painter.size,
-          painter: _FillPainter(painter, widget.units, widget.position),
+          painter: _FillPainter(
+            painter,
+            widget.units,
+            widget.position,
+            waiting: widget.waiting,
+            lift: widget.lift,
+            timed: widget.timed,
+          ),
         );
       },
     );
@@ -231,58 +259,146 @@ class _LyricFillState extends State<LyricFill> {
 }
 
 class _FillPainter extends CustomPainter {
-  _FillPainter(this.text, this.units, this.position) : super(repaint: position);
+  _FillPainter(
+    this.text,
+    this.units,
+    this.position, {
+    required this.waiting,
+    required this.lift,
+    required this.timed,
+  }) : super(repaint: position);
 
   final TextPainter text;
   final List<LyricUnit> units;
   final ValueListenable<Duration> position;
+  final double waiting;
+  final double lift;
+  final bool timed;
 
-  // Width of the soft edge of the fill, and room for the glow around glyphs.
-  static const _feather = 12.0;
-  static const _glow = 8.0;
+  /// Room around the text for glyphs that reach out of their line.
+  static const _room = 8.0;
+
+  /// What each unit draws: its word and the space after it, over the whole
+  /// height of the line. Together the units cover all of the text.
+  late final List<List<Rect>> _areas = [
+    for (final (index, unit) in units.indexed)
+      [
+        for (final box in text.getBoxesForSelection(
+          TextSelection(
+            baseOffset: index == 0 ? 0 : unit.start,
+            extentOffset: index + 1 < units.length
+                ? units[index + 1].start
+                : text.plainText.length,
+          ),
+          boxHeightStyle: BoxHeightStyle.max,
+        ))
+          _reachingOut(box.toRect()),
+      ],
+  ];
+
+  /// The word alone, for the edge that moves across it.
+  late final List<List<TextBox>> _words = [
+    for (final unit in units)
+      text.getBoxesForSelection(
+        TextSelection(baseOffset: unit.start, extentOffset: unit.end),
+        boxHeightStyle: BoxHeightStyle.max,
+      ),
+  ];
+
+  /// The outer edges of the text have nothing beside them to run into.
+  Rect _reachingOut(Rect box) => Rect.fromLTRB(
+    box.left <= 0.5 ? box.left - _room : box.left,
+    box.top <= 0.5 ? box.top - _room : box.top,
+    box.right >= text.width - 0.5 ? box.right + _room : box.right,
+    box.bottom >= text.height - 0.5 ? box.bottom + _room : box.bottom,
+  );
+
+  /// Draws the text inside [area], raised by [by].
+  void _draw(Canvas canvas, Path area, double by) {
+    canvas
+      ..save()
+      ..translate(0, -by)
+      ..clipPath(area, doAntiAlias: false);
+    text.paint(canvas, Offset.zero);
+    canvas.restore();
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final fill = lyricFillAt(units, position.value);
+    final now = position.value;
+    final fill = lyricFillAt(units, now);
+    final all = (Offset.zero & size).inflate(_room + 2 * lift);
 
-    if (fill.sungEnd > 0) {
-      final sung = Path();
-      for (final box in text.getBoxesForSelection(
-        TextSelection(baseOffset: 0, extentOffset: fill.sungEnd),
-      )) {
-        sung.addRect(_room(box.toRect()));
-      }
-      canvas
-        ..save()
-        ..clipPath(sung);
-      text.paint(canvas, Offset.zero);
-      canvas.restore();
+    // By how far they are raised, in steps too fine to see: words at the
+    // same height share a draw.
+    final toCome = <double, Path>{};
+    final sung = <double, Path>{};
+    var raisedNow = 0.0;
+    for (final (index, unit) in units.indexed) {
+      final raised = lift == 0
+          ? 0.0
+          : (lift *
+                        lyricWordLift(
+                          position: now,
+                          start: unit.from,
+                          end: unit.to,
+                          held: timed,
+                        ) *
+                        4)
+                    .round() /
+                4;
+      final isSung = unit.end <= fill.sungEnd;
+      final group = (isSung ? sung : toCome).putIfAbsent(raised, Path.new);
+      _areas[index].forEach(group.addRect);
+      if (unit == fill.current) raisedNow = raised;
     }
 
+    if (units.isEmpty || toCome.isNotEmpty) {
+      // Drawn solid and dimmed as a whole: dimmed through its colour,
+      // letters that overlap, as Devanagari ones do along their top line,
+      // would show lighter seams where they cross.
+      canvas.saveLayer(all, Paint()..color = Color.fromRGBO(0, 0, 0, waiting));
+      if (units.isEmpty) text.paint(canvas, Offset.zero);
+      toCome.forEach((by, area) => _draw(canvas, area, by));
+      canvas.restore();
+    }
+    if (timed && lift > 0) _paintGlow(canvas, now, fill);
+    sung.forEach((by, area) => _draw(canvas, area, by));
+    _paintEdge(canvas, fill, raisedNow);
+  }
+
+  /// The word being sung, up to the edge that moves across it.
+  void _paintEdge(Canvas canvas, LyricFillState fill, double by) {
     final current = fill.current;
     if (current == null || fill.fraction <= 0) return;
-    final boxes = text.getBoxesForSelection(
-      TextSelection(baseOffset: current.start, extentOffset: current.end),
-    );
+    final boxes = _words[units.indexOf(current)];
     final width = boxes.fold(0.0, (sum, box) => sum + box.right - box.left);
+    // A wide, soft edge reads as a smooth flow, not a wipe.
+    final feather = (width * 0.3).clamp(4.0, 16.0);
     // The edge starts just before the word and ends just past it, so the
     // word is fully lit exactly when its time is up.
-    var lit = fill.fraction * (width + _feather);
+    var lit = fill.fraction * (width + feather);
+    canvas
+      ..save()
+      ..translate(0, -by);
     for (final box in boxes) {
       final rect = box.toRect();
-      final reach = math.min(lit, rect.width + _feather);
+      final reach = math.min(lit, rect.width + feather);
       lit -= rect.width;
       if (reach <= 0) break;
-      final layer = _room(rect);
+      final layer = _reachingOut(rect);
       final leftToRight = box.direction == TextDirection.ltr;
       // Fully lit up to `edge - feather`, fading out to nothing at `edge`.
       final edge = leftToRight ? rect.left + reach : rect.right - reach;
-      final solid = leftToRight ? edge - _feather : edge + _feather;
-      canvas.saveLayer(layer, Paint());
+      final solid = leftToRight ? edge - feather : edge + feather;
+      canvas
+        ..save()
+        ..clipRect(layer)
+        ..saveLayer(layer, Paint());
       text.paint(canvas, Offset.zero);
       canvas
         ..drawRect(
-          layer,
+          layer.inflate(1),
           Paint()
             ..blendMode = BlendMode.dstIn
             ..shader =
@@ -294,25 +410,52 @@ class _FillPainter extends CustomPainter {
                       ? Alignment.centerRight
                       : Alignment.centerLeft,
                   colors: const [Color(0xFFFFFFFF), Color(0x00FFFFFF)],
-                  tileMode: TileMode.clamp,
                 ).createShader(
                   leftToRight
                       ? Rect.fromLTRB(solid, layer.top, edge, layer.bottom)
                       : Rect.fromLTRB(edge, layer.top, solid, layer.bottom),
                 ),
         )
+        ..restore()
         ..restore();
+    }
+    canvas.restore();
+  }
+
+  /// A blurred copy of a held word behind it, as far as it has been sung.
+  void _paintGlow(Canvas canvas, Duration now, LyricFillState fill) {
+    for (final (index, unit) in units.indexed) {
+      final glow = lyricWordGlow(position: now, start: unit.from, end: unit.to);
+      if (glow < 0.01) continue;
+      final share = unit == fill.current ? fill.fraction : 1.0;
+      final area = Path();
+      for (final box in _words[index]) {
+        final rect = box.toRect();
+        final reach = rect.width * share;
+        area.addRect(
+          box.direction == TextDirection.ltr
+              ? Rect.fromLTWH(rect.left, rect.top, reach, rect.height)
+              : Rect.fromLTWH(rect.right - reach, rect.top, reach, rect.height),
+        );
+      }
+      final sigma = text.preferredLineHeight * 0.14;
+      canvas.saveLayer(
+        area.getBounds().inflate(sigma * 3),
+        Paint()
+          ..color = Color.fromRGBO(0, 0, 0, 0.55 * glow)
+          ..imageFilter = ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+      );
+      _draw(canvas, area, lift);
+      canvas.restore();
     }
   }
 
-  Rect _room(Rect rect) => Rect.fromLTRB(
-    rect.left,
-    rect.top - _glow,
-    rect.right,
-    rect.bottom + _glow,
-  );
-
   @override
   bool shouldRepaint(_FillPainter old) =>
-      old.text != text || old.units != units || old.position != position;
+      old.text != text ||
+      old.units != units ||
+      old.position != position ||
+      old.waiting != waiting ||
+      old.lift != lift ||
+      old.timed != timed;
 }

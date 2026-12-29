@@ -14,6 +14,11 @@
     <!-- Only used by the optional update check, and only in builds given an
          update address. Playback and the library never use the network. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Only while the user identifies a song playing nearby. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false"/>
 
     <application
         android:label="NocTune"
@@ -64,6 +69,27 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON"/>
             </intent-filter>
         </receiver>
+
+        <!-- The player on the home screen, and the sheet that sets it up. -->
+        <receiver
+            android:name=".widget.PlayerWidgetProvider"
+            android:label="@string/player_widget_name"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_player_info" />
+        </receiver>
+        <activity
+            android:name=".widget.PlayerWidgetConfigurationActivity"
+            android:exported="true"
+            android:theme="@style/WidgetConfigTheme">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
 
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

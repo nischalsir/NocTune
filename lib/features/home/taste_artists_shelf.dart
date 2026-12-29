@@ -4,14 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
-import '../../core/theme/flex_type.dart';
 import '../../core/theme/noc_palette.dart';
-import '../../core/widgets/artwork.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
+import '../../third_party/mornye/action_button.dart';
 import '../extensions/download_format_picker.dart';
+import '../extensions/extension_actions.dart';
 import '../extensions/extension_controller.dart';
 import '../extensions/extension_models.dart';
 import '../playback/playback_mapping.dart';
@@ -84,39 +84,15 @@ final tasteArtistsProvider =
       TasteArtistsController.new,
     );
 
-class _DiscoveryRefreshNonce extends Notifier<int> {
+class DiscoveryRefresh extends Notifier<int> {
   @override
   int build() => 0;
 
   void bump() => state++;
 }
 
-final _discoveryRefreshNonceProvider =
-    NotifierProvider<_DiscoveryRefreshNonce, int>(_DiscoveryRefreshNonce.new);
-
-class _HomeDiscoveryProviderFilter extends Notifier<String> {
-  @override
-  String build() => 'ytmusic';
-
-  void select(String providerId) => state = providerId;
-}
-
-final _homeDiscoveryProviderFilterProvider =
-    NotifierProvider<_HomeDiscoveryProviderFilter, String>(
-      _HomeDiscoveryProviderFilter.new,
-    );
-
-class _HomeDiscoveryMoodChipFilter extends Notifier<String?> {
-  @override
-  String? build() => null;
-
-  void select(String? params) => state = params;
-}
-
-final _homeDiscoveryMoodChipFilterProvider =
-    NotifierProvider<_HomeDiscoveryMoodChipFilter, String?>(
-      _HomeDiscoveryMoodChipFilter.new,
-    );
+final discoveryRefreshProvider =
+    NotifierProvider<DiscoveryRefresh, int>(DiscoveryRefresh.new);
 
 bool _isUsableArtistName(String raw) {
   final s = raw.trim();
@@ -128,8 +104,8 @@ bool _isUsableArtistName(String raw) {
       lower != 'various artists';
 }
 
-/// Automatically builds a LastWave-Native / Mornye style Home Discovery Feed
-/// from the user's real listening history (recent plays, most-played tracks,
+/// Automatically builds the feed behind the Recommended for You page from the
+/// user's real listening history (recent plays, most-played tracks,
 /// favourites, top library artists) combined with optional user-selected taste
 /// artists, without requiring manual setup.
 final homeDiscoveryFeedProvider =
@@ -137,17 +113,16 @@ final homeDiscoveryFeedProvider =
       final channel = ref.watch(extensionChannelProvider);
       if (!channel.isSupported) return const ExtensionHomeFeed();
 
-      final nonce = ref.watch(_discoveryRefreshNonceProvider);
-      final selectedProviderId = ref.watch(_homeDiscoveryProviderFilterProvider);
-      final selectedChipParams = ref.watch(_homeDiscoveryMoodChipFilterProvider);
+      final nonce = ref.watch(discoveryRefreshProvider);
       final tasteArtists = ref.watch(tasteArtistsProvider);
-      final topArtists =
-          ref.watch(topGroupsProvider(TrackGroup.artist)).value ?? const [];
-      final recentTracks =
-          ref.watch(recentlyPlayedProvider).value ?? const <Track>[];
-      final mostPlayed =
-          ref.watch(mostPlayedProvider).value ?? const <Track>[];
-      final favorites = ref.watch(favoritesProvider).value ?? const <Track>[];
+      // The history as it is now. Following it would look everything up
+      // again, and change the songs, each time one of them is played.
+      final (topArtists, recentTracks, mostPlayed, favorites) = await (
+        ref.listen(topGroupsProvider(TrackGroup.artist).future, (_, _) {}).read(),
+        ref.listen(recentlyPlayedProvider.future, (_, _) {}).read(),
+        ref.listen(mostPlayedProvider.future, (_, _) {}).read(),
+        ref.listen(favoritesProvider.future, (_, _) {}).read(),
+      ).wait;
 
       final seedArtists = <String>[];
       final seenArtists = <String>{};
@@ -217,27 +192,23 @@ final homeDiscoveryFeedProvider =
       final nativeFeed = await channel.getHomeFeed(
         seedArtists: activeArtists,
         seedTracks: activeTracks,
-        providerId: selectedProviderId,
-        chipParams: selectedChipParams,
+        providerId: 'ytmusic',
       );
       if (!nativeFeed.isEmpty) {
+        // Kept, so that opening the page again shows the same songs.
+        ref.keepAlive();
         return nativeFeed;
       }
 
       // Fallback when channel.getHomeFeed is unimplemented (e.g. in widget test fakes):
       // query channel.search across seed artists with per-artist cap.
-      final hasExt = ref.read(
-        extensionControllerProvider.select(
-          (state) => state.hasActiveSearchOrDownload,
-        ),
-      );
       final batches = <List<ExtensionTrackResult>>[];
       for (final artist in activeArtists.take(4)) {
         final res = await channel.search(
           artist,
           limit: 10,
           filter: 'tracks',
-          providerId: hasExt ? null : 'ytmusic',
+          providerId: 'ytmusic',
         );
         batches.add([for (final item in res) if (item.isTrack) item]);
       }
@@ -266,6 +237,7 @@ final homeDiscoveryFeedProvider =
           combined.add(item);
         }
       }
+      if (combined.isNotEmpty) ref.keepAlive();
       return ExtensionHomeFeed(forYou: combined);
     });
 
@@ -323,22 +295,22 @@ Future<void> showTasteArtistPickerDialog(
           children: [
             Text(
               'NocTune automatically learns from your library & plays. You can '
-              'also pin favourite artists here to boost them in your Home feed.',
+              'also pin favourite artists here to boost them in what is recommended.',
               style: text.bodyMedium?.copyWith(color: palette.textSecondary),
             ),
             const SizedBox(height: 12),
             SizedBox(
-              height: 34,
+              height: 48,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
                   for (final genre in kTasteGenres)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(genre),
+                      child: MornyeChoiceChip(
+                        label: genre,
                         selected: selectedGenre == genre,
-                        onSelected: (_) =>
+                        onSelected: () =>
                             setModalState(() => selectedGenre = genre),
                       ),
                     ),
@@ -391,27 +363,24 @@ Future<void> showTasteArtistPickerDialog(
                   runSpacing: 8,
                   children: [
                     for (final entry in filtered)
-                      FilterChip(
-                        label: Text('${entry.name} · ${entry.genre}'),
+                      MornyeChoiceChip(
+                        label: '${entry.name} · ${entry.genre}',
                         selected: current.contains(entry.name),
-                        onSelected: (selected) {
-                          setModalState(() {
-                            if (selected) {
-                              current.add(entry.name);
-                            } else {
-                              current.remove(entry.name);
-                            }
-                          });
-                        },
+                        exclusive: false,
+                        onSelected: () => setModalState(() {
+                          if (!current.remove(entry.name)) {
+                            current.add(entry.name);
+                          }
+                        }),
                       ),
                     for (final custom in current)
                       if (!kCuratedGenreArtists.any((e) => e.name == custom))
-                        FilterChip(
-                          label: Text(custom),
+                        MornyeChoiceChip(
+                          label: custom,
                           selected: true,
-                          onSelected: (_) {
-                            setModalState(() => current.remove(custom));
-                          },
+                          exclusive: false,
+                          onSelected: () =>
+                              setModalState(() => current.remove(custom)),
                         ),
                   ],
                 ),
@@ -450,7 +419,6 @@ Track _buildOnlinePlayableTrack(
   int? resolvedDurationMs,
 }) {
   final savedDate = DateTime.now();
-  final isSaavn = item.providerId == 'jiosaavn';
   final effectiveDuration =
       (resolvedDurationMs != null && resolvedDurationMs > 0)
       ? Duration(milliseconds: resolvedDurationMs)
@@ -467,16 +435,32 @@ Track _buildOnlinePlayableTrack(
     artPath: item.coverUrl.isNotEmpty ? item.coverUrl : null,
     codec: (resolvedCodec != null && resolvedCodec.isNotEmpty)
         ? resolvedCodec
-        : 'aac',
+        : null,
     bitrate: (resolvedBitrate != null && resolvedBitrate > 0)
         ? resolvedBitrate
-        : (isSaavn ? 320000 : 128000),
+        : null,
     sampleRate: (resolvedSampleRate != null && resolvedSampleRate > 0)
         ? resolvedSampleRate
-        : 44100,
+        : null,
     dateAdded: savedDate,
     dateModified: savedDate,
   );
+}
+
+/// [item] as the player queues it: the library's own copy where there is one,
+/// and otherwise a stream that is looked up when its turn comes.
+Track onlineTrackOf(WidgetRef ref, ExtensionTrackResult item) {
+  final downloaded = ref.read(extensionControllerProvider).downloadedPaths;
+  return _findLocalTrackMatch(
+        item,
+        ref.read(allTracksProvider).value ?? const <Track>[],
+        downloaded,
+      ) ??
+      _buildOnlinePlayableTrack(
+        item,
+        downloaded[item.uniqueKey] ??
+            ref.read(extensionChannelProvider).buildLazyStreamUri(item),
+      );
 }
 
 Future<void> _appendRelatedOnlineTracks(
@@ -523,6 +507,8 @@ Future<void> playOnlineExtensionTrack(
   final allLibrary = ref.read(allTracksProvider).value ?? const <Track>[];
   final extState = ref.read(extensionControllerProvider);
   final channel = ref.read(extensionChannelProvider);
+  // The row that was tapped may be gone by the time the song has loaded.
+  final providers = ProviderScope.containerOf(context, listen: false);
 
   final trackItems = [
     for (final item in queue)
@@ -568,7 +554,7 @@ Future<void> playOnlineExtensionTrack(
       primaryUri = resolved;
     }
 
-    final latestDownloaded = ref
+    final latestDownloaded = providers
         .read(extensionControllerProvider)
         .downloadedPaths;
     final playableQueue = <Track>[
@@ -592,11 +578,11 @@ Future<void> playOnlineExtensionTrack(
               ),
     ];
 
-    await ref
+    await providers
         .read(audioHandlerProvider)
         .playTracks(playableQueue, initialIndex: startIndex);
 
-    if (activeQueue.length == 1) {
+    if (activeQueue.length == 1 && context.mounted) {
       final seedQuery = result.artist.trim().isNotEmpty
           ? result.artist.trim()
           : result.title.trim();
@@ -614,7 +600,7 @@ Future<void> playOnlineExtensionTrack(
   }
 }
 
-Future<void> _downloadSuggestedTrack(
+Future<void> downloadSuggestedTrack(
   BuildContext context,
   WidgetRef ref,
   ExtensionTrackResult item,
@@ -661,380 +647,6 @@ Future<void> _downloadSuggestedTrack(
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('Download failed: $e')));
-  }
-}
-
-/// Home discovery section displaying automatic LastWave-Native / Mornye style
-/// personalized recommendations ("Discover for you") and live trending songs
-/// ("Trending online") with one-tap online playback, direct download button,
-/// refresh, and optional taste tuning.
-class HomeOnlineSuggestionsSection extends ConsumerWidget {
-  const HomeOnlineSuggestionsSection({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final channel = ref.watch(extensionChannelProvider);
-    final hasExt = ref.watch(
-      extensionControllerProvider.select(
-        (state) => state.hasActiveSearchOrDownload,
-      ),
-    );
-    final selectedArtists = ref.watch(tasteArtistsProvider);
-    if (!channel.isSupported && !hasExt && selectedArtists.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final feedAsync = ref.watch(homeDiscoveryFeedProvider);
-    final feed = feedAsync.value ?? const ExtensionHomeFeed();
-    final selectedProviderId = ref.watch(_homeDiscoveryProviderFilterProvider);
-    final selectedChipParams = ref.watch(_homeDiscoveryMoodChipFilterProvider);
-    final enabledProviders = ref.watch(
-      extensionControllerProvider.select(
-        (state) => state.enabledSearchExtensions,
-      ),
-    );
-    final downloadingKeys = ref.watch(
-      extensionControllerProvider.select((state) => state.downloadingKeys),
-    );
-    final downloadedPaths = ref.watch(
-      extensionControllerProvider.select((state) => state.downloadedPaths),
-    );
-
-    if (feed.isEmpty && !feedAsync.isLoading) {
-      return const SizedBox.shrink();
-    }
-
-    final providerOptions = <({String id, String label})>[
-      (id: 'ytmusic', label: 'YouTube Music'),
-      for (final ext in enabledProviders)
-        if (ext.id != 'ytmusic' && ext.id != 'ytmusic-spotiflac')
-          (id: ext.id, label: ext.displayName),
-    ];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (providerOptions.length > 1)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(0, 12, 0, 2),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  for (final p in providerOptions)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        key: ValueKey('home-provider-chip-${p.id}'),
-                        label: Text(p.label),
-                        selected: selectedProviderId == p.id,
-                        onSelected: (_) {
-                          ref
-                              .read(
-                                _homeDiscoveryProviderFilterProvider.notifier,
-                              )
-                              .select(p.id);
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        if (feed.chips.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(0, 8, 0, 2),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      key: const ValueKey('home-mood-chip-all'),
-                      label: const Text('All'),
-                      selected: selectedChipParams == null,
-                      onSelected: (_) {
-                        ref
-                            .read(_homeDiscoveryMoodChipFilterProvider.notifier)
-                            .select(null);
-                      },
-                    ),
-                  ),
-                  for (final chip in feed.chips)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        key: ValueKey('home-mood-chip-${chip.title}'),
-                        label: Text(chip.title),
-                        selected: selectedChipParams == chip.params,
-                        onSelected: (selected) {
-                          ref
-                              .read(
-                                _homeDiscoveryMoodChipFilterProvider.notifier,
-                              )
-                              .select(selected ? chip.params : null);
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        if (feed.forYou.isNotEmpty)
-          _OnlineDiscoveryShelf(
-            title: 'Discover for you',
-            tracks: feed.forYou,
-            downloadingKeys: downloadingKeys,
-            downloadedPaths: downloadedPaths,
-            isRefreshing: feedAsync.isLoading,
-            onRefresh: () =>
-                ref.read(_discoveryRefreshNonceProvider.notifier).bump(),
-            onTuneTaste: () => showTasteArtistPickerDialog(context, ref),
-          )
-        else if (feedAsync.isLoading)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-            child: Row(
-              children: [
-                const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Curating personalized recommendations…',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (feed.becauseYouListenTo.isNotEmpty)
-          _OnlineDiscoveryShelf(
-            title: feed.becauseArtist.isNotEmpty
-                ? 'Because you listen to ${feed.becauseArtist}'
-                : 'Because you listen to your favourites',
-            tracks: feed.becauseYouListenTo,
-            downloadingKeys: downloadingKeys,
-            downloadedPaths: downloadedPaths,
-          ),
-        if (feed.freshFinds.isNotEmpty)
-          _OnlineDiscoveryShelf(
-            title: 'Fresh finds',
-            tracks: feed.freshFinds,
-            downloadingKeys: downloadingKeys,
-            downloadedPaths: downloadedPaths,
-          ),
-        if (feed.trending.isNotEmpty)
-          _OnlineDiscoveryShelf(
-            title: 'Trending online',
-            tracks: feed.trending,
-            downloadingKeys: downloadingKeys,
-            downloadedPaths: downloadedPaths,
-          ),
-      ],
-    );
-  }
-}
-
-class _OnlineDiscoveryShelf extends ConsumerWidget {
-  const _OnlineDiscoveryShelf({
-    required this.title,
-    required this.tracks,
-    required this.downloadingKeys,
-    required this.downloadedPaths,
-    this.isRefreshing = false,
-    this.onRefresh,
-    this.onTuneTaste,
-  });
-
-  final String title;
-  final List<ExtensionTrackResult> tracks;
-  final Set<String> downloadingKeys;
-  final Map<String, String> downloadedPaths;
-  final bool isRefreshing;
-  final VoidCallback? onRefresh;
-  final VoidCallback? onTuneTaste;
-
-  static const _cover = 116.0;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
-    final palette = context.noc;
-    final scaler = MediaQuery.textScalerOf(context);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 8, 2),
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: FlexType.titleLarge.copyWith(
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                ),
-              ),
-              if (onRefresh != null)
-                IconButton(
-                  tooltip: 'Refresh suggestions',
-                  onPressed: isRefreshing ? null : onRefresh,
-                  icon: isRefreshing
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Icon(
-                          Icons.refresh_rounded,
-                          size: 20,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                ),
-              if (onTuneTaste != null)
-                IconButton(
-                  tooltip: 'Tune taste & artists',
-                  onPressed: onTuneTaste,
-                  icon: Icon(
-                    Icons.tune_rounded,
-                    size: 20,
-                    color: scheme.primary,
-                  ),
-                ),
-              if (onRefresh == null && onTuneTaste == null)
-                const SizedBox(height: 48),
-            ],
-          ),
-        ),
-        SizedBox(
-          height: _cover + 8 + scaler.scale(20) + scaler.scale(18) + 6,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: tracks.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
-            itemBuilder: (context, index) {
-              final item = tracks[index];
-              final subtitle = item.artist.isNotEmpty
-                  ? item.artist
-                  : item.providerName;
-              final isDownloading = downloadingKeys.contains(item.uniqueKey);
-              final isDownloaded = downloadedPaths.containsKey(item.uniqueKey);
-
-              return Semantics(
-                button: true,
-                label: [item.title, if (subtitle.isNotEmpty) subtitle].join(', '),
-                excludeSemantics: true,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => playOnlineExtensionTrack(
-                    context,
-                    ref,
-                    item,
-                    queue: tracks,
-                  ),
-                  onLongPress: () => _downloadSuggestedTrack(context, ref, item),
-                  child: SizedBox(
-                    width: _cover,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Stack(
-                          children: [
-                            Artwork(
-                              path: item.coverUrl.isNotEmpty
-                                  ? item.coverUrl
-                                  : null,
-                              size: _cover,
-                              radius: 16,
-                            ),
-                            Positioned(
-                              right: 6,
-                              bottom: 6,
-                              child: Material(
-                                color: palette.background.withValues(
-                                  alpha: 0.78,
-                                ),
-                                shape: CircleBorder(
-                                  side: BorderSide(color: palette.glassBorder),
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: InkWell(
-                                  onTap: (isDownloading || isDownloaded)
-                                      ? null
-                                      : () => _downloadSuggestedTrack(
-                                          context,
-                                          ref,
-                                          item,
-                                        ),
-                                  child: SizedBox.square(
-                                    dimension: 28,
-                                    child: Center(
-                                      child: isDownloading
-                                          ? const SizedBox.square(
-                                              dimension: 13,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                              ),
-                                            )
-                                          : Icon(
-                                              isDownloaded
-                                                  ? Icons.check_rounded
-                                                  : Icons.download_rounded,
-                                              size: 16,
-                                              color: isDownloaded
-                                                  ? palette.accent
-                                                  : palette.textPrimary,
-                                            ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: FlexType.titleSmall.copyWith(
-                            color: scheme.onSurface,
-                          ),
-                        ),
-                        if (subtitle.isNotEmpty)
-                          Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: FlexType.bodySmall.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
+      ..showSnackBar(SnackBar(content: Text('Download failed: ${extensionError(e)}')));
   }
 }

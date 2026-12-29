@@ -1,4 +1,4 @@
-> NocTune's copy of just_audio 0.10.6 (MIT). Only the Android player setup is changed, to let NocTune choose the decoder and the output sample rate.
+> NocTune's copy of just_audio 0.10.6 (MIT). Only the Android player is changed, to let NocTune choose the decoder and the output sample rate, ask what format the playing audio has, and read a file's samples and gain tags.
 
 # just_audio
 

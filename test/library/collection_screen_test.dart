@@ -6,17 +6,23 @@ import 'package:noctune/app/providers.dart';
 import 'package:noctune/core/theme/noc_palette.dart';
 import 'package:noctune/core/theme/noc_theme.dart';
 import 'package:noctune/core/widgets/artwork.dart';
+import 'package:noctune/core/widgets/pill_button.dart';
 import 'package:noctune/data/models/playlist.dart';
 import 'package:noctune/data/models/track.dart';
 import 'package:noctune/data/repositories/library_repository.dart';
 import 'package:noctune/features/library/collection_screen.dart';
 import 'package:noctune/features/library/covers.dart';
+import 'package:noctune/features/library/share.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Stands in for the library's storage and records what it was asked to do.
 class _FakeRepository extends Fake implements LibraryRepository {
   final calls = <String>[];
+  List<Track> held = const [];
+
+  @override
+  Future<List<Track>> playlistTracks(int playlistId) async => held;
 
   @override
   Future<void> setPlaylistCover(int playlistId, String? path) async =>
@@ -95,7 +101,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final handler = _FakeHandler();
-    repository = _FakeRepository();
+    repository = _FakeRepository()..held = tracks;
     covers = _FakeCovers();
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
@@ -115,7 +121,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: buildNocTheme(brightness, NocAccent.red),
-          home: page,
+          home: Scaffold(body: page),
         ),
       ),
     );
@@ -126,8 +132,8 @@ void main() {
   const albumPage = GroupScreen(group: TrackGroup.album, name: 'Skyline');
   final playlistPage = PlaylistScreen(playlist: _playlist);
 
-  // The covers standing at the top of the page.
-  Finder fan() => find.descendant(
+  // The cover at the top of the page.
+  Finder cover() => find.descendant(
     of: find.byKey(const ValueKey('collection-covers')),
     matching: find.byType(Artwork),
   );
@@ -137,9 +143,9 @@ void main() {
   ) async {
     await pump(tester, page: albumPage, tracks: album);
 
-    expect(find.text('Skyline'), findsOneWidget);
+    expect(find.text('Skyline'), findsWidgets);
     // 3 + 62 + 3 + 3 minutes.
-    expect(find.text('4 tracks · 1 h 11 min'), findsOneWidget);
+    expect(find.text('4 songs · 1 h 11 min'), findsOneWidget);
     expect(find.text('One'), findsOneWidget);
     expect(find.text('Four'), findsOneWidget);
   });
@@ -147,7 +153,7 @@ void main() {
   testWidgets('counts a single track in the singular', (tester) async {
     await pump(tester, page: albumPage, tracks: [album.first]);
 
-    expect(find.text('1 track · 3 min'), findsOneWidget);
+    expect(find.text('1 song · 3 min'), findsOneWidget);
   });
 
   testWidgets('Play starts the list in order', (tester) async {
@@ -162,10 +168,10 @@ void main() {
   testWidgets('Shuffle starts the list shuffled', (tester) async {
     final handler = await pump(tester, page: albumPage, tracks: album);
 
-    await tester.tap(find.text('Shuffle'));
+    await tester.tap(find.byTooltip('Shuffle'));
     await tester.pumpAndSettle();
 
-    expect(handler.calls, ['play One of 4', 'shuffle all']);
+    expect(handler.calls, [matches(r'^play \w+ of 4$'), 'shuffle all']);
   });
 
   testWidgets('tapping a track plays the list from there', (tester) async {
@@ -176,30 +182,68 @@ void main() {
     expect(handler.calls, ['play Three of 4']);
   });
 
-  testWidgets('fans out up to three different covers', (tester) async {
-    await pump(tester, page: albumPage, tracks: album);
-    expect(fan(), findsNWidgets(3));
-    // The first track's cover is the one in front, drawn last and largest.
-    final front = tester.widget<Artwork>(fan().last);
-    expect(front.path, '/art/a.jpg');
-    for (final cover in tester.widgetList<Artwork>(fan())) {
-      expect(cover.size, lessThanOrEqualTo(front.size));
-    }
-  });
-
-  testWidgets('a list with one cover shows just that one', (tester) async {
-    await pump(tester, page: albumPage, tracks: [album[0], album[3]]);
-
-    expect(fan(), findsOneWidget);
-  });
-
-  testWidgets('with two covers nothing leans out on one side alone', (
+  testWidgets('stands the first cover its songs have at the top', (
     tester,
   ) async {
-    await pump(tester, page: albumPage, tracks: [album[0], album[1]]);
+    await pump(
+      tester,
+      page: albumPage,
+      tracks: [_track(9, 'Nine'), ...album.skip(1)],
+    );
 
-    expect(fan(), findsOneWidget);
-    expect(tester.widget<Artwork>(fan()).path, '/art/a.jpg');
+    expect(tester.widget<Artwork>(cover()).path, '/art/b.jpg');
+  });
+
+  testWidgets('numbers the songs of an album under their discs', (
+    tester,
+  ) async {
+    final handler = await pump(
+      tester,
+      page: albumPage,
+      tracks: [
+        for (final (id, disc, number) in [(1, 1, 1), (2, 1, 2), (3, 2, 1)])
+          Track(
+            id: id,
+            uri: '/music/$id.flac',
+            fileName: '$id.flac',
+            folder: '/music',
+            title: 'Song $id',
+            artist: id == 2 ? 'Guest' : 'Aurora',
+            albumArtist: 'Aurora',
+            discNumber: disc,
+            trackNumber: number,
+            year: 2024,
+            dateAdded: DateTime(2026),
+            dateModified: DateTime(2026),
+          ),
+      ],
+    );
+
+    expect(find.text('2024 · 3 songs · 0 min'), findsOneWidget);
+    expect(find.text('Disc 1'), findsOneWidget);
+    expect(find.text('Disc 2'), findsOneWidget);
+    expect(find.text('1'), findsNWidgets(2));
+    // Only an artist who is not the album's is named on a row.
+    expect(find.text('Guest'), findsOneWidget);
+    expect(find.text('Aurora'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Song 3'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Song 3'));
+    expect(handler.calls, ['play Song 3 of 3']);
+  });
+
+  testWidgets('finds a song in the list', (tester) async {
+    final handler = await pump(tester, page: albumPage, tracks: album);
+
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'thr');
+    await tester.pumpAndSettle();
+
+    expect(find.text('One'), findsNothing);
+    await tester.tap(find.text('Three'));
+    expect(handler.calls, ['play Three of 1']);
   });
 
   group('favourites', () {
@@ -210,18 +254,18 @@ void main() {
         tracks: album,
       );
 
-      expect(find.text('Favourites'), findsOneWidget);
-      expect(find.text('4 tracks · 1 h 11 min'), findsOneWidget);
-      await tester.tap(find.text('Shuffle'));
+      expect(find.text('Favourites'), findsWidgets);
+      expect(find.text('4 songs · 1 h 11 min'), findsOneWidget);
+      await tester.tap(find.byTooltip('Shuffle'));
       await tester.pumpAndSettle();
-      expect(handler.calls, ['play One of 4', 'shuffle all']);
+      expect(handler.calls, [matches(r'^play \w+ of 4$'), 'shuffle all']);
     });
 
     testWidgets('take a cover the user picks, in front of the others', (
       tester,
     ) async {
       await pump(tester, page: const FavouritesScreen(), tracks: album);
-      expect(tester.widget<Artwork>(fan().last).path, '/art/a.jpg');
+      expect(tester.widget<Artwork>(cover()).path, '/art/a.jpg');
 
       await tester.tap(find.byTooltip('Favourites options'));
       await tester.pumpAndSettle();
@@ -230,7 +274,7 @@ void main() {
       await tester.tap(find.text('Change cover'));
       await tester.pumpAndSettle();
 
-      expect(tester.widget<Artwork>(fan().last).path, '/covers/mine.jpg');
+      expect(tester.widget<Artwork>(cover()).path, '/covers/mine.jpg');
       final preferences = await SharedPreferences.getInstance();
       expect(preferences.getString('favourites_cover'), '/covers/mine.jpg');
 
@@ -239,7 +283,7 @@ void main() {
       await tester.tap(find.text('Remove cover'));
       await tester.pumpAndSettle();
 
-      expect(tester.widget<Artwork>(fan().last).path, '/art/a.jpg');
+      expect(tester.widget<Artwork>(cover()).path, '/art/a.jpg');
       expect(preferences.getString('favourites_cover'), isNull);
       // The picture that was replaced is not left behind.
       expect(covers.discarded, [null, '/covers/mine.jpg']);
@@ -272,7 +316,7 @@ void main() {
           coverPath: '/covers/old.jpg',
         ),
       );
-      expect(tester.widget<Artwork>(fan().last).path, '/covers/old.jpg');
+      expect(tester.widget<Artwork>(cover()).path, '/covers/old.jpg');
 
       await tester.tap(find.byTooltip('Playlist options'));
       await tester.pumpAndSettle();
@@ -294,12 +338,12 @@ void main() {
 
       await tester.tap(find.byTooltip('Playlist options'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add tracks'));
+      await tester.tap(find.text('Add songs'));
       await tester.pumpAndSettle();
 
       // Nothing is ticked yet, and what it already holds says so.
       expect(
-        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        tester.widget<PillButton>(find.widgetWithText(PillButton, 'Add')).onTap,
         isNull,
       );
       expect(find.text('Added'), findsNWidgets(4));
@@ -327,7 +371,7 @@ void main() {
     testWidgets('offers to add tracks while it is empty', (tester) async {
       await pump(tester, page: playlistPage, library: album);
 
-      await tester.tap(find.text('Add tracks'));
+      await tester.tap(find.text('Add songs'));
       await tester.pumpAndSettle();
 
       expect(find.text('One'), findsOneWidget);
@@ -339,7 +383,7 @@ void main() {
     tester,
   ) async {
     await pump(tester, page: playlistPage, tracks: album);
-    expect(find.text('Night drive'), findsOneWidget);
+    expect(find.text('Night drive'), findsWidgets);
 
     await tester.tap(find.byTooltip('Playlist options'));
     await tester.pumpAndSettle();
@@ -348,10 +392,28 @@ void main() {
     expect(find.text('Delete playlist'), findsOneWidget);
   });
 
-  testWidgets('an album has no menu of its own', (tester) async {
+  testWidgets('an album is pinned to Home from its menu', (tester) async {
     await pump(tester, page: albumPage, tracks: album);
-
     expect(find.byTooltip('Playlist options'), findsNothing);
+
+    await tester.tap(find.byTooltip('Options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pin to Home'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pinned to Home: Skyline'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unpin from Home'), findsOneWidget);
+  });
+
+  test('a playlist is shared as its name and songs', () {
+    expect(
+      playlistShareText('Night drive ', album.take(2).toList()),
+      'Night drive\n\n1. One - Aurora\n2. Two - Aurora',
+    );
+    final long = [for (var i = 0; i < 203; i++) album.first];
+    expect(playlistShareText('Long', long), endsWith('\nand 3 more'));
   });
 
   testWidgets('an empty playlist says so and offers nothing to play', (
@@ -360,9 +422,9 @@ void main() {
     await pump(tester, page: playlistPage);
 
     expect(find.text('This playlist is empty'), findsOneWidget);
-    expect(find.text('0 tracks'), findsOneWidget);
+    expect(find.text('0 songs'), findsOneWidget);
     expect(find.text('Play'), findsNothing);
-    expect(find.text('Shuffle'), findsNothing);
+    expect(find.byTooltip('Shuffle'), findsNothing);
   });
 
   testWidgets('the back button leaves the page', (tester) async {
@@ -382,7 +444,7 @@ void main() {
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    expect(find.text('Skyline'), findsOneWidget);
+    expect(find.text('Skyline'), findsWidgets);
 
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
@@ -414,7 +476,7 @@ void main() {
       );
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Night drive'), findsOneWidget);
+      expect(find.text('Night drive'), findsWidgets);
     });
   }
 }

@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../data/models/track.dart';
 import '../../../data/repositories/library_repository.dart';
 import 'discovered_file.dart';
 import 'track_reader.dart';
@@ -67,7 +68,9 @@ class LibraryScanner {
   /// stored stay in the library.
   void cancel() => _cancelled = true;
 
+  /// With [full], every file is read again, changed or not.
   Future<ScanSummary> scan({
+    bool full = false,
     void Function(ScanProgress progress)? onProgress,
   }) async {
     _cancelled = false;
@@ -90,7 +93,8 @@ class LibraryScanner {
     };
     final changed = [
       for (final file in discovered.values)
-        if (lostCover.contains(file.path) ||
+        if (full ||
+            lostCover.contains(file.path) ||
             known[file.path] !=
                 (
                   modifiedMs: file.modifiedMs,
@@ -131,6 +135,24 @@ class LibraryScanner {
       total: discovered.length,
       cancelled: _cancelled,
     );
+  }
+
+  /// Reads the one file at [path] again, as after a change to its tags, and
+  /// returns what the library now says of it.
+  Future<Track?> readAgain(String path, {required bool shared}) async {
+    final stat = await File(path).stat();
+    final modified = stat.modified.millisecondsSinceEpoch;
+    final file = DiscoveredFile(
+      path: path,
+      sizeBytes: stat.size,
+      // Android's own index counts in whole seconds.
+      modifiedMs: shared ? modified ~/ 1000 * 1000 : modified,
+    );
+    final artworkDir = this.artworkDir;
+    final tracks = await Isolate.run(() => readTracks([file], artworkDir));
+    await _settleArtwork();
+    await repository.upsertTracks(tracks, readerVersion: kTrackReaderVersion);
+    return repository.trackByUri(path);
   }
 
   /// Moves covers the reader parked as too large into the cache, shrunk when

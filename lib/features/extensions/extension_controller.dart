@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../library/scan/scan_controller.dart';
+import 'extension_actions.dart';
 import 'extension_channel.dart';
 import 'extension_models.dart';
+import 'extension_repositories.dart';
 
 final extensionChannelProvider = Provider<ExtensionChannel>(
   (ref) => const ExtensionChannel(),
@@ -428,6 +430,7 @@ class ExtensionController extends Notifier<ExtensionState> {
   Future<int> checkForUpdates() async {
     state = state.copyWith(loading: true);
     try {
+      await ref.read(extensionRepositoriesProvider.notifier).refresh();
       final list = await ref.read(extensionChannelProvider).checkUpdates();
       if (list.isNotEmpty) {
         state = state.copyWith(extensions: list, loading: false);
@@ -454,6 +457,16 @@ class ExtensionController extends Notifier<ExtensionState> {
     } finally {
       if (state.loading) state = state.copyWith(loading: false);
     }
+  }
+
+  /// Makes the extensions of the user's own repositories known.
+  Future<void> setRepositoryExtensions(
+    List<Map<String, String>> extensions,
+  ) async {
+    final list = await ref
+        .read(extensionChannelProvider)
+        .setRepositoryExtensions(extensions);
+    if (list.isNotEmpty) state = state.copyWith(extensions: list);
   }
 
   Future<int> discoverOnDevice() async {
@@ -635,7 +648,7 @@ class ExtensionController extends Notifier<ExtensionState> {
           track: track,
           status: ExtensionDownloadStatus.failed,
           updatedAt: DateTime.now(),
-          errorMessage: '$e',
+          errorMessage: extensionError(e),
         ),
       );
       rethrow;

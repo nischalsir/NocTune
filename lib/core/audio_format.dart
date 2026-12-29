@@ -58,43 +58,40 @@ String qualityLabel(Track track) {
   final bitrate = track.bitrate;
   final resolution = [
     if (depth != null) '$depth-bit',
-    if (rate != null) '${_trimZeros(rate / 1000)} kHz',
+    if (rate != null) sampleRateLabel(rate),
   ].join(' / ');
   return [
     codecLabel(track.codec),
     if (resolution.isNotEmpty) resolution,
-    if (bitrate != null) '${_thousands((bitrate / 1000).round())} kbps',
+    if (bitrate != null) bitrateLabel(bitrate),
   ].join(' · ');
 }
 
-/// A short description of a track's audio for the player's quality pill:
-/// `FLAC 24/96`, `AAC 256 kbps`, or `Dolby Atmos` when [atmos] is true.
+/// A short description of a track's audio for the player's quality plate:
+/// `Lossless`, `Hi-Res Lossless`, `AAC 256 kbps`, or `Dolby Atmos` when
+/// [atmos] is true. Null when the format isn't known, for no plate at all.
 ///
 /// [atmos] must come from [formatBadges], so an Atmos recording on a device
 /// that can't decode it is described by its codec instead.
-String qualityBadgeLabel(Track track, {required bool atmos}) {
+String? qualityBadgeLabel(Track track, {required bool atmos}) {
   if (atmos) return 'Dolby Atmos';
   final codec = track.codec;
+  if (codec == null) return null;
+  if (isLossless(codec)) return isHiRes(track) ? 'Hi-Res Lossless' : 'Lossless';
   final name = switch (codec) {
-    'alac' => 'ALAC',
     'eac3-joc' || 'eac3' => 'Dolby Digital+',
-    null => 'Audio',
     _ => codecLabel(codec),
   };
-  final rate = track.sampleRate;
-  final depth = track.bitDepth;
   final bitrate = track.bitrate;
-  if (isLossless(codec)) {
-    final resolution = [
-      if (depth != null) '$depth',
-      if (rate != null) _trimZeros(rate / 1000),
-    ].join('/');
-    return resolution.isEmpty ? name : '$name $resolution';
-  }
-  return bitrate == null
-      ? name
-      : '$name ${_thousands((bitrate / 1000).round())} kbps';
+  return bitrate == null ? name : '$name ${bitrateLabel(bitrate)}';
 }
+
+/// `96 kHz` for 96000.
+String sampleRateLabel(int hertz) => '${_trimZeros(hertz / 1000)} kHz';
+
+/// `2,890 kbps` for 2890000.
+String bitrateLabel(int bitsPerSecond) =>
+    '${_thousands((bitsPerSecond / 1000).round())} kbps';
 
 String _trimZeros(double value) =>
     value == value.roundToDouble() ? '${value.round()}' : '$value';

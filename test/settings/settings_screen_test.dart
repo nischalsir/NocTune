@@ -1,395 +1,146 @@
-import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:noctune/app/providers.dart';
-import 'package:noctune/core/theme/noc_palette.dart';
-import 'package:noctune/core/theme/noc_theme.dart';
-import 'package:noctune/data/models/playlist.dart';
-import 'package:noctune/data/repositories/library_repository.dart';
-import 'package:noctune/features/audio_output/audio_output_settings.dart';
-import 'package:noctune/features/equalizer/equalizer_screen.dart';
-import 'package:noctune/features/library/scan/scan_controller.dart';
-import 'package:noctune/features/playback/audio_capabilities.dart';
-import 'package:noctune/features/playback/noc_audio_handler.dart';
-import 'package:noctune/features/settings/settings_controller.dart';
+import 'package:noctune/features/extensions/extensions_screen.dart';
+import 'package:noctune/features/profile/profile_card.dart';
+import 'package:noctune/features/settings/pages/playback_page.dart';
+import 'package:noctune/features/settings/settings_catalog.dart';
 import 'package:noctune/features/settings/settings_screen.dart';
-import 'package:noctune/features/startup/startup_prompts.dart';
-import 'package:noctune/features/startup/update_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:noctune/third_party/mornye/settings_rows.dart';
 
-class _FakeRepository extends Fake implements LibraryRepository {
-  int historyCleared = 0;
-
-  @override
-  Future<void> clearListeningHistory() async => historyCleared++;
-}
-
-class _FakeHandler extends Fake implements NocAudioHandler {
-  @override
-  Future<void> applyAudioOutput(
-    AudioOutputSettings settings, {
-    bool reload = true,
-  }) async {}
-}
-
-class _IdleScanController extends ScanController {
-  @override
-  ScanState build() => const ScanIdle();
-}
-
-const _installed = AppVersion(1, 2, 0, 3);
-
-Future<(_FakeRepository, ProviderContainer)> _pump(
-  WidgetTester tester, {
-  Future<String> Function(Uri url)? fetch,
-}) async {
-  tester.view.physicalSize = const Size(390, 844);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-  SharedPreferences.setMockInitialValues({});
-  final preferences = await SharedPreferences.getInstance();
-  final repository = _FakeRepository();
-
-  await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(preferences),
-        libraryRepositoryProvider.overrideWithValue(repository),
-        audioHandlerProvider.overrideWithValue(_FakeHandler()),
-        libraryStatsProvider.overrideWith(
-          (ref) => const LibraryStats(
-            trackCount: 319,
-            albumCount: 40,
-            artistCount: 25,
-            totalDuration: Duration(hours: 21, minutes: 4),
-          ),
-        ),
-        deviceDecodesAtmosProvider.overrideWith((ref) => false),
-        scanControllerProvider.overrideWith(_IdleScanController.new),
-        installedVersionProvider.overrideWith((ref) => _installed),
-        updateServiceProvider.overrideWith(
-          (ref) => UpdateService(
-            manifestUrl: fetch == null ? '' : 'https://example.com/update.json',
-            installed: _installed,
-            preferences: preferences,
-            isIos: false,
-            fetch: fetch ?? (_) async => '',
-          ),
-        ),
-      ],
-      child: MaterialApp(
-        theme: buildNocTheme(Brightness.dark, NocAccent.red),
-        home: const Scaffold(body: SettingsScreen()),
-      ),
-    ),
-  );
-  await tester.pumpAndSettle();
-  final container = ProviderScope.containerOf(
-    tester.element(find.byType(SettingsScreen)),
-  );
-  return (repository, container);
-}
-
-/// Scrolls the page until [finder] is on screen and can be tapped.
-Future<void> _reveal(WidgetTester tester, Finder finder) async {
-  await tester.scrollUntilVisible(
-    finder,
-    250,
-    scrollable: find.byType(Scrollable).first,
-  );
-  await tester.ensureVisible(finder);
-  await tester.pumpAndSettle();
-}
+import 'harness.dart';
 
 void main() {
-  testWidgets('has no online search settings', (tester) async {
-    await _pump(tester);
+  late SettingsHarness app;
+  setUp(() => app = SettingsHarness());
 
-    expect(find.text('ONLINE'), findsNothing);
-    expect(find.text('Search online music'), findsNothing);
-  });
+  testWidgets('lists the listener and every page', (tester) async {
+    await app.pump(tester, const SettingsScreen());
 
-  testWidgets('groups its settings under clear headings', (tester) async {
-    await _pump(tester);
-
-    for (final heading in [
-      'APPEARANCE',
-      'NAVIGATION BAR',
-      'PLAYER',
-      'SOUND',
-      'LIBRARY',
-      'PRIVACY',
-      'ABOUT',
-      'DEVELOPER',
+    expect(find.byType(ProfileCard), findsOneWidget);
+    for (final page in [
+      'Appearance',
+      'Playback',
+      'Lyrics',
+      'Local library',
+      'Extensions',
+      'App',
+      'Notifications',
+      'Storage & cache',
+      'Backup & restore',
+      'Logs',
+      'About',
     ]) {
-      await _reveal(tester, find.text(heading));
-      expect(find.text(heading), findsOneWidget, reason: heading);
+      await reveal(tester, find.text(page));
+      expect(find.text(page), findsOneWidget, reason: page);
     }
   });
 
-  testWidgets('shows the installed version and build number', (tester) async {
-    await _pump(tester);
-
-    await _reveal(tester, find.text('Version 1.2.0 (build 3)'));
-    expect(find.text('Version 1.2.0 (build 3)'), findsOneWidget);
-  });
-
-  testWidgets('shows what the library holds', (tester) async {
-    await _pump(tester);
-
-    await _reveal(tester, find.textContaining('319 tracks'));
-    expect(find.text('319 tracks · 40 albums · 25 artists'), findsOneWidget);
-  });
-
-  testWidgets('clearing the listening history asks first', (tester) async {
-    final (repository, _) = await _pump(tester);
-    await _reveal(tester, find.text('Clear listening history'));
-
-    await tester.tap(find.text('Clear listening history'));
-    await tester.pumpAndSettle();
-    expect(find.text('Clear listening history?'), findsOneWidget);
-    expect(repository.historyCleared, 0);
-
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(find.text('Clear listening history?'), findsNothing);
-    expect(repository.historyCleared, 0);
-
-    await tester.tap(find.text('Clear listening history'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Clear history'));
-    await tester.pumpAndSettle();
-    expect(repository.historyCleared, 1);
-    expect(find.text('Listening history cleared.'), findsOneWidget);
-  });
-
-  testWidgets('choices are saved as they are made', (tester) async {
-    final (_, container) = await _pump(tester);
-    final preferences = await SharedPreferences.getInstance();
-
-    await tester.tap(find.text('Light'));
-    await tester.pumpAndSettle();
-    expect(preferences.getString('theme_mode'), 'light');
-
-    await _reveal(tester, find.text('Fold the navigation bar'));
-    await tester.tap(find.text('Fold the navigation bar'));
-    await tester.pumpAndSettle();
-    expect(preferences.getBool('fold_navigation_on_scroll'), isFalse);
-    expect(container.read(settingsProvider).foldNavigationOnScroll, isFalse);
-
-    await _reveal(tester, find.text('Wave seek bar'));
-    await tester.tap(find.text('Wave seek bar'));
-    await tester.pumpAndSettle();
-    expect(preferences.getBool('wave_seek_bar'), isFalse);
-    expect(container.read(settingsProvider).waveSeekBar, isFalse);
-
-    await _reveal(tester, find.byType(Slider));
-    await tester.drag(find.byType(Slider), const Offset(120, 0));
-    await tester.pumpAndSettle();
-    final scale = container.read(settingsProvider).lyricsScale;
-    expect(scale, greaterThan(1));
-    expect(preferences.getDouble('lyrics_scale'), scale);
-  });
-
-  testWidgets('the theme can be chosen by sliding across its selector', (
-    tester,
-  ) async {
-    await _pump(tester);
-    final preferences = await SharedPreferences.getInstance();
-
-    // From System, across Light, let go on Dark.
-    final finger = await tester.startGesture(
-      tester.getCenter(find.text('System')),
-    );
-    for (var i = 0; i < 6; i++) {
-      await finger.moveBy(
-        Offset(
-          (tester.getCenter(find.text('Dark')).dx -
-                  tester.getCenter(find.text('System')).dx) /
-              6,
-          0,
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    await finger.up();
-    await tester.pumpAndSettle();
-
-    expect(preferences.getString('theme_mode'), 'dark');
-  });
-
-  testWidgets('a switch can be flipped by itself or by its row', (
-    tester,
-  ) async {
-    final (_, container) = await _pump(tester);
-    await _reveal(tester, find.text('Wave seek bar'));
-    final toggle = find.descendant(
-      of: find
-          .ancestor(
-            of: find.text('Wave seek bar'),
-            matching: find.byType(InkWell),
-          )
-          .first,
-      matching: find.byType(CupertinoSwitch),
-    );
-    expect(tester.widget<CupertinoSwitch>(toggle).value, isTrue);
-
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(container.read(settingsProvider).waveSeekBar, isFalse);
-    expect(tester.widget<CupertinoSwitch>(toggle).value, isFalse);
-
-    await tester.tap(find.text('Wave seek bar'));
-    await tester.pumpAndSettle();
-    expect(container.read(settingsProvider).waveSeekBar, isTrue);
-
-    // Read out as one switch with its title.
-    final handle = tester.ensureSemantics();
-    final row = tester.getSemantics(find.text('Wave seek bar'));
-    expect(row.label, startsWith('Wave seek bar'));
-    expect(row, isSemantics(hasToggledState: true, isToggled: true));
-    handle.dispose();
-  });
-
-  testWidgets('no update row when update checks are not set up', (
-    tester,
-  ) async {
-    await _pump(tester);
-
-    await _reveal(tester, find.text('Open-source licences'));
-    expect(find.text('Check for updates'), findsNothing);
-    expect(find.textContaining('makes no network requests'), findsOneWidget);
-  });
-
-  group('checking for updates', () {
-    testWidgets('says so when nothing newer exists', (tester) async {
-      await _pump(
-        tester,
-        fetch: (_) async =>
-            '{"version": "1.2.0", "url": "https://example.com/r"}',
-      );
-      await _reveal(tester, find.text('Check for updates'));
-
-      await tester.tap(find.text('Check for updates'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('NocTune is up to date.'), findsOneWidget);
-    });
-
-    testWidgets('does not claim to be up to date when the check fails', (
-      tester,
-    ) async {
-      await _pump(tester, fetch: (_) async => throw Exception('offline'));
-      await _reveal(tester, find.text('Check for updates'));
-
-      await tester.tap(find.text('Check for updates'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('NocTune is up to date.'), findsNothing);
-      expect(find.textContaining("Couldn't check for updates"), findsOneWidget);
-    });
-
-    testWidgets('announces a newer release', (tester) async {
-      await _pump(
-        tester,
-        fetch: (_) async =>
-            '{"version": "1.3.0", "url": "https://example.com/r", '
-            '"notes": ["Better lyrics"]}',
-      );
-      await _reveal(tester, find.text('Check for updates'));
-
-      await tester.tap(find.text('Check for updates'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Update available'), findsOneWidget);
-      expect(find.text('Better lyrics'), findsOneWidget);
-    });
-  });
-
-  testWidgets('the Equaliser row says it is off and opens its page', (
-    tester,
-  ) async {
-    await _pump(tester);
-    await _reveal(tester, find.text('Equaliser'));
-    expect(
-      find.textContaining('Off. Files are played as they are'),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.text('Equaliser'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(EqualizerScreen), findsOneWidget);
-  });
-
-  testWidgets('offers the decoder and the output rate on Android', (
-    tester,
-  ) async {
-    await _pump(tester);
-    await _reveal(tester, find.text('Output sample rate'));
-
-    for (final label in [
-      'Decoder',
-      'System',
-      'FFmpeg',
-      'Output sample rate',
-      'Original',
-      '48k',
-      '96k',
-      '192k',
-    ]) {
-      expect(find.text(label), findsOneWidget, reason: label);
-    }
-  });
-
-  testWidgets('choosing FFmpeg and a rate is saved', (tester) async {
-    await _pump(tester);
-    await _reveal(tester, find.text('FFmpeg'));
-    await tester.tap(find.text('FFmpeg'));
-    await tester.pumpAndSettle();
-    await _reveal(tester, find.text('48k'));
-    await tester.tap(find.text('48k'));
-    await tester.pumpAndSettle();
-
-    final preferences = await SharedPreferences.getInstance();
-    expect(preferences.getString('audio_decoder'), 'ffmpeg');
-    expect(preferences.getInt('audio_output_rate'), 48000);
-  });
-
-  testWidgets('iOS has no decoder rows', (tester) async {
+  testWidgets('iOS has no pages for what only Android can do', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    await _pump(tester);
-    await _reveal(tester, find.text('Equaliser'));
+    await app.pump(tester, const SettingsScreen());
 
-    expect(find.text('Decoder'), findsNothing);
+    expect(find.text('Extensions', skipOffstage: false), findsNothing);
+    expect(find.text('Notifications', skipOffstage: false), findsNothing);
+    expect(find.text('About', skipOffstage: false), findsOneWidget);
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('opens the open-source licences page', (tester) async {
-    await _pump(tester);
-    await _reveal(tester, find.text('Open-source licences'));
+  testWidgets('a page opens and goes back', (tester) async {
+    await app.pump(tester, const SettingsScreen());
+    await tapText(tester, 'Playback');
+    expect(find.byType(PlaybackPage), findsOneWidget);
 
-    await tester.tap(find.text('Open-source licences'));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-
-    expect(find.byType(LicensePage), findsOneWidget);
+    await tester.tap(find.byTooltip('Back').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(PlaybackPage), findsNothing);
+    expect(find.byType(ProfileCard), findsOneWidget);
   });
 
-  testWidgets('survives large text on a small phone', (tester) async {
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await _pump(tester);
-    tester.view.physicalSize = const Size(320, 568);
+  testWidgets('the search leads to one setting and points at it', (
+    tester,
+  ) async {
+    await app.pump(tester, const SettingsScreen());
+    await tester.enterText(find.byType(TextField), 'seek WAVE');
     await tester.pumpAndSettle();
 
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -3000));
-    await tester.pumpAndSettle();
+    expect(find.byType(ProfileCard), findsNothing);
+    expect(find.byType(SettingsItem), findsOneWidget);
+    expect(find.text('Playback'), findsOneWidget); // Where it is.
 
-    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Wave seek bar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(find.byType(PlaybackPage), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings-highlight:Wave seek bar')),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a search without results says so', (tester) async {
+    await app.pump(tester, const SettingsScreen());
+    await tester.enterText(find.byType(TextField), 'zzz');
+    await tester.pumpAndSettle();
+    expect(find.text('No settings match “zzz”'), findsOneWidget);
+  });
+
+  test('a page is found by its name and by other words for it', () {
+    final catalog = settingsCatalog(
+      android: true,
+      updates: true,
+      recommendations: true,
+    );
+    expect(searchSettings(catalog, '  '), isEmpty);
+    final found = searchSettings(catalog, 'dark mode');
+    expect(found.single.page.title, 'Appearance');
+    expect(found.single.setting, isNull);
+  });
+
+  // A search result that leads to nothing would be a dead end.
+  final pages = settingsCatalog(
+    android: true,
+    updates: true,
+    recommendations: false,
+  ).expand((group) => group);
+  for (final page in pages) {
+    testWidgets('${page.title} has every setting the search names', (
+      tester,
+    ) async {
+      await app.pump(
+        tester,
+        page.page(),
+        fetch: (_) async => '{"version": "1.2.0", "url": "https://e.com/r"}',
+      );
+      final labels = {
+        for (final target in tester.widgetList<SettingsSearchTarget>(
+          find.byType(SettingsSearchTarget, skipOffstage: false),
+        ))
+          target.label,
+      };
+      expect(labels, containsAll(page.settings));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('${page.title} fits large text on a small phone', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await app.pump(tester, page.page());
+      tester.view.physicalSize = const Size(320, 568);
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('the Extensions page opens from Settings', (tester) async {
+    await app.pump(tester, const SettingsScreen());
+    await tapText(tester, 'Extensions');
+    expect(find.byType(ExtensionsScreen), findsOneWidget);
   });
 }

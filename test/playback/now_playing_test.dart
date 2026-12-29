@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noctune/app/providers.dart';
@@ -13,13 +14,26 @@ import 'package:noctune/features/lyrics/lyric_fill.dart';
 import 'package:noctune/features/lyrics/lyrics.dart';
 import 'package:noctune/features/lyrics/lyrics_source.dart';
 import 'package:noctune/features/lyrics/lyrics_view.dart';
+import 'package:noctune/features/settings/settings_controller.dart';
+import 'package:noctune/features/playback/analysis/audio_analysis.dart';
 import 'package:noctune/features/playback/audio_capabilities.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
 import 'package:noctune/features/playback/now_playing_screen.dart';
 import 'package:noctune/features/playback/playback_mapping.dart';
+import 'package:noctune/features/playback/playback_options.dart';
+import 'package:noctune/features/playback/playing_format.dart';
 import 'package:noctune/features/playback/player_seek_bar.dart';
-import 'package:noctune/features/playback/queue_sheet.dart';
+import 'package:noctune/features/playback/sleep_timer.dart';
+import 'package:noctune/features/playback/tempo_sheet.dart';
+import 'package:noctune/third_party/mornye/lyric_gaps.dart';
+import 'package:noctune/third_party/mornye/playback_time.dart';
+import 'package:noctune/third_party/mornye/lossless_mark.dart';
+import 'package:noctune/third_party/mornye/player_lyric_preview.dart';
+import 'package:noctune/third_party/mornye/player_queue.dart';
+import 'package:noctune/third_party/mornye/player_slider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'fake_analysis.dart';
 
 class _FakeHandler extends Fake implements NocAudioHandler {
   final calls = <String>[];
@@ -53,6 +67,50 @@ class _FakeHandler extends Fake implements NocAudioHandler {
 
   @override
   Future<void> removeQueueItemAt(int index) async => calls.add('remove $index');
+
+  @override
+  Future<void> removeQueueItemsAt(List<int> indexes) async =>
+      calls.add('remove $indexes');
+
+  @override
+  Future<void> moveQueueItem(int from, int to) async =>
+      calls.add('move $from $to');
+
+  @override
+  Future<void> applyOptions(PlaybackOptions options) async {
+    calls.add('autoplay ${options.autoplay}');
+    tempo = options.tempo;
+  }
+
+  PlaybackTempo? tempo;
+  Map<String, PlaybackTempo>? songTempos;
+
+  @override
+  Future<void> applySongTempos(Map<String, PlaybackTempo> tempos) async =>
+      songTempos = tempos;
+
+  Map<String, double>? songGains;
+
+  @override
+  Future<void> applySongGains(Map<String, double> gains) async =>
+      songGains = gains;
+
+  @override
+  late final sleepTimer = SleepTimer(
+    pause: pause,
+    setGain: (_) {},
+    setPauseAtEnd: (enabled) => calls.add('pause at end $enabled'),
+  );
+
+  // Shuffled, three tracks play from last to first.
+  @override
+  List<int> get playOrder => const [2, 1, 0];
+
+  /// What the player reads from the audio itself.
+  PlayingFormat? format;
+
+  @override
+  Future<PlayingFormat?> get playingFormat async => format;
 }
 
 Track _trackWith({
@@ -95,13 +153,14 @@ Future<_FakeHandler> _pump(
   Stream<Duration>? lyricsPosition,
   List<MediaItem>? queue,
   Map<String, Object> preferences = const {},
+  PlayingFormat? format,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   SharedPreferences.setMockInitialValues(preferences);
   final prefs = await SharedPreferences.getInstance();
-  final handler = _FakeHandler();
+  final handler = _FakeHandler()..format = format;
   final current = track ?? _trackWith();
   final item = mediaItemFromTrack(current);
 
@@ -117,6 +176,7 @@ Future<_FakeHandler> _pump(
         // it lag behind, as it briefly does when a track changes.
         currentTrackProvider.overrideWith((ref) => libraryRecord ?? current),
         deviceDecodesAtmosProvider.overrideWith((ref) => atmosDecoder),
+        audioAnalysisServiceProvider.overrideWithValue(FakeAnalysisService()),
         lyricsProvider.overrideWith((ref, key) => lyrics),
         playbackStateProvider.overrideWith(
           (ref) => Stream.value(state ?? PlaybackState()),
@@ -146,56 +206,199 @@ Future<_FakeHandler> _pump(
   return handler;
 }
 
+/// The plain seek bar.
+final _track = find.descendant(
+  of: find.byType(PlayerSeekBar),
+  matching: find.byType(MornyePlayerSlider),
+);
+
+/// One of the two clocks under the seek bar.
+Finder _clock(int seconds, {bool remaining = false}) => find.byWidgetPredicate(
+  (widget) =>
+      widget is MornyePlaybackTime &&
+      widget.seconds == seconds &&
+      widget.remaining == remaining,
+);
+
 void main() {
-  testWidgets('shows the track, its album and the time played and left', (
-    tester,
-  ) async {
+  testWidgets('shows the track and the time played and left', (tester) async {
     await _pump(tester);
 
-    expect(find.text('NOW PLAYING'), findsOneWidget);
     expect(find.text('Aashish'), findsOneWidget);
     expect(find.text('Bipul Chettri'), findsOneWidget);
-    expect(find.text('Maya'), findsOneWidget);
-    expect(find.text('1:01'), findsOneWidget);
-    expect(find.text('−2:59'), findsOneWidget);
+    expect(_clock(61), findsOneWidget);
+    expect(_clock(179, remaining: true), findsOneWidget);
   });
 
   testWidgets('transport buttons drive the player', (tester) async {
     final handler = await _pump(tester);
 
-    // The wide button says what it will do.
-    expect(find.text('Play'), findsOneWidget);
     await tester.tap(find.byTooltip('Play'));
     await tester.tap(find.byTooltip('Next'));
     await tester.tap(find.byTooltip('Previous'));
-    await tester.tap(find.byTooltip('Shuffle off'));
-    await tester.tap(find.byTooltip('Repeat off'));
+    await tester.pumpAndSettle();
 
-    expect(handler.calls, [
-      'play',
-      'next',
-      'previous',
-      'shuffle all',
-      'repeat all',
-    ]);
+    expect(handler.calls, ['play', 'next', 'previous']);
   });
 
-  testWidgets('reflects playing, shuffle and repeat-one state', (tester) async {
+  testWidgets('while playing, the middle button pauses', (tester) async {
+    final handler = await _pump(tester, state: PlaybackState(playing: true));
+
+    await tester.tap(find.byTooltip('Pause'));
+
+    expect(handler.calls, ['pause']);
+  });
+
+  testWidgets('a sideways swipe goes to the track beside this one', (
+    tester,
+  ) async {
+    MediaItem song(String title) =>
+        MediaItem(id: 'file:///$title.flac', title: title, artist: 'Artist');
     final handler = await _pump(
       tester,
-      state: PlaybackState(
-        playing: true,
-        shuffleMode: AudioServiceShuffleMode.all,
-        repeatMode: AudioServiceRepeatMode.one,
-      ),
+      queue: [song('One'), song('Two'), song('Three')],
+      state: PlaybackState(queueIndex: 1),
     );
 
-    expect(find.text('Pause'), findsOneWidget);
-    await tester.tap(find.byTooltip('Pause'));
-    await tester.tap(find.byTooltip('Shuffle on'));
-    await tester.tap(find.byTooltip('Repeat one'));
+    await tester.drag(find.text('Aashish'), const Offset(-250, 0));
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('Aashish'), const Offset(250, 0));
+    await tester.pumpAndSettle();
 
-    expect(handler.calls, ['pause', 'shuffle none', 'repeat none']);
+    expect(handler.calls, ['jump 2', 'jump 0']);
+  });
+
+  testWidgets('the menu leads to what can be done with the track', (
+    tester,
+  ) async {
+    await _pump(tester);
+
+    await tester.tap(find.byTooltip('More for this track'));
+    await tester.pumpAndSettle();
+
+    for (final action in [
+      'Add to playlist…',
+      'Play next',
+      'Add to queue',
+      'Go to album',
+      'Go to artist',
+      'Equaliser',
+      'Speed and pitch',
+      'Volume',
+      'Sleep timer',
+      'Share…',
+      'Delete from device',
+    ]) {
+      expect(find.text(action), findsOneWidget, reason: action);
+    }
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Track details'), findsOneWidget);
+  });
+
+  group('the sleep timer', () {
+    Future<void> open(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('More for this track'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sleep timer'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> choose(WidgetTester tester, String choice) async {
+      await tester.tap(find.text(choice));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is set from the menu and turned off again', (tester) async {
+      final handler = await _pump(tester);
+      await open(tester);
+      expect(find.text('Turn off sleep timer'), findsNothing);
+      await choose(tester, '15 minutes');
+      expect(handler.sleepTimer.state.value.endsAt, isNotNull);
+      expect(find.text('Sleep timer set for 15 minutes'), findsOneWidget);
+
+      await open(tester);
+      expect(find.textContaining('Ends at '), findsOneWidget);
+      await choose(tester, 'Turn off sleep timer');
+      expect(handler.sleepTimer.state.value.active, isFalse);
+    });
+
+    testWidgets('can wait for the song to end', (tester) async {
+      final handler = await _pump(tester);
+      await open(tester);
+      await choose(tester, 'End of song');
+      expect(handler.calls, ['pause at end true']);
+      await tester.tap(find.byTooltip('More for this track'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ends after this song'), findsOneWidget);
+    });
+  });
+
+  testWidgets('one song can keep a volume of its own', (tester) async {
+    final handler = await _pump(tester);
+    await tester.tap(find.byTooltip('More for this track'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Volume'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remember for this song'));
+    await tester.pumpAndSettle();
+    expect(handler.songGains!.values, [0]);
+
+    await tester.drag(find.byType(Slider).last, const Offset(200, 0));
+    await tester.pumpAndSettle();
+    expect(handler.songGains!.values.single, greaterThan(0));
+
+    await tester.tap(find.text('Remember for this song'));
+    await tester.pumpAndSettle();
+    expect(handler.songGains, isEmpty);
+  });
+
+  group('speed and pitch', () {
+    Future<void> open(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('More for this track'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Speed and pitch'));
+      await tester.pumpAndSettle();
+    }
+
+    final badge = find.descendant(
+      of: find.byType(TempoBadge),
+      matching: find.byType(Text),
+    );
+
+    testWidgets('are for every song, and shown on the player', (tester) async {
+      final handler = await _pump(tester);
+      expect(badge, findsNothing);
+      await open(tester);
+      await tester.tap(find.text('1.25x'));
+      await tester.pumpAndSettle();
+      expect(handler.tempo, const PlaybackTempo(speed: 1.25));
+      expect(handler.songTempos, isNull);
+      expect(tester.widget<Text>(badge).data, '1.25x');
+
+      await tester.ensureVisible(find.text('Reset'));
+      await tester.tap(find.text('Reset'));
+      await tester.pumpAndSettle();
+      expect(handler.tempo, const PlaybackTempo());
+      expect(badge, findsNothing);
+    });
+
+    testWidgets('can be remembered for one song', (tester) async {
+      final handler = await _pump(tester);
+      await open(tester);
+      await tester.tap(find.text('Remember for this song'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1.5x'));
+      await tester.pumpAndSettle();
+      expect(handler.songTempos!.values, [const PlaybackTempo(speed: 1.5)]);
+      // Every other song plays as before.
+      expect(handler.tempo, isNull);
+
+      await tester.tap(find.text('Remember for this song'));
+      await tester.pumpAndSettle();
+      expect(handler.songTempos, isEmpty);
+    });
   });
 
   group('seek bar', () {
@@ -203,10 +406,10 @@ void main() {
       final handler = await _pump(tester);
       expect(
         tester.widget<PlayerSeekBar>(find.byType(PlayerSeekBar)).wave,
-        isTrue,
+        isFalse,
       );
 
-      await tester.drag(find.byType(PlayerSeekBar), const Offset(120, 0));
+      await tester.drag(_track, const Offset(120, 0));
       await tester.pumpAndSettle();
 
       expect(handler.calls, hasLength(1));
@@ -216,34 +419,22 @@ void main() {
     testWidgets('tapping it seeks to that point', (tester) async {
       final handler = await _pump(tester);
 
-      final bar = tester.getRect(
-        find
-            .descendant(
-              of: find.byType(PlayerSeekBar),
-              matching: find.byType(CustomPaint),
-            )
-            .first,
-      );
-      await tester.tapAt(Offset(bar.left + bar.width / 2, bar.center.dy));
+      await tester.tap(_track);
       await tester.pumpAndSettle();
 
       // Half way through a four-minute track.
       expect(handler.calls, ['seek 120']);
     });
 
-    testWidgets('is the plain bar when the wave is switched off', (
-      tester,
-    ) async {
-      final handler = await _pump(
-        tester,
-        preferences: {'wave_seek_bar': false},
-      );
-      expect(
-        tester.widget<PlayerSeekBar>(find.byType(PlayerSeekBar)).wave,
-        isFalse,
-      );
+    testWidgets('is a wave when that is switched on', (tester) async {
+      final handler = await _pump(tester, preferences: {'wave_seek_bar': true});
+      expect(_track, findsNothing);
 
-      await tester.drag(find.byType(PlayerSeekBar), const Offset(120, 0));
+      final bar = tester.getRect(find.byType(PlayerSeekBar));
+      await tester.dragFrom(
+        Offset(bar.center.dx, bar.top + 25),
+        const Offset(80, 0),
+      );
       await tester.pumpAndSettle();
 
       expect(handler.calls.single, startsWith('seek '));
@@ -256,7 +447,7 @@ void main() {
       );
 
       expect(find.text('–:––'), findsOneWidget);
-      await tester.drag(find.byType(PlayerSeekBar), const Offset(120, 0));
+      await tester.drag(_track, const Offset(120, 0));
       await tester.pumpAndSettle();
 
       expect(handler.calls, isEmpty);
@@ -271,12 +462,16 @@ void main() {
         AppLifecycleState.resumed,
       ),
     );
-    await _pump(tester, state: PlaybackState(playing: true));
+    await _pump(
+      tester,
+      state: PlaybackState(playing: true),
+      preferences: {'wave_seek_bar': true},
+    );
     expect(tester.hasRunningAnimations, isTrue);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 1));
     expect(tester.hasRunningAnimations, isFalse);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -290,13 +485,20 @@ void main() {
     expect(find.byTooltip('Add to favourites'), findsOneWidget);
   });
 
-  testWidgets('the queue opens from the top bar', (tester) async {
+  testWidgets('the queue opens in place and closes again', (tester) async {
     await _pump(tester);
+    final play = tester.getRect(find.byTooltip('Play'));
 
     await tester.tap(find.byTooltip('Queue'));
     await tester.pumpAndSettle();
+    expect(find.byType(MornyePlayerQueue), findsOneWidget);
+    // The controls stay where they were.
+    expect(tester.getRect(find.byTooltip('Play')), play);
 
-    expect(find.byType(QueueSheet), findsOneWidget);
+    // The small cover leads back.
+    await tester.tap(find.byTooltip('Back to the player'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MornyePlayerQueue), findsNothing);
   });
 
   testWidgets('says so when nothing is loaded', (tester) async {
@@ -306,16 +508,15 @@ void main() {
   });
 
   group('audio quality pill', () {
-    Finder lossless() => find.bySemanticsLabel(RegExp('^Lossless quality'));
+    Finder lossless() => find.byType(LosslessMark);
 
     testWidgets('verified FLAC is described as lossless, never as Atmos', (
       tester,
     ) async {
       await _pump(tester, atmosDecoder: true);
 
-      expect(find.text('FLAC 16/44.1'), findsOneWidget);
+      expect(find.text('Lossless'), findsOneWidget);
       expect(lossless(), findsOneWidget);
-      expect(find.byIcon(Icons.high_quality), findsOneWidget);
       expect(find.text('Dolby Atmos'), findsNothing);
     });
 
@@ -324,7 +525,7 @@ void main() {
         await _pump(tester, track: _trackWith(codec: codec));
 
         expect(lossless(), findsNothing, reason: codec);
-        expect(find.byIcon(Icons.high_quality), findsNothing, reason: codec);
+        expect(find.textContaining('Lossless'), findsNothing, reason: codec);
         expect(find.text('Dolby Atmos'), findsNothing, reason: codec);
         expect(
           find.bySemanticsLabel(RegExp('^Audio quality')),
@@ -342,7 +543,7 @@ void main() {
         await _pump(tester, track: _trackWith(codec: codec));
 
         expect(lossless(), findsNothing, reason: '$codec');
-        expect(find.byIcon(Icons.high_quality), findsNothing, reason: '$codec');
+        expect(find.textContaining('Lossless'), findsNothing, reason: '$codec');
         await tester.pumpWidget(const SizedBox());
       }
     });
@@ -383,33 +584,92 @@ void main() {
       );
 
       expect(find.text('Next'), findsOneWidget);
-      expect(find.text('FLAC 16/44.1'), findsNothing);
-      expect(find.byIcon(Icons.high_quality), findsNothing);
+      expect(find.textContaining('Lossless'), findsNothing);
     });
 
-    testWidgets('sits between shuffle and repeat, under the transport', (
-      tester,
-    ) async {
+    testWidgets('sits between the times, above the transport', (tester) async {
       await _pump(tester);
 
-      final pill = tester.getRect(find.text('FLAC 16/44.1'));
-      final play = tester.getRect(find.byTooltip('Play'));
-      final shuffle = tester.getRect(find.byTooltip('Shuffle off'));
-      final repeat = tester.getRect(find.byTooltip('Repeat off'));
-
-      expect(pill.top, greaterThan(play.bottom));
-      expect(pill.left, greaterThan(shuffle.right));
-      expect(pill.right, lessThan(repeat.left));
-      expect((pill.center.dy - shuffle.center.dy).abs(), lessThan(2));
+      final pill = tester.getRect(find.text('Lossless'));
+      expect(pill.bottom, lessThan(tester.getRect(find.byTooltip('Play')).top));
+      expect(pill.left, greaterThan(tester.getRect(_clock(61)).right));
+      expect(
+        pill.right,
+        lessThan(tester.getRect(_clock(179, remaining: true)).left),
+      );
     });
 
     testWidgets('opens the details of the track', (tester) async {
       await _pump(tester);
 
-      await tester.tap(find.text('FLAC 16/44.1'));
+      await tester.tap(find.text('Lossless'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Track details'), findsOneWidget);
+      expect(find.text('Audio info'), findsOneWidget);
+      expect(find.text('44.1 kHz'), findsOneWidget);
+      expect(find.text('16-bit'), findsOneWidget);
+    });
+
+    testWidgets('a format nobody knows leaves the place empty', (tester) async {
+      await _pump(tester, track: _trackWith(codec: null));
+
+      expect(find.bySemanticsLabel(RegExp('^Audio quality')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    group('of an online track', () {
+      final ready = PlaybackState(processingState: AudioProcessingState.ready);
+      PlayingFormat read(String uri, {String codec = 'aac', int? depth}) => (
+        uri: uri,
+        codec: codec,
+        sampleRate: 48000,
+        bitDepth: depth,
+        bitrate: 128000,
+      );
+
+      testWidgets('is what the player reads, not what the source claims', (
+        tester,
+      ) async {
+        final track = _trackWith(id: 0);
+        await _pump(
+          tester,
+          track: track,
+          state: ready,
+          format: read(mediaItemFromTrack(track).id),
+        );
+
+        expect(find.text('AAC 128 kbps'), findsOneWidget);
+        expect(lossless(), findsNothing);
+      });
+
+      testWidgets('is lossless once the player has read that', (tester) async {
+        final track = _trackWith(id: 0, codec: null);
+        await _pump(
+          tester,
+          track: track,
+          state: ready,
+          format: read(mediaItemFromTrack(track).id, codec: 'flac', depth: 24),
+        );
+
+        expect(find.text('Hi-Res Lossless'), findsOneWidget);
+      });
+
+      testWidgets('does not repeat a lossless claim nobody has checked', (
+        tester,
+      ) async {
+        // One reading is missing, the other is of another track.
+        for (final format in [null, read('https://example.com/other')]) {
+          await _pump(
+            tester,
+            track: _trackWith(id: 0),
+            state: ready,
+            format: format,
+          );
+
+          expect(find.textContaining('Lossless'), findsNothing);
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
     });
 
     testWidgets('the controls sit in the same place whatever the format', (
@@ -422,6 +682,175 @@ void main() {
       await _pump(tester, track: _trackWith(codec: 'mp3'));
 
       expect(tester.getRect(find.byTooltip('Play')), withLossless);
+    });
+  });
+
+  group('the line under the artist', () {
+    late StreamController<Duration> position;
+
+    Future<void> at(WidgetTester tester, int seconds) async {
+      position.add(Duration(seconds: seconds));
+      await tester.pump();
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> show(WidgetTester tester, LoadedLyrics? lyrics) async {
+      position = StreamController<Duration>.broadcast();
+      addTearDown(position.close);
+      await _pump(tester, lyrics: lyrics, lyricsPosition: position.stream);
+    }
+
+    Finder line(String text) => find.byWidgetPredicate(
+      (widget) => widget is LyricFill && widget.text == text,
+    );
+
+    // How much of the line is lit, in characters.
+    int lit(WidgetTester tester, String text) {
+      final fill = tester.widget<LyricFill>(line(text));
+      return lyricFillAt(fill.units, fill.position.value).sungEnd;
+    }
+
+    testWidgets('follows the song, and dims what is still to come', (
+      tester,
+    ) async {
+      await show(tester, _syncedLyrics);
+      expect(lit(tester, 'First line'), 0);
+
+      await at(tester, 11);
+      final fill = tester.widget<LyricFill>(line('First line'));
+      expect(
+        lyricFillAt(fill.units, fill.position.value).fraction,
+        inExclusiveRange(0, 1),
+      );
+      await at(tester, 20);
+      expect(lit(tester, 'First line'), 10);
+
+      await at(tester, 61);
+      expect(line('Second line'), findsOneWidget);
+      expect(line('First line'), findsNothing);
+
+      // Back again, as after a seek.
+      await at(tester, 12);
+      expect(line('First line'), findsOneWidget);
+
+      final artist = tester.getRect(find.text('Bipul Chettri'));
+      final shown = tester.getRect(line('First line'));
+      expect(shown.top, greaterThanOrEqualTo(artist.bottom));
+      expect(shown.left, artist.left);
+    });
+
+    testWidgets('opens the lyrics', (tester) async {
+      await show(tester, _syncedLyrics);
+      await at(tester, 61);
+      await tester.tap(line('Second line'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LyricsPanel), findsOneWidget);
+    });
+
+    testWidgets('slides a line too long for its room along with the fill', (
+      tester,
+    ) async {
+      final text = List.filled(14, 'singing').join(' ');
+      position = StreamController<Duration>.broadcast();
+      addTearDown(position.close);
+      await _pump(
+        tester,
+        lyrics: LoadedLyrics(
+          parseLyrics('[00:10.00]$text\n[00:20.00]Next')!,
+          LyricsOrigin.embedded,
+        ),
+        lyricsPosition: position.stream,
+        state: PlaybackState(
+          playing: true,
+          processingState: AudioProcessingState.ready,
+          updatePosition: const Duration(seconds: 10),
+        ),
+      );
+      double left() => tester.getTopLeft(line(text)).dx;
+
+      position.add(const Duration(milliseconds: 10100));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final start = left();
+      var last = start;
+      for (var ms = 10200; ms <= 19800; ms += 200) {
+        position.add(Duration(milliseconds: ms));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(left(), lessThanOrEqualTo(last + 0.01), reason: 'at $ms');
+        last = left();
+      }
+      expect(last, lessThan(start - 200));
+      expect(lit(tester, text), text.length);
+    });
+
+    // The line that leaves fades where it is, whatever the width of the one
+    // that comes, and nothing around the row moves.
+    for (final (kind, before, after) in [
+      ('short', 'The harbour sleeps beneath rain', 'Oh'),
+      ('longer', 'Oh', 'The harbour sleeps beneath rain'),
+      ('short after a sliding', List.filled(14, 'singing').join(' '), 'Oh'),
+      ('sliding', 'Oh', List.filled(14, 'singing').join(' ')),
+    ]) {
+      testWidgets('gives way to a $kind line without a jump', (tester) async {
+        position = StreamController<Duration>.broadcast();
+        addTearDown(position.close);
+        await _pump(
+          tester,
+          lyrics: LoadedLyrics(
+            parseLyrics('[00:10.00]$before\n[00:14.00]$after\n[00:24.00]End')!,
+            LyricsOrigin.embedded,
+          ),
+          lyricsPosition: position.stream,
+          state: PlaybackState(
+            playing: true,
+            processingState: AudioProcessingState.ready,
+            updatePosition: const Duration(seconds: 10),
+          ),
+        );
+        for (var ms = 10000; ms < 13900; ms += 50) {
+          position.add(Duration(milliseconds: ms));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        final left = tester.getTopLeft(line(before));
+        final row = tester.getRect(find.byType(PlayerLyricPreview));
+        var together = 0;
+        double? arriving;
+        for (var ms = 13900; ms < 14400; ms += 10) {
+          position.add(Duration(milliseconds: ms));
+          await tester.pump(const Duration(milliseconds: 10));
+          if (line(before).evaluate().isNotEmpty) {
+            final now = tester.getTopLeft(line(before));
+            expect(now.dy, left.dy, reason: 'at $ms');
+            expect(now.dx, moreOrLessEquals(left.dx, epsilon: 2));
+            if (line(after).evaluate().isNotEmpty) together++;
+          }
+          if (line(after).evaluate().isNotEmpty) {
+            final now = tester.getTopLeft(line(after));
+            expect(now.dy, lessThanOrEqualTo(arriving ?? now.dy));
+            arriving = now.dy;
+          }
+          expect(
+            tester.getRect(find.byType(PlayerLyricPreview)).height,
+            row.height,
+            reason: 'at $ms',
+          );
+        }
+        expect(together, inInclusiveRange(5, 14));
+        expect(arriving, left.dy);
+      });
+    }
+
+    testWidgets('takes no room without synced lyrics', (tester) async {
+      final plain = LoadedLyrics(
+        parseLyrics('Just the words\nand no times')!,
+        LyricsOrigin.embedded,
+      );
+      for (final lyrics in [null, plain]) {
+        await show(tester, lyrics);
+        expect(tester.getSize(find.byType(PlayerLyricPreview)).height, 0);
+        await tester.pumpWidget(const SizedBox());
+      }
     });
   });
 
@@ -440,9 +869,21 @@ void main() {
           find.ancestor(of: find.text(line), matching: find.byType(Opacity)),
         )
         .fold(
-          tester.widget<Text>(find.text(line)).style!.color!.a,
+          // The line being sung is drawn by its fill, over a text that only
+          // gives it its size.
+          tester
+                  .widgetList<LyricFill>(find.byType(LyricFill))
+                  .any((fill) => fill.text == line)
+              ? 1
+              : tester.widget<Text>(find.text(line)).style!.color!.a,
           (shown, fade) => shown * fade.opacity,
         );
+    Future<void> choose(WidgetTester tester, String option) async {
+      await tester.tap(find.byTooltip('Lyrics options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(option));
+      await tester.pumpAndSettle();
+    }
 
     testWidgets('take over the player and hand it back', (tester) async {
       await open(tester, _syncedLyrics);
@@ -451,33 +892,23 @@ void main() {
       // No label about the timing or where the lyrics came from.
       expect(find.textContaining('SYNC'), findsNothing);
       expect(find.textContaining('Embedded in the audio file'), findsNothing);
-      // The lyrics view brings its own transport and times.
+      // The player's own controls stay under them.
       expect(find.byTooltip('Play'), findsOneWidget);
-      expect(find.byTooltip('Previous'), findsOneWidget);
-      expect(find.byTooltip('Next'), findsOneWidget);
-      expect(find.text('1:01'), findsOneWidget);
-      expect(find.text('−2:59'), findsOneWidget);
+      expect(_clock(61), findsOneWidget);
 
-      expect(find.text('LYRICS'), findsOneWidget);
       await tester.tap(find.byTooltip('Back to the player'));
       await tester.pumpAndSettle();
-      expect(find.text('Second line'), findsNothing);
-      expect(find.text('NOW PLAYING'), findsOneWidget);
+      expect(find.byType(LyricsPanel), findsNothing);
       expect(find.byTooltip('Play'), findsOneWidget);
     });
 
-    testWidgets('close from the button at the bottom', (tester) async {
+    testWidgets('close from the button that opened them', (tester) async {
       await open(tester, _syncedLyrics);
 
-      // Within thumb's reach: below the lyrics, above the transport.
-      expect(
-        tester.getCenter(find.byTooltip('Close lyrics')).dy,
-        greaterThan(tester.getCenter(find.text('Second line')).dy),
-      );
-      await tester.tap(find.byTooltip('Close lyrics'));
+      await tester.tap(find.byTooltip('Hide lyrics'));
       await tester.pumpAndSettle();
-      expect(find.text('Second line'), findsNothing);
-      expect(find.text('NOW PLAYING'), findsOneWidget);
+      expect(find.byType(LyricsPanel), findsNothing);
+      expect(find.byTooltip('Show lyrics'), findsOneWidget);
     });
 
     testWidgets('light up the line at the playback position, word by word', (
@@ -647,10 +1078,12 @@ void main() {
         expect(soft(7), findsNothing);
         expect(soft(9), findsNothing);
 
-        // Let go, and they go back out of focus.
+        // Let go, and they wait to be read before going out of focus again.
         await finger.up();
         await tester.pump(frame);
         await tester.pump(const Duration(seconds: 2));
+        expect(soft(7), findsNothing);
+        await tester.pump(const Duration(seconds: 3));
         await tester.pump(const Duration(milliseconds: 600));
         expect(soft(7), findsOneWidget);
       });
@@ -738,16 +1171,6 @@ void main() {
       expect(handler.calls, ['seek 120']);
     });
 
-    testWidgets('its transport drives the player', (tester) async {
-      final handler = await open(tester, _syncedLyrics);
-
-      await tester.tap(find.byTooltip('Play'));
-      await tester.tap(find.byTooltip('Next'));
-      await tester.tap(find.byTooltip('Previous'));
-
-      expect(handler.calls, ['play', 'next', 'previous']);
-    });
-
     testWidgets('plain lyrics are shown without pretending to be synced', (
       tester,
     ) async {
@@ -779,11 +1202,16 @@ void main() {
           tester.widget<Text>(find.text('Second line')).style!.fontSize!;
       final before = size();
 
-      await tester.tap(find.byTooltip('Adjust lyrics text size'));
-      await tester.pumpAndSettle();
+      await choose(tester, 'Text size');
       expect(find.text('Lyrics size: 100%'), findsOneWidget);
 
-      await tester.drag(find.byType(Slider), const Offset(100, 0));
+      await tester.drag(
+        find.descendant(
+          of: find.byType(LyricsOptions),
+          matching: find.byType(Slider),
+        ),
+        const Offset(100, 0),
+      );
       await tester.pumpAndSettle();
       expect(size(), greaterThan(before));
       final preferences = await SharedPreferences.getInstance();
@@ -794,21 +1222,142 @@ void main() {
       expect(size(), before);
     });
 
-    testWidgets('fullscreen leaves only the lyrics and its two buttons', (
+    testWidgets('can have the whole screen until they are tapped', (
       tester,
     ) async {
       await open(tester, _syncedLyrics);
+      final line = tester.getTopLeft(find.text('Second line'));
 
-      await tester.tap(find.byTooltip('Fullscreen lyrics'));
-      await tester.pumpAndSettle();
-      expect(find.text('Second line'), findsOneWidget);
-      expect(find.byTooltip('Play'), findsNothing);
-      expect(find.byTooltip('Back to the player'), findsNothing);
+      await choose(tester, 'Full screen');
+      expect(find.byTooltip('Play').hitTestable(), findsNothing);
+      expect(find.byTooltip('Lyrics options').hitTestable(), findsNothing);
+      // Nothing moves when the controls go.
+      expect(tester.getTopLeft(find.text('Second line')), line);
 
-      await tester.tap(find.byTooltip('Exit fullscreen lyrics'));
+      await tester.tap(find.text('Second line'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Play'), findsOneWidget);
-      expect(find.byTooltip('Back to the player'), findsOneWidget);
+      expect(find.byTooltip('Play').hitTestable(), findsOneWidget);
+    });
+
+    group('the controls over them', () {
+      Finder play() => find.byTooltip('Pause').hitTestable();
+
+      Future<void> openPlaying(WidgetTester tester) async {
+        await _pump(
+          tester,
+          lyrics: _syncedLyrics,
+          state: PlaybackState(playing: true),
+        );
+        await tester.tap(find.byTooltip('Show lyrics'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      testWidgets('go after a while, and a tap brings them back', (
+        tester,
+      ) async {
+        await openPlaying(tester);
+        await tester.pump(const Duration(seconds: 3));
+        expect(play(), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump(const Duration(seconds: 1));
+        expect(play(), findsNothing);
+
+        await tester.tap(find.text('Third'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(play(), findsOneWidget);
+      });
+
+      testWidgets('stay while music is paused', (tester) async {
+        await open(tester, _syncedLyrics);
+        await tester.pump(const Duration(seconds: 10));
+        expect(find.byTooltip('Play').hitTestable(), findsOneWidget);
+      });
+
+      testWidgets('stay when that is turned off', (tester) async {
+        await openPlaying(tester);
+        ProviderScope.containerOf(tester.element(find.byType(LyricsPanel)))
+            .read(settingsProvider.notifier)
+            .setAutoHideLyricsControls(false);
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pump(const Duration(seconds: 1));
+        expect(play(), findsOneWidget);
+      });
+
+      testWidgets('go as the lyrics are read on, and come back', (
+        tester,
+      ) async {
+        await openPlaying(tester);
+        final finger = await tester.startGesture(
+          tester.getCenter(find.text('Third').first),
+        );
+        for (var i = 0; i < 3; i++) {
+          await finger.moveBy(const Offset(0, -20));
+          await tester.pump();
+        }
+        await tester.pump(const Duration(seconds: 1));
+        expect(play(), findsNothing);
+
+        for (var i = 0; i < 3; i++) {
+          await finger.moveBy(const Offset(0, 20));
+          await tester.pump();
+        }
+        await finger.up();
+        await tester.pump(const Duration(seconds: 1));
+        expect(play(), findsOneWidget);
+      });
+
+      testWidgets('hide a line behind them from taps', (tester) async {
+        final handler = await open(tester, _syncedLyrics);
+        // Between the transport and the timeline there is no button.
+        final gap = tester.getRect(find.byTooltip('Play')).topCenter;
+        await tester.tapAt(gap - const Offset(0, 6));
+        await tester.pumpAndSettle();
+        expect(handler.calls, isEmpty);
+      });
+    });
+
+    testWidgets('an instrumental break is counted down by dots', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        LoadedLyrics(
+          parseLyrics('[00:10.00]First\n[00:50.00]\n[01:20.00]Second')!,
+          LyricsOrigin.embedded,
+        ),
+      );
+      // One before the first line, and the one marked in the file.
+      expect(find.byType(LyricGapDots), findsNWidgets(2));
+      final now = tester.widget<LyricGapDots>(find.byType(LyricGapDots).last);
+      expect(now.start, const Duration(seconds: 50));
+      expect(now.end, const Duration(seconds: 80));
+      expect(now.position.value, const Duration(seconds: 61));
+    });
+
+    testWidgets('keep the screen on while they are open', (tester) async {
+      final asked = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('noctune/screen'),
+        (call) async {
+          asked.add(call.arguments);
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('noctune/screen'),
+          null,
+        ),
+      );
+      await open(tester, _syncedLyrics);
+      expect(asked, [true]);
+
+      await tester.tap(find.byTooltip('Hide lyrics'));
+      await tester.pumpAndSettle();
+      expect(asked, [true, false]);
     });
 
     testWidgets('a saved sync offset moves the highlight, not playback', (
@@ -824,8 +1373,7 @@ void main() {
       );
       expect(alpha(tester, 'Early'), greaterThan(alpha(tester, 'Late')));
 
-      await tester.tap(find.byTooltip('Lyrics sync offset'));
-      await tester.pumpAndSettle();
+      await choose(tester, 'Lyrics timing…');
       await tester.tap(find.text('+1s'));
       await tester.pumpAndSettle();
       expect(find.text('+1000 ms'), findsOneWidget);
@@ -847,9 +1395,9 @@ void main() {
         LoadedLyrics(parseLyrics('Just words')!, LyricsOrigin.imported),
       );
 
-      expect(find.byTooltip('Lyrics sync offset'), findsNothing);
       await tester.tap(find.byTooltip('Lyrics options'));
       await tester.pumpAndSettle();
+      expect(find.text('Lyrics timing…'), findsNothing);
 
       expect(find.text('Import lyrics file…'), findsOneWidget);
       expect(find.text('Remove imported lyrics'), findsOneWidget);
@@ -867,7 +1415,13 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-      await _pump(tester, size: size, lyrics: _syncedLyrics);
+      await _pump(
+        tester,
+        size: size,
+        lyrics: _syncedLyrics,
+        // Both beside the quality, the widest the badges get.
+        preferences: {'playback_speed': 1.25, 'playback_pitch': -11.0},
+      );
       expect(tester.takeException(), isNull);
       // A title too long for the line is drawn twice, to scroll round.
       expect(find.text('Aashish'), findsWidgets);
@@ -883,38 +1437,130 @@ void main() {
       for (final title in ['One', 'Two', 'Three'])
         MediaItem(id: 'file:///$title.flac', title: title, artist: 'Artist'),
     ];
+    Future<_FakeHandler> open(
+      WidgetTester tester, {
+      PlaybackState? state,
+      List<MediaItem>? items,
+    }) async {
+      final handler = await _pump(tester, queue: items ?? queue, state: state);
+      await tester.tap(find.byTooltip('Queue'));
+      await tester.pumpAndSettle();
+      return handler;
+    }
 
-    testWidgets('lists the queue and jumps to a tapped track', (tester) async {
-      final handler = await _pump(
-        tester,
-        child: const QueueSheet(),
-        queue: queue,
-        state: PlaybackState(queueIndex: 1),
-      );
+    testWidgets('lists what comes next and jumps to a tapped track', (
+      tester,
+    ) async {
+      final handler = await open(tester, state: PlaybackState(queueIndex: 0));
 
-      expect(find.text('Queue · 3 tracks'), findsOneWidget);
+      expect(find.text('One'), findsNothing);
+      expect(find.text('Two'), findsOneWidget);
       await tester.tap(find.text('Three'));
 
       expect(handler.calls, ['jump 2']);
     });
 
-    testWidgets('swiping a track away removes it', (tester) async {
-      final handler = await _pump(
+    testWidgets('shows the shuffled order, which cannot be rearranged', (
+      tester,
+    ) async {
+      final handler = await open(
         tester,
-        child: const QueueSheet(),
-        queue: queue,
+        state: PlaybackState(
+          queueIndex: 2,
+          shuffleMode: AudioServiceShuffleMode.all,
+        ),
       );
 
-      await tester.drag(find.text('One'), const Offset(-500, 0));
-      await tester.pumpAndSettle();
-
-      expect(handler.calls, ['remove 0']);
+      expect(
+        tester.getCenter(find.text('Two')).dy,
+        lessThan(tester.getCenter(find.text('One')).dy),
+      );
+      expect(find.byType(ReorderableDragStartListener), findsNothing);
+      await tester.tap(find.text('One'));
+      expect(handler.calls, ['jump 0']);
     });
 
-    testWidgets('explains an empty queue', (tester) async {
-      await _pump(tester, child: const QueueSheet(), queue: const []);
+    testWidgets('swiping a track away removes it at once', (tester) async {
+      final handler = await open(tester, state: PlaybackState(queueIndex: 0));
 
-      expect(find.text('The queue is empty'), findsOneWidget);
+      await tester.drag(find.text('Two'), const Offset(-300, 0));
+      await tester.pumpAndSettle();
+
+      expect(handler.calls, ['remove 1']);
+      expect(find.text('Two'), findsNothing);
+      // The next one has taken its place in the queue.
+      await tester.tap(find.text('Three'));
+      expect(handler.calls.last, 'jump 1');
+    });
+
+    testWidgets('shuffle and repeat say what they are set to', (tester) async {
+      final handler = await open(
+        tester,
+        state: PlaybackState(
+          shuffleMode: AudioServiceShuffleMode.all,
+          repeatMode: AudioServiceRepeatMode.one,
+        ),
+      );
+
+      await tester.tap(find.byTooltip('Shuffle on'));
+      await tester.tap(find.byTooltip('Repeat one'));
+
+      expect(handler.calls, ['shuffle none', 'repeat none']);
+    });
+
+    testWidgets('goes on with the library once autoplay is on', (tester) async {
+      final handler = await open(tester);
+      expect(find.text('Autoplay from your library'), findsNothing);
+      await tester.tap(find.byTooltip('Autoplay off'));
+      await tester.pumpAndSettle();
+      expect(handler.calls, ['autoplay true']);
+      expect(find.byTooltip('Autoplay on'), findsOneWidget);
+      expect(find.text('Autoplay from your library'), findsOneWidget);
+    });
+
+    testWidgets('mixes songs into each other once AutoMix is on', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.byTooltip('AutoMix off'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('AutoMix on'), findsOneWidget);
+    });
+
+    testWidgets('what comes next can be cleared', (tester) async {
+      final handler = await open(tester, state: PlaybackState(queueIndex: 0));
+
+      await tester.tap(find.byTooltip('Queue options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Clear what comes next'));
+      await tester.pumpAndSettle();
+
+      expect(handler.calls, ['remove [1, 2]']);
+    });
+
+    testWidgets('locked, keeps every track where it is', (tester) async {
+      final handler = await open(tester, state: PlaybackState(queueIndex: 0));
+      await tester.tap(find.byTooltip('Queue options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lock queue'));
+      await tester.pumpAndSettle();
+      handler.calls.clear();
+
+      expect(find.byType(ReorderableDragStartListener), findsNothing);
+      await tester.drag(find.text('Two'), const Offset(-300, 0));
+      await tester.pumpAndSettle();
+      expect(handler.calls, isEmpty);
+
+      await tester.tap(find.byTooltip('Queue options'));
+      await tester.pumpAndSettle();
+      expect(find.text('Clear what comes next'), findsNothing);
+      expect(find.text('Unlock queue'), findsOneWidget);
+    });
+
+    testWidgets('says when nothing comes next', (tester) async {
+      await open(tester, state: PlaybackState(queueIndex: 2));
+
+      expect(find.text('Nothing is queued after this track.'), findsOneWidget);
     });
   });
 }

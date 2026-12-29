@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -88,8 +89,72 @@ Color onAccentFor(Color accent) =>
     : const Color(0xFF0B0D12);
 
 /// Cached cover image of the track loaded in the player, if it has one.
-final currentArtPathProvider = Provider<String?>(
-  (ref) => ref.watch(currentMediaItemProvider).value?.artUri?.toFilePath(),
+final currentArtPathProvider = Provider<String?>((ref) {
+  final uri = ref.watch(currentMediaItemProvider).value?.artUri;
+  // An online track's cover is not a file.
+  return uri != null && uri.isScheme('file') ? uri.toFilePath() : null;
+});
+
+/// The average colour of [image], or null when it can't be read.
+Future<Color?> averageColor(ImageProvider image) async {
+  final done = Completer<ui.Image?>();
+  final stream = ResizeImage(
+    image,
+    width: 24,
+    height: 24,
+  ).resolve(ImageConfiguration.empty);
+  final listener = ImageStreamListener(
+    (info, _) => done.isCompleted ? info.dispose() : done.complete(info.image),
+    onError: (_, _) => done.isCompleted ? null : done.complete(null),
+  );
+  stream.addListener(listener);
+  final small = await done.future;
+  stream.removeListener(listener);
+  final data = await small?.toByteData();
+  small?.dispose();
+  if (data == null || data.lengthInBytes < 4) return null;
+  final rgba = data.buffer.asUint8List();
+  var red = 0, green = 0, blue = 0;
+  for (var i = 0; i + 3 < rgba.length; i += 4) {
+    red += rgba[i];
+    green += rgba[i + 1];
+    blue += rgba[i + 2];
+  }
+  final pixels = rgba.length ~/ 4;
+  return Color.fromARGB(255, red ~/ pixels, green ~/ pixels, blue ~/ pixels);
+}
+
+/// The average colour of the current track's cover, which the player's
+/// background is mixed from. Like the accent, it stays until the next
+/// cover's is ready.
+class CoverToneController extends Notifier<Color?> {
+  Uri? _wanted;
+
+  @override
+  Color? build() {
+    ref.listen(
+      currentMediaItemProvider.select((item) => item.value?.artUri),
+      (_, uri) => _resolve(uri),
+      fireImmediately: true,
+    );
+    return null;
+  }
+
+  Future<void> _resolve(Uri? uri) async {
+    _wanted = uri;
+    final tone = uri == null
+        ? null
+        : await averageColor(
+            uri.isScheme('file')
+                ? FileImage(File(uri.toFilePath()))
+                : NetworkImage(uri.toString()) as ImageProvider,
+          );
+    if (_wanted == uri && ref.mounted) state = tone;
+  }
+}
+
+final coverToneProvider = NotifierProvider<CoverToneController, Color?>(
+  CoverToneController.new,
 );
 
 /// Follows the current track and publishes accents from its cover. The

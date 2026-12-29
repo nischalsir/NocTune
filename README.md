@@ -2,43 +2,80 @@
 
 # NocTune
 
-An offline music player for Android and iOS, built with Flutter. It plays the
-music stored on the device, needs no account, and uploads nothing.
+A music player for Android and iOS, built with Flutter. It plays the music
+stored on the device, and can search and play online through extensions. It
+needs no account and shows no ads.
 
-Builds are published on the [Releases](../../releases) page, and changes
-are listed in the [changelog](CHANGELOG.md).
+## Download
+
+**Latest version: 2.2.0** ([what's new](CHANGELOG.md))
+
+- [NocTune-v2.2.0-arm64-v8a.apk](https://github.com/nischalsir/NocTune/releases/download/v2.2.0/NocTune-v2.2.0-arm64-v8a.apk):
+  for almost every phone, and the smaller download.
+- [NocTune-v2.2.0-universal.apk](https://github.com/nischalsir/NocTune/releases/download/v2.2.0/NocTune-v2.2.0-universal.apk):
+  if the other one does not install.
+
+It installs over an earlier version and keeps your library, playlists and
+settings. Older versions are on the [Releases](../../releases) page.
 
 ## What it does
 
+- **Home:** Top Picks for You, what you played last, on the device or online,
+  nine songs to start with one tap, and the newest songs. Edit Home sets
+  which sections show and in what order, and albums, artists and playlists can
+  be pinned.
+- **Mixes:** made fresh every day from your library and what you play
+  (favourites, genres, artists, decades, songs you have not heard in a
+  while), worked out on the device.
 - **Library:** scans the device (Android) or takes imported files, and
-  browses by track, album, artist, genre and folder, with search, sorting
-  and a duplicates finder. A song can be deleted from the device.
-- **Playlists and Favourites:** your own albums with a cover you choose,
-  filled by ticking tracks.
-- **Home:** the song that is playing, the newest albums, your favourites,
-  play and listening-time totals, and a table of what you played, ranked
-  or by day.
-- **Player:** the cover, a wave seek bar, shuffle and repeat, a reorderable
-  queue, and a label for the audio format (lossless and Dolby Atmos only
-  when the file and device confirm it). It follows the light or dark theme.
-- **Lyrics:** time-synced lyrics that fill word by word, from a file you
-  import, an `.lrc` beside the track, or the file's own tags.
+  browses by song, album, artist, genre and folder, with sorting, filters
+  and a duplicates finder. A song's details, cover and loudness tags can be
+  corrected, and a song can be shared, converted or deleted.
+- **Playlists:** your own, with a cover you choose; smart ones that fill
+  themselves by rules you set; and ones read from playlist files. Songs you
+  do not have go on a wishlist.
+- **Player:** the cover on a background in its own colour, a seek bar (plain
+  or a wave), the volume, lyrics and a reorderable queue in place, and a
+  label for the audio format. Pull the mini-player up to open it; swipe
+  sideways to change the track.
+- **Playback:** autoplay, a sleep timer, speed and pitch, volume levelling,
+  a volume for each song, and AutoMix, which blends one song into the next.
+- **Lyrics:** time-synced lyrics that fill word by word, and lyric cards to
+  share.
+- **Search:** your library and online sources in one place, with pasted links
+  and playlists. **Identify Song** names a song playing nearby through the
+  microphone.
+- **Extensions:** add online sources, set the order they are asked in, see
+  whether their services are up, and add repositories of your own.
+- **Rewind and statistics:** what you listened to, by month and by year.
+- **Audio info:** the format, what is done to the sound, and a spectrum
+  analysis that checks whether a lossless file really is one.
 - **Equaliser:** Android's equaliser with ready-made shapes, your own saved
   ones, and a preamp.
 - **Decoder and output rate (Android):** Android's own decoders or FFmpeg,
   which decodes with headroom so loud files are not clipped, and the sample
   rate handed to Android (the file's own, 48, 96 or 192 kHz).
-- **Mixed for you:** a Home shelf of library songs picked from what you
-  play, worked out on the device.
-- **Private:** no account, no ads, and nothing is uploaded. Search only
-  looks through the music on the device. The network is used for nothing
-  but an optional update check.
+- **Widget (Android):** a home-screen player with sizes and styles to choose.
+- **Backup:** settings, playlists and history in one file, by hand or
+  automatically to a folder you choose.
+
+## Privacy
+
+There is no account and there are no ads, and your music and recordings stay
+on the device. The network is used for what you search, play or open online,
+for covers, lyrics and extensions, and to look for updates. Identify Song
+sends a fingerprint of the sound, not the recording, to Shazam, and uses the
+microphone only while its page is listening.
 
 ## Screenshots
 
-| Home | Listening table | Library | Player | Lyrics | Settings |
-|---|---|---|---|---|---|
-| <img src="docs/screenshots/home.png" width="140" alt="Home screen with the track that is playing"> | <img src="docs/screenshots/home-list.png" width="140" alt="The List card: numbered recent plays by day, with the time each was played"> | <img src="docs/screenshots/library.png" width="140" alt="Library with its title, Search and Scan buttons and section chips"> | <img src="docs/screenshots/player.png" width="140" alt="Full player with the cover across the top"> | <img src="docs/screenshots/lyrics.png" width="140" alt="Time-synced lyrics with their own seek bar and transport"> | <img src="docs/screenshots/settings.png" width="140" alt="Settings page"> |
+| Home | Player | Lyrics | Library |
+|---|---|---|---|
+| <img src="docs/screenshots/home.png" width="180" alt="Home with the mixes of the day and what was played last"> | <img src="docs/screenshots/player.png" width="180" alt="The full player, on a background in the colour of the cover"> | <img src="docs/screenshots/lyrics.png" width="180" alt="Time-synced lyrics filling word by word"> | <img src="docs/screenshots/library.png" width="180" alt="The Library, with its lists and what was added last"> |
+
+| Search | Identify Song | Rewind | Settings |
+|---|---|---|---|
+| <img src="docs/screenshots/search.png" width="180" alt="Search, with quick picks and what is trending"> | <img src="docs/screenshots/identify.png" width="180" alt="Identify Song listening through the microphone"> | <img src="docs/screenshots/rewind.png" width="180" alt="Rewind showing the top artist of each month"> | <img src="docs/screenshots/settings.png" width="180" alt="The Settings page"> |
 
 Shown with sample tracks.
 
@@ -68,22 +105,20 @@ on different Windows drives.
 
 ## Update checks
 
-Update checks are **off by default**. A build made without the setting below
-never contacts the network.
-
-To turn them on, pass an HTTPS address when building. The published builds
-use this repository's own releases, so a new GitHub release is all it takes
-to announce an update:
+The app looks for a newer version among this repository's releases each time
+it opens, so a new GitHub release is all it takes to announce an update.
+Another HTTPS address can be given when building, and an empty one turns the
+checks off, so no request is made:
 
 ```powershell
-flutter build apk --release --dart-define=NOCTUNE_UPDATE_MANIFEST=https://api.github.com/repos/nischalsir/NocTune/releases/latest
+flutter build apk --release --dart-define=NOCTUNE_UPDATE_MANIFEST=
 ```
 
 With a GitHub address the release tag (`v1.9.2`) is the version, the release
 page is where "Update now" goes, and bulleted lines in the release text are
 shown under "What's new".
 
-Alternatively the address can point at a small JSON file of your own, which
+The address can point at a small JSON file of your own, which
 also allows required updates:
 
 ```json
@@ -111,8 +146,8 @@ also allows required updates:
 
 How the app uses it:
 
-- It checks after the first screen is up, at most once every 12 hours, and
-  falls back to the last good copy when offline.
+- It checks after the first screen is up, and falls back to the last good
+  copy when offline.
 - A file that is malformed, or whose links are not HTTPS, is ignored.
 - "Later" silences that version for three days. "Don't remind me" silences it
   for good; a newer version is still announced.
@@ -130,8 +165,7 @@ own version in `pubspec.yaml` (`version: 1.9.2+17`) for each release.
 1. Bump `version:` in `pubspec.yaml` (the build number goes up with every
    build that is handed out) and add the release to `CHANGELOG.md`.
 2. Run `flutter test` and `flutter test --enable-impeller`.
-3. Build the APKs with the update address above: once as is for the
-   universal APK, and once with `--split-per-abi` for the smaller
+3. Build the APKs: once as is for the universal APK, and once with `--split-per-abi` for the smaller
    `arm64-v8a` one. Name them `NocTune-v<version>-universal.apk` and
    `NocTune-v<version>-arm64-v8a.apk`. Release signing reads
    `android/key.properties`, which is not in the repository; it names the
@@ -155,13 +189,16 @@ lib/
   core/       theme, layout and shared widgets
   data/       database, models, repository
   features/
-    home/     hero and listening feed
+    home/     shelves, daily mixes and quick play
     library/  browsing, playlists, device scan
     equalizer/ equaliser screen, shapes and preamp
     lyrics/   lyrics view, seek bar, timing offset
     playback/ audio engine, mini-player, full player, queue
-    search/
-    settings/
+    extensions/ online sources, their repositories and downloads
+    recognition/ Identify Song
+    rewind/   the months and years in music
+    search/   library and online search
+    settings/ settings, statistics and backup
     startup/  welcome and update popups
   third_party/  bundled open-source code, each with its licence
 android/app/src/main/kotlin/…  MediaStore, artwork and device channels
@@ -181,8 +218,11 @@ and `--dart-define=THEME=light` for the light theme.
 
 ## Format labels and lyrics
 
-The pill in the middle of the player's bottom row says what the audio is,
-for example `FLAC 24/96` or `AAC 256 kbps`.
+The label under the player's seek bar says what the audio is,
+for example `Lossless`, `Hi-Res Lossless` or `AAC 256 kbps`. Tapping it shows
+the codec, sample rate, bit depth and what is done to the sound. For a song
+from the internet it goes by what the player reads from the stream, not by what
+the source claims, and it stays empty when nothing is known.
 
 - It is marked **lossless** only when the file's contents confirm a lossless
   format: the FLAC stream marker, Apple Lossless inside an MP4 container, or
@@ -191,9 +231,9 @@ for example `FLAC 24/96` or `AAC 256 kbps`.
   Digital Plus with the JOC extension) *and* the device reports a decoder for
   that format. There is no Atmos switch, and nothing is labelled Atmos on iOS,
   where the app cannot check.
-- **Lyrics** come from the device only: a file you import for a track, an
-  `.lrc` file beside it, or lyrics embedded in its tags. Time-synced lyrics
-  follow playback; plain lyrics are shown as text.
+- **Lyrics** come from a file you import for a track, an `.lrc` file beside
+  it, or its own tags. When there are none, they are looked up online.
+  Time-synced lyrics follow playback; plain lyrics are shown as text.
 
 ## Licences
 
@@ -203,8 +243,7 @@ app, under Settings > About > Open-source licences.
 
 ## Developed by Nischal Pandey
 
-Designed and built as a private, offline player for the music on your
-device.
+Designed and built as a private player for your music.
 
-- Instagram: [@nischal_sir](https://www.instagram.com/nischal_sir)
+- Instagram: [@cigsafternischal](https://www.instagram.com/cigsafternischal)
 - Email: [nischalpandey.dev@gmail.com](mailto:nischalpandey.dev@gmail.com)

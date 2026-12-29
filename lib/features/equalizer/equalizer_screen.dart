@@ -1,11 +1,13 @@
-import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/theme/noc_palette.dart';
-import '../../core/widgets/frosted.dart';
-import '../../core/widgets/noc_backdrop.dart';
-import '../../core/widgets/pressable.dart';
+import '../../core/widgets/noc_dialog.dart';
+import '../../core/widgets/pill_button.dart';
+import '../../third_party/mornye/glass_press.dart';
+import '../../third_party/mornye/settings_rows.dart';
+import '../../third_party/mornye/slider.dart';
+import '../../third_party/spotiflac/mornye_chrome.dart';
+import '../settings/settings_page_frame.dart';
 import 'equalizer_controller.dart';
 import 'equalizer_settings.dart';
 
@@ -16,7 +18,6 @@ class EqualizerScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final text = Theme.of(context).textTheme;
     final settings = ref.watch(equalizerProvider);
     final controller = ref.read(equalizerProvider.notifier);
     final on = settings.enabled;
@@ -26,181 +27,145 @@ class EqualizerScreen extends ConsumerWidget {
         ? name
         : null;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        title: const Text('Equaliser'),
-        backgroundColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-      ),
-      body: NocBackdrop(
-        child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            children: [
-              _Card(
-                // Read out as one switch with its title.
-                child: MergeSemantics(
-                  child: ListTile(
-                    // The same inset as the preamp card, so the switch ends
-                    // where its figure does.
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                    title: Text(on ? 'On' : 'Off'),
-                    subtitle: Text(
-                      on
-                          ? 'The sound is shaped by the settings below.'
-                          : 'Files are played as they are.',
-                    ),
-                    onTap: () => controller.setEnabled(!on),
-                    trailing: CupertinoSwitch(
-                      value: on,
-                      onChanged: controller.setEnabled,
-                      activeTrackColor: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              // Switched off, the rest is shown but cannot be changed.
-              IgnorePointer(
-                ignoring: !on,
-                child: Opacity(
-                  opacity: on ? 1 : 0.5,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    clipBehavior: Clip.none,
-                    child: Row(
-                      children: [
-                        for (final curve in [
-                          ...builtInCurves,
-                          ...settings.saved,
-                        ])
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: _ShapeChip(
-                              label: curve.name!,
-                              selected: curve.name == settings.curve.name,
-                              onTap: () => controller.choose(curve),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              _Card(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 16, 8, 12),
-                  child: ref
-                      .watch(equalizerBandsProvider)
-                      .when(
-                        data: (bands) => _Bands(
-                          bands: bands,
-                          levels: settings.curve.levelsFor(bands),
-                          onChanged: on
-                              ? (index, db) =>
-                                    controller.setBand(bands, index, db)
-                              : null,
-                        ),
-                        loading: () => const _Note(
-                          'Play a song first. The phone gives NocTune its '
-                          'equaliser bands once a song is loaded.',
-                        ),
-                        error: (_, _) => const _Note(
-                          'This device has no equaliser NocTune can use.',
-                        ),
-                      ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              _Card(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    return SettingsPageFrame(
+      title: 'Equaliser',
+      children: [
+        SettingsGroup(
+          margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          children: [
+            SettingsSwitchItem(
+              title: on ? 'On' : 'Off',
+              subtitle: on
+                  ? 'The sound is shaped by the settings below.'
+                  : 'Files are played as they are.',
+              value: on,
+              onChanged: controller.setEnabled,
+            ),
+          ],
+        ),
+        // Switched off, the rest is shown but cannot be changed.
+        IgnorePointer(
+          ignoring: !on,
+          child: AnimatedOpacity(
+            opacity: on ? 1 : 0.5,
+            duration: const Duration(milliseconds: 200),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SettingsSectionHeader('Presets'),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(16, 4, 8, 8),
+                  child: Row(
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text('Preamp', style: text.bodyLarge),
+                      for (final curve in [...builtInCurves, ...settings.saved])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: _ShapeChip(
+                            label: curve.name!,
+                            selected: curve.name == settings.curve.name,
+                            onTap: () => controller.choose(curve),
                           ),
-                          Text(
-                            formatDb(settings.preampDb),
-                            style: text.titleSmall,
-                          ),
-                        ],
-                      ),
-                      Slider(
-                        key: const ValueKey('equalizer-preamp'),
-                        // The track starts and ends with the text.
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        value: settings.preampDb,
-                        min: EqualizerSettings.minPreampDb,
-                        max: EqualizerSettings.maxPreampDb,
-                        divisions:
-                            (EqualizerSettings.maxPreampDb -
-                                    EqualizerSettings.minPreampDb)
-                                .round(),
-                        semanticFormatterCallback: formatDb,
-                        onChanged: on ? controller.setPreamp : null,
-                      ),
-                      Text(
-                        'Lower it if the sound distorts when it is loud or '
-                        'after raising bands. Raising it makes quiet '
-                        'songs louder, and can distort loud ones.',
-                        style: text.bodySmall,
-                      ),
+                        ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              IgnorePointer(
-                ignoring: !on,
-                child: Opacity(
-                  opacity: on ? 1 : 0.5,
-                  // The buttons' words start on the cards' text edge.
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: Wrap(
-                      spacing: 4,
-                      children: [
-                        TextButton(
-                          onPressed: () async {
-                            final name = await _askName(context);
-                            if (name != null) controller.save(name);
-                          },
-                          child: const Text('Save as preset'),
-                        ),
-                        if (savedName != null)
-                          TextButton(
-                            onPressed: () => controller.delete(savedName),
-                            child: Text('Delete "$savedName"'),
+                SettingsGroup(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 16, 8, 16),
+                      child: ref
+                          .watch(equalizerBandsProvider)
+                          .when(
+                            data: (bands) => _Bands(
+                              bands: bands,
+                              levels: settings.curve.levelsFor(bands),
+                              onChanged: on
+                                  ? (index, db) =>
+                                        controller.setBand(bands, index, db)
+                                  : null,
+                            ),
+                            loading: () => const _Note(
+                              'Play a song first. The phone gives NocTune its '
+                              'equaliser bands once a song is loaded.',
+                            ),
+                            error: (_, _) => const _Note(
+                              'This device has no equaliser NocTune can use.',
+                            ),
                           ),
-                        TextButton(
-                          onPressed: controller.reset,
-                          child: const Text('Reset'),
-                        ),
-                      ],
                     ),
+                  ],
+                ),
+                SettingsGroup(
+                  margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Expanded(child: _Label('Preamp')),
+                              _Label(formatDb(settings.preampDb), quiet: true),
+                            ],
+                          ),
+                          MornyeSlider(
+                            key: const ValueKey('equalizer-preamp'),
+                            value: settings.preampDb,
+                            min: EqualizerSettings.minPreampDb,
+                            max: EqualizerSettings.maxPreampDb,
+                            divisions:
+                                (EqualizerSettings.maxPreampDb -
+                                        EqualizerSettings.minPreampDb)
+                                    .round(),
+                            semanticFormatterCallback: formatDb,
+                            onChanged: on ? controller.setPreamp : null,
+                          ),
+                          const _Small(
+                            'Lower it if the sound distorts when it is loud '
+                            'or after raising bands. Raising it makes quiet '
+                            'songs louder, and can distort loud ones.',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      PillButton(
+                        label: 'Save as preset',
+                        onTap: () async {
+                          final name = await _askName(context);
+                          if (name != null) controller.save(name);
+                        },
+                      ),
+                      if (savedName != null)
+                        PillButton(
+                          label: 'Delete "$savedName"',
+                          onTap: () => controller.delete(savedName),
+                        ),
+                      PillButton(label: 'Reset', onTap: controller.reset),
+                    ],
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
 
 /// Asks what to call a saved shape. Null when the user backs out.
-Future<String?> _askName(BuildContext context) => showDialog<String>(
-  context: context,
-  builder: (context) => const _NameDialog(),
-);
+Future<String?> _askName(BuildContext context) =>
+    showNocDialog<String>(context, builder: (context) => const _NameDialog());
 
 class _NameDialog extends StatefulWidget {
   const _NameDialog();
@@ -235,26 +200,26 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Save as preset'),
-      content: TextField(
-        controller: _name,
-        autofocus: true,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: const InputDecoration(labelText: 'Name'),
-        onSubmitted: (_) => _submit(),
-      ),
+    return NocDialogCard(
+      title: 'Save as preset',
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
         ListenableBuilder(
           listenable: _name,
-          builder: (context, _) => FilledButton(
-            onPressed: _usable == null ? null : _submit,
-            child: const Text('Save'),
+          builder: (context, _) => PillButton(
+            label: 'Save',
+            filled: true,
+            onTap: _usable == null ? null : _submit,
           ),
+        ),
+        PillButton(label: 'Cancel', onTap: () => Navigator.of(context).pop()),
+      ],
+      children: [
+        TextField(
+          controller: _name,
+          autofocus: true,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(labelText: 'Name'),
+          onSubmitted: (_) => _submit(),
         ),
       ],
     );
@@ -298,19 +263,18 @@ class _Bands extends StatelessWidget {
                   ),
                   SizedBox(
                     height: 200,
-                    child: RotatedBox(
-                      quarterTurns: 3,
-                      child: Slider(
-                        key: ValueKey('equalizer-band-$index'),
-                        value: levels[index],
-                        min: bands.minDb,
-                        max: bands.maxDb,
-                        divisions: (bands.maxDb - bands.minDb).round(),
-                        semanticFormatterCallback: formatDb,
-                        onChanged: onChanged == null
-                            ? null
-                            : (db) => onChanged(index, db),
-                      ),
+                    child: MornyeSlider(
+                      key: ValueKey('equalizer-band-$index'),
+                      vertical: true,
+                      centered: true,
+                      value: levels[index],
+                      min: bands.minDb,
+                      max: bands.maxDb,
+                      divisions: (bands.maxDb - bands.minDb).round(),
+                      semanticFormatterCallback: formatDb,
+                      onChanged: onChanged == null
+                          ? null
+                          : (db) => onChanged(index, db),
                     ),
                   ),
                   FittedBox(
@@ -338,25 +302,36 @@ class _Note extends StatelessWidget {
   );
 }
 
-/// The glass panel the Settings page groups its rows on.
-class _Card extends StatelessWidget {
-  const _Card({required this.child});
+/// A row's words, on the page's own text styles.
+class _Label extends StatelessWidget {
+  const _Label(this.text, {this.quiet = false});
 
-  final Widget child;
+  final String text;
+  final bool quiet;
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.noc;
-    return Material(
-      color: palette.glass,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(28),
-        side: BorderSide(color: palette.glassBorder),
+    final theme = Theme.of(context);
+    return Text(
+      text,
+      style: theme.textTheme.bodyLarge?.copyWith(
+        color: quiet ? theme.colorScheme.onSurfaceVariant : null,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: child,
     );
   }
+}
+
+class _Small extends StatelessWidget {
+  const _Small(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+  );
 }
 
 /// A shape to pick, as a pill like the Library's sections.
@@ -373,32 +348,9 @@ class _ShapeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.noc;
-    final content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-      child: Text(
-        label,
-        maxLines: 1,
-        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-          color: selected ? palette.onAccent : palette.textPrimary,
-        ),
-      ),
-    );
-    return Semantics(
-      selected: selected,
-      child: Pressable(
-        semanticLabel: label,
-        onTap: onTap,
-        child: selected
-            ? DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: palette.accent,
-                  shape: const StadiumBorder(),
-                ),
-                child: content,
-              )
-            : Frosted(child: content),
-      ),
+    return MornyeGlassPress(
+      radius: 24,
+      child: MornyeFilterChip(label: label, selected: selected, onTap: onTap),
     );
   }
 }

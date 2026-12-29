@@ -6,52 +6,32 @@ import 'package:noctune/app/providers.dart';
 import 'package:noctune/core/theme/noc_theme.dart';
 import 'package:noctune/core/theme/noc_palette.dart';
 import 'package:noctune/core/widgets/frosted.dart';
-import 'package:noctune/core/widgets/light_effects.dart';
-import 'package:noctune/core/widgets/wave_bars.dart';
-import 'package:noctune/features/playback/player_glass_button.dart';
 import 'package:noctune/features/settings/settings_controller.dart';
+import 'package:noctune/third_party/spotiflac/runtime_profile_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  Widget page({required bool light}) => MaterialApp(
-    theme: buildNocTheme(Brightness.dark, NocAccent.red),
-    home: LightEffects(
-      on: light,
-      child: Scaffold(
-        body: Column(
-          children: [
-            const Frosted(blurBackdrop: true, child: Text('pill')),
-            PlayerGlassButton(
-              icon: Icons.queue_music,
-              label: 'Queue',
-              frosted: true,
-              onTap: () {},
-            ),
-            const WaveBars(playing: true, color: Colors.white),
-          ],
-        ),
+  Widget page({required bool light}) => ProviderScope(
+    overrides: [lowEndDeviceProvider.overrideWithValue(light)],
+    child: MaterialApp(
+      theme: buildNocTheme(Brightness.dark, NocAccent.red),
+      home: const Scaffold(
+        body: Frosted(blurBackdrop: true, child: Text('pill')),
       ),
     ),
   );
 
-  testWidgets('full effects blur behind glass and keep the bars moving', (
-    tester,
-  ) async {
+  testWidgets('full effects blur behind glass', (tester) async {
     await tester.pumpWidget(page(light: false));
 
-    expect(find.byType(BackdropFilter), findsNWidgets(2));
-    expect(tester.hasRunningAnimations, isTrue);
+    expect(find.byType(BackdropFilter), findsOneWidget);
   });
 
-  testWidgets('lighter effects blur nothing and hold the bars still', (
-    tester,
-  ) async {
+  testWidgets('lighter effects blur nothing', (tester) async {
     await tester.pumpWidget(page(light: true));
 
     expect(find.byType(BackdropFilter), findsNothing);
-    expect(tester.hasRunningAnimations, isFalse);
     expect(find.text('pill'), findsOneWidget);
-    expect(find.byTooltip('Queue'), findsOneWidget);
   });
 
   group('lightEffectsProvider', () {

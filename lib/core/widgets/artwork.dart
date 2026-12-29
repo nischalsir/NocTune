@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../motion.dart';
 import '../theme/noc_palette.dart';
 
 /// Square album artwork loaded from the on-device cache, with a neutral
@@ -40,6 +41,7 @@ class Artwork extends StatelessWidget {
                 cacheWidth: cacheWidth,
                 gaplessPlayback: true,
                 excludeFromSemantics: true,
+                frameBuilder: _fadeIn,
                 errorBuilder: (_, _, _) => placeholder,
               )
             : Image.file(
@@ -49,11 +51,37 @@ class Artwork extends StatelessWidget {
                 cacheWidth: cacheWidth,
                 gaplessPlayback: true,
                 excludeFromSemantics: true,
+                frameBuilder: _fadeIn,
                 errorBuilder: (_, _, _) => placeholder,
               ),
       ),
     );
   }
+}
+
+/// A cover fades in once it is decoded. One already in memory shows at once,
+/// and so do covers built during a fast fling, which come many at a time.
+Widget _fadeIn(
+  BuildContext context,
+  Widget child,
+  int? frame,
+  bool wasSynchronouslyLoaded,
+) {
+  if (wasSynchronouslyLoaded || MediaQuery.disableAnimationsOf(context)) {
+    return child;
+  }
+  final flinging =
+      Scrollable.recommendDeferredLoadingForContext(context) ||
+      Scrollable.recommendDeferredLoadingForContext(
+        context,
+        axis: Axis.vertical,
+      );
+  return AnimatedOpacity(
+    opacity: frame == null ? 0 : 1,
+    duration: flinging ? Duration.zero : const Duration(milliseconds: 210),
+    curve: const SpringCurve(frequency: 41.9, seconds: 0.21),
+    child: child,
+  );
 }
 
 class _Placeholder extends StatelessWidget {

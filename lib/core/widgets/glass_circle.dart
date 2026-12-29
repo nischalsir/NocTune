@@ -31,12 +31,12 @@ class GlassCircle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Frosted(
+      radius: size / 2,
       blurBackdrop: blurBackdrop,
       child: SizedBox.square(
         dimension: size,
         child:
-            glyph ??
-            Icon(icon, size: size * 0.46, color: context.noc.textPrimary),
+            glyph ?? Icon(icon, size: size / 2, color: context.noc.textPrimary),
       ),
     );
   }

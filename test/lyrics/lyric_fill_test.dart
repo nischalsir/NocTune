@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:noctune/core/theme/flex_type.dart';
 import 'package:noctune/core/theme/noc_palette.dart';
 import 'package:noctune/core/theme/noc_theme.dart';
 import 'package:noctune/features/lyrics/lyric_fill.dart';
@@ -201,17 +200,19 @@ void main() {
       // pixel; laid out without it, the lit copy sits that much lower.
       await tester.runAsync(
         () =>
-            (FontLoader(FlexType.family)..addFont(
-                  File('assets/fonts/GoogleSansFlex.ttf')
+            (FontLoader(nocFontFamily)..addFont(
+                  File('assets/fonts/InterVariable.ttf')
                       .readAsBytes()
                       .then(ByteData.sublistView),
                 ))
                 .load(),
       );
-      final style = FlexType.custom(
-        size: 30,
-        lineHeight: 30 * 1.38,
-        weight: 700,
+      final style = TextStyle(
+        fontFamily: nocFontFamily,
+        fontSize: 32,
+        height: 1.4,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.36,
       );
       await tester.pumpWidget(
         MaterialApp(

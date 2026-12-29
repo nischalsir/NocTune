@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From Mornye, https://github.com/zarzet/Mornye. Copyright 2026 zarzet. LGPL-3.0-only: see lib/third_party/mornye/LICENSE. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp" android:minHeight="120dp"
+    android:minResizeWidth="40dp" android:minResizeHeight="40dp"
+    android:targetCellWidth="4" android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical" android:updatePeriodMillis="0"
+    android:initialLayout="@layout/widget_covers"
+    android:previewLayout="@layout/widget_player_preview"
+    android:description="@string/player_widget_description"
+    android:configure="com.nischalpandey.noctune.widget.PlayerWidgetConfigurationActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional"
+    android:widgetCategory="home_screen" />

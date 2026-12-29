@@ -24,7 +24,6 @@ enum NocAccent {
 class NocPalette extends ThemeExtension<NocPalette> {
   const NocPalette({
     required this.background,
-    required this.backgroundDeep,
     required this.glass,
     required this.glassSolid,
     required this.glassChrome,
@@ -39,44 +38,40 @@ class NocPalette extends ThemeExtension<NocPalette> {
   });
 
   factory NocPalette.dark(NocAccent accent) => NocPalette(
-    background: const Color(0xFF07080C),
-    backgroundDeep: const Color(0xFF0B1020),
-    glass: const Color(0x14FFFFFF),
-    glassSolid: const Color(0xFF151821),
-    glassChrome: const Color(0xC40C0F17),
+    background: Colors.black,
+    // `#1C1C1E` over the page, and translucent over anything else.
+    glass: const Color(0x1FEBEBFA),
+    glassSolid: const Color(0xFF1C1C1E),
+    glassChrome: const Color(0xC4121214),
     glassBorder: const Color(0x1FFFFFFF),
     accent: accent.onDark,
     onAccent: accent == NocAccent.silver
         ? const Color(0xFF0B0D12)
         : Colors.white,
-    textPrimary: const Color(0xFFF4F5F7),
-    textSecondary: const Color(0xFFA9AFBC),
-    textTertiary: const Color(0xFF737A88),
+    textPrimary: Colors.white,
+    textSecondary: const Color(0xFF98989F),
+    textTertiary: const Color(0xFF7C7C82),
     coolBlue: const Color(0xFF6C8FD9),
     scrim: const Color(0xB3000000),
   );
 
   factory NocPalette.light(NocAccent accent) => NocPalette(
-    background: const Color(0xFFF4F5F8),
-    backgroundDeep: const Color(0xFFE6E9F0),
-    glass: const Color(0xB3FFFFFF),
-    glassSolid: Colors.white,
+    background: Colors.white,
+    glass: const Color(0xE6EFEFF5),
+    glassSolid: const Color(0xFFF2F2F7),
     glassChrome: const Color(0xE0FFFFFF),
     glassBorder: const Color(0x1A0B1020),
     accent: accent.onLight,
     onAccent: Colors.white,
-    textPrimary: const Color(0xFF0E1116),
-    textSecondary: const Color(0xFF4A5160),
-    textTertiary: const Color(0xFF6E7684),
+    textPrimary: Colors.black,
+    textSecondary: const Color(0xFF6C6C70),
+    textTertiary: const Color(0xFF74747A),
     coolBlue: const Color(0xFF2F5FC4),
     scrim: const Color(0x66000000),
   );
 
   /// Page base colour.
   final Color background;
-
-  /// The colour the page gradient settles into (midnight navy in dark mode).
-  final Color backgroundDeep;
 
   /// Translucent fill for glass panels.
   final Color glass;
@@ -106,7 +101,6 @@ class NocPalette extends ThemeExtension<NocPalette> {
   @override
   NocPalette copyWith({Color? accent, Color? onAccent}) => NocPalette(
     background: background,
-    backgroundDeep: backgroundDeep,
     glass: glass,
     glassSolid: glassSolid,
     glassChrome: glassChrome,
@@ -125,7 +119,6 @@ class NocPalette extends ThemeExtension<NocPalette> {
     if (other == null) return this;
     return NocPalette(
       background: Color.lerp(background, other.background, t)!,
-      backgroundDeep: Color.lerp(backgroundDeep, other.backgroundDeep, t)!,
       glass: Color.lerp(glass, other.glass, t)!,
       glassSolid: Color.lerp(glassSolid, other.glassSolid, t)!,
       glassChrome: Color.lerp(glassChrome, other.glassChrome, t)!,

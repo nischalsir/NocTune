@@ -1,71 +1,42 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../theme/noc_palette.dart';
-import 'light_effects.dart';
+import '../../third_party/spotiflac/mornye_chrome.dart';
+import '../../third_party/spotiflac/runtime_profile_provider.dart';
 
-/// The frosted-glass finish used on buttons: a fully rounded shape with a
-/// soft top-lit translucent fill and a hairline rim.
+/// The glass of the app's small controls: a fully rounded shape with a
+/// translucent fill and a lit rim.
 ///
 /// By default it only paints the finish, which is all that is needed on
 /// surfaces that are already blurred (the player, the glass bars). Pass
 /// [blurBackdrop] where it sits directly over artwork or scrolling content,
-/// so what is behind it is genuinely frosted. That costs a blur pass, so it
+/// so what is behind it is genuinely glass. That costs a backdrop pass, so it
 /// is reserved for the few buttons that need it.
-class Frosted extends StatelessWidget {
+class Frosted extends ConsumerWidget {
   const Frosted({
     super.key,
     required this.child,
-    this.tint,
+    this.radius = 28,
     this.blurBackdrop = false,
   });
 
   final Widget child;
 
-  /// Colours the glass, for a button that carries the accent.
-  final Color? tint;
+  /// Half the height, or more for a shape whose ends are always round.
+  final double radius;
   final bool blurBackdrop;
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.noc;
-    final highContrast = MediaQuery.highContrastOf(context);
-    final tint = this.tint;
-
-    final ShapeDecoration decoration;
-    if (highContrast) {
-      decoration = ShapeDecoration(
-        color: tint ?? palette.glassSolid,
-        shape: StadiumBorder(side: BorderSide(color: palette.textSecondary)),
-      );
-    } else {
-      // Brighter at the top edge, as if lit from above.
-      final base = tint?.withValues(alpha: 0.78) ?? palette.glass;
-      decoration = ShapeDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color.lerp(base, Colors.white, 0.16)!, base],
-        ),
-        shape: StadiumBorder(
-          side: BorderSide(
-            color: Colors.white.withValues(alpha: tint == null ? 0.16 : 0.30),
-          ),
-        ),
-      );
-    }
-
-    final surface = DecoratedBox(decoration: decoration, child: child);
-    if (!blurBackdrop || highContrast || LightEffects.of(context)) {
-      return surface;
-    }
-    return ClipPath(
-      clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: surface,
-      ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return MornyeGlass.navigation(
+      radius: radius,
+      // Over a cover the glass is darker, so its icon stays readable.
+      tintColor: blurBackdrop ? (dark ? Colors.black : Colors.white) : null,
+      tintOpacity: blurBackdrop ? (dark ? 0.45 : 0.55) : null,
+      samplesBackdrop: blurBackdrop,
+      blurEnabled: ref.watch(mornyeBlurEnabledProvider),
+      child: child,
     );
   }
 }

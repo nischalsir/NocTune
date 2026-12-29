@@ -1,16 +1,18 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noctune/app/providers.dart';
 import 'package:noctune/core/theme/noc_palette.dart';
 import 'package:noctune/core/theme/noc_theme.dart';
+import 'package:noctune/core/widgets/pill_button.dart';
 import 'package:noctune/features/equalizer/equalizer_controller.dart';
 import 'package:noctune/features/equalizer/equalizer_screen.dart';
 import 'package:noctune/features/equalizer/equalizer_settings.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
+import 'package:noctune/third_party/mornye/slider.dart';
+import 'package:noctune/third_party/mornye/switch.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _bands = (
@@ -73,11 +75,11 @@ Future<(_FakeHandler, ProviderContainer, SharedPreferences)> _pump(
   return (handler, container, preferences);
 }
 
-Slider _band(WidgetTester tester, int index) =>
-    tester.widget<Slider>(find.byKey(ValueKey('equalizer-band-$index')));
+MornyeSlider _band(WidgetTester tester, int index) =>
+    tester.widget<MornyeSlider>(find.byKey(ValueKey('equalizer-band-$index')));
 
-Slider _preamp(WidgetTester tester) =>
-    tester.widget<Slider>(find.byKey(const ValueKey('equalizer-preamp')));
+MornyeSlider _preamp(WidgetTester tester) =>
+    tester.widget<MornyeSlider>(find.byKey(const ValueKey('equalizer-preamp')));
 
 const _on = <String, Object>{'equalizer_enabled': true};
 
@@ -86,7 +88,7 @@ void main() {
     final (handler, container, _) = await _pump(tester);
 
     expect(
-      tester.widget<CupertinoSwitch>(find.byType(CupertinoSwitch)).value,
+      tester.widget<MornyeSwitch>(find.byType(MornyeSwitch)).value,
       isFalse,
     );
     for (var index = 0; index < 5; index++) {
@@ -103,7 +105,7 @@ void main() {
   ) async {
     final (handler, _, preferences) = await _pump(tester);
 
-    await tester.tap(find.byType(CupertinoSwitch));
+    await tester.tap(find.byType(MornyeSwitch));
     await tester.pumpAndSettle();
 
     expect(handler.applied.single.enabled, isTrue);
@@ -225,8 +227,8 @@ void main() {
 
     expect(
       tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Save'))
-          .onPressed,
+          .widget<PillButton>(find.widgetWithText(PillButton, 'Save'))
+          .onTap,
       isNull,
     );
     expect(container.read(equalizerProvider).saved, isEmpty);

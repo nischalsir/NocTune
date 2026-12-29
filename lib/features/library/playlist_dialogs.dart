@@ -1,38 +1,52 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
-import '../../core/theme/noc_palette.dart';
+import '../../core/widgets/artwork.dart';
+import '../../core/widgets/noc_dialog.dart';
+import '../../core/widgets/pill_button.dart';
+import '../../data/models/playlist.dart';
 import '../../data/models/track.dart';
+import '../../third_party/mornye/glass_sheet.dart';
+import 'collection_actions.dart';
+import 'library_tiles.dart';
+import 'library_view.dart';
 
 /// Asks for a playlist name. Returns null if the user cancels or leaves it
-/// blank. [initialName] is set when renaming.
-Future<String?> askPlaylistName(BuildContext context, {String? initialName}) {
+/// blank. [initialName] is set when renaming, or, with [creating], to
+/// suggest a name for a new one.
+Future<String?> askPlaylistName(
+  BuildContext context, {
+  String? initialName,
+  bool creating = false,
+}) {
+  final renaming = initialName != null && !creating;
   final controller = TextEditingController(text: initialName);
   void submit(BuildContext context) {
     final name = controller.text.trim();
     Navigator.of(context).pop(name.isEmpty ? null : name);
   }
 
-  return showDialog<String>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(initialName == null ? 'New playlist' : 'Rename playlist'),
-      content: TextField(
-        controller: controller,
-        autofocus: true,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: const InputDecoration(labelText: 'Name'),
-        onSubmitted: (_) => submit(context),
-      ),
+  return showNocDialog<String>(
+    context,
+    builder: (context) => NocDialogCard(
+      title: renaming ? 'Rename playlist' : 'New playlist',
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+        PillButton(
+          label: renaming ? 'Rename' : 'Create',
+          filled: true,
+          onTap: () => submit(context),
         ),
-        FilledButton(
-          onPressed: () => submit(context),
-          child: Text(initialName == null ? 'Create' : 'Rename'),
+        PillButton(label: 'Cancel', onTap: () => Navigator.of(context).pop()),
+      ],
+      children: [
+        TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(labelText: 'Name'),
+          onSubmitted: (_) => submit(context),
         ),
       ],
     ),
@@ -44,53 +58,79 @@ Future<void> showAddToPlaylist(
   BuildContext context,
   WidgetRef ref,
   Track track,
-) {
+) => showAddTracksToPlaylist(context, ref, [track]);
+
+/// [showAddToPlaylist] for several tracks at once.
+Future<void> showAddTracksToPlaylist(
+  BuildContext context,
+  WidgetRef ref,
+  List<Track> tracks,
+) async {
+  if (tracks.isEmpty) return;
   final repository = ref.read(libraryRepositoryProvider);
   final messenger = ScaffoldMessenger.of(context);
-
-  Future<void> add(int playlistId, String name) async {
-    await repository.addToPlaylist(playlistId, track.id);
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('Added to $name')));
-  }
-
-  return showModalBottomSheet<void>(
-    context: context,
-    useRootNavigator: true,
-    showDragHandle: true,
-    backgroundColor: context.noc.glassSolid,
-    builder: (sheetContext) => SafeArea(
-      child: Consumer(
-        builder: (_, ref, _) {
-          final playlists = ref.watch(playlistsProvider).value ?? const [];
-          return ListView(
-            shrinkWrap: true,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.add_rounded),
-                title: const Text('New playlist'),
-                onTap: () async {
-                  Navigator.of(sheetContext).pop();
-                  final name = await askPlaylistName(context);
-                  if (name == null) return;
-                  await add(await repository.createPlaylist(name), name);
-                },
-              ),
-              for (final playlist in playlists)
-                ListTile(
-                  leading: const Icon(Icons.queue_music_rounded),
-                  title: Text(playlist.name),
-                  subtitle: Text('${playlist.trackCount} tracks'),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    add(playlist.id, playlist.name);
-                  },
-                ),
-            ],
-          );
-        },
-      ),
-    ),
+  final theme = Theme.of(context);
+  // A playlist, or a name for a new one.
+  final chosen = await showMornyeGlassSheet<Object>(
+    context,
+    builder: (_) => Theme(data: theme, child: _PlaylistPicker(tracks: tracks)),
   );
+  final (int id, String name) = switch (chosen) {
+    final Playlist playlist => (playlist.id, playlist.name),
+    final String name => (await repository.createPlaylist(name), name),
+    _ => (-1, ''),
+  };
+  if (id < 0) return;
+  await repository.addTracksToPlaylist(id, [
+    for (final track in tracks) track.id,
+  ]);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text('Added to $name')));
+}
+
+/// The playlists with their covers, under a way to start a new one.
+class _PlaylistPicker extends ConsumerWidget {
+  const _PlaylistPicker({required this.tracks});
+
+  final List<Track> tracks;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final playlists = ref.watch(sortedPlaylistsProvider).value ?? const [];
+    final colors = Theme.of(context).colorScheme;
+    return MornyeSheetFrame(
+      title: 'Add to playlist',
+      subtitle: tracks.length == 1
+          ? tracks.single.title
+          : '${tracks.length} songs',
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: 16),
+        children: [
+          CollectionRow(
+            cover: CollectionIcon(CupertinoIcons.add, color: colors.primary),
+            title: 'New playlist',
+            chevron: false,
+            onTap: () async {
+              final name = await askPlaylistName(context);
+              if (name != null && context.mounted) {
+                Navigator.of(context).pop(name);
+              }
+            },
+          ),
+          for (final playlist in playlists)
+            CollectionRow(
+              cover: playlist.cover == null
+                  ? const CollectionIcon(CupertinoIcons.music_note_list)
+                  : Artwork(path: playlist.cover, size: 56, radius: 8),
+              title: playlist.name,
+              subtitle: songCount(playlist.trackCount),
+              chevron: false,
+              onTap: () => Navigator.of(context).pop(playlist),
+            ),
+        ],
+      ),
+    );
+  }
 }

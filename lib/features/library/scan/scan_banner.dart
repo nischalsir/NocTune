@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/noc_palette.dart';
 import '../../../core/widgets/glass_panel.dart';
+import '../../../core/widgets/pill_button.dart';
 import 'scan_controller.dart';
 
 /// Shows what the library scan is doing: progress with a way to cancel, a
@@ -29,7 +30,7 @@ class ScanBanner extends ConsumerWidget {
           color: context.noc.accent,
           backgroundColor: context.noc.glassBorder,
         ),
-        TextButton(onPressed: controller.cancel, child: const Text('Cancel')),
+        PillButton(label: 'Cancel', onTap: controller.cancel),
       ),
       ScanNeedsPermission(:final permanentlyDenied) => (
         permanentlyDenied
@@ -38,19 +39,16 @@ class ScanBanner extends ConsumerWidget {
             : 'NocTune needs access to your music to build your library.',
         null,
         permanentlyDenied
-            ? TextButton(
-                onPressed: ref.read(libraryPermissionProvider).openSettings,
-                child: const Text('Open Settings'),
+            ? PillButton(
+                label: 'Open Settings',
+                onTap: ref.read(libraryPermissionProvider).openSettings,
               )
-            : TextButton(
-                onPressed: controller.scan,
-                child: const Text('Allow'),
-              ),
+            : PillButton(label: 'Allow', onTap: controller.scan),
       ),
       ScanFailed(:final message) => (
         message,
         null,
-        TextButton(onPressed: controller.scan, child: const Text('Try again')),
+        PillButton(label: 'Try again', onTap: controller.scan),
       ),
     };
     if (state is ScanIdle) return const SizedBox.shrink();

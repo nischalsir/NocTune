@@ -6,7 +6,9 @@ import '../../core/theme/noc_palette.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/noc_backdrop.dart';
+import '../../core/widgets/pill_button.dart';
 import '../../data/models/track.dart';
+import '../home/home_shelves.dart';
 
 /// Lets the user tick tracks from the whole library, with a search to narrow
 /// it down. Returns the ids they chose, in the order they ticked them, or
@@ -57,14 +59,15 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(4, 8, 16, 4),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                 child: Row(
                   children: [
-                    IconButton(
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close_rounded),
+                    HomeRoundButton(
+                      Icons.close_rounded,
+                      label: 'Close',
+                      onTap: () => Navigator.of(context).pop(),
                     ),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         'Add tracks',
@@ -73,13 +76,12 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
                         style: text.titleLarge,
                       ),
                     ),
-                    FilledButton(
-                      onPressed: _chosen.isEmpty
+                    PillButton(
+                      label: _chosen.isEmpty ? 'Add' : 'Add ${_chosen.length}',
+                      filled: true,
+                      onTap: _chosen.isEmpty
                           ? null
                           : () => Navigator.of(context).pop(_chosen.toList()),
-                      child: Text(
-                        _chosen.isEmpty ? 'Add' : 'Add ${_chosen.length}',
-                      ),
                     ),
                   ],
                 ),

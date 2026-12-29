@@ -3,18 +3,33 @@ package com.nischalpandey.noctune
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.nischalpandey.noctune.widget.PlayerWidgetBridge
+import com.nischalpandey.noctune.widget.PlayerWidgetConfigurationActivity
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 // AudioServiceActivity shares one Flutter engine with the playback service, so
 // audio keeps running when this activity is destroyed.
 class MainActivity : AudioServiceActivity() {
     private var deleteAudio: DeleteAudioChannel? = null
+    private var editAudio: EditAudioChannel? = null
+    private var backupFolder: BackupFolderChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         preferFastestRefreshRate()
+        PlayerWidgetBridge.handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        PlayerWidgetBridge.handleIntent(intent)
     }
 
     // Phones with 90 or 120 Hz screens may otherwise run the app at 60. Ask
@@ -40,8 +55,31 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    // Without its status bar the app also takes the strip beside the camera,
+    // which would otherwise be left black.
+    private fun hideStatusBar(hidden: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (hidden) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                }
+            }
+        }
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (hidden) {
+            bars.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            bars.show(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        PlayerWidgetBridge.attach(applicationContext, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/media_store")
             .setMethodCallHandler(MediaStoreChannel(applicationContext))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/artwork")
@@ -50,19 +88,59 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler(AudioCapabilitiesChannel())
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/audio_output")
             .setMethodCallHandler(AudioOutputChannel())
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/audio_route")
+            .setMethodCallHandler(AudioRouteChannel(applicationContext))
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/audio_analysis")
+            .setMethodCallHandler(AudioAnalysisChannel(applicationContext))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/device_profile")
             .setMethodCallHandler(DeviceProfileChannel(applicationContext))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/extensions")
             .setMethodCallHandler(ExtensionChannel(applicationContext))
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/microphone")
+            .setStreamHandler(MicrophoneChannel())
+        val systemVolume = SystemVolumeChannel(this)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/system_volume")
+            .setMethodCallHandler(systemVolume)
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/system_volume/changes")
+            .setStreamHandler(systemVolume)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/screen")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "keepOn" -> {
+                        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                        if (call.arguments == true) window.addFlags(flag) else window.clearFlags(flag)
+                        result.success(null)
+                    }
+                    "hideStatusBar" -> {
+                        hideStatusBar(call.arguments == true)
+                        result.success(null)
+                    }
+                    "setUpWidget" -> {
+                        PlayerWidgetConfigurationActivity.openFromSettings(this)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        backupFolder = BackupFolderChannel(this).also {
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/backup_folder")
+                .setMethodCallHandler(it)
+        }
+        editAudio = EditAudioChannel(this).also {
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/edit_audio")
+                .setMethodCallHandler(it)
+        }
         deleteAudio = DeleteAudioChannel(this).also {
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/delete_audio")
                 .setMethodCallHandler(it)
         }
     }
 
-    // Android's answer to "allow NocTune to delete this file?".
+    // Android's answer to "allow NocTune to delete or change this file?", or the folder chosen.
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (deleteAudio?.onActivityResult(requestCode, resultCode) == true) return
+        if (editAudio?.onActivityResult(requestCode, resultCode) == true) return
+        if (backupFolder?.onActivityResult(requestCode, resultCode, data) == true) return
         super.onActivityResult(requestCode, resultCode, data)
     }
 }

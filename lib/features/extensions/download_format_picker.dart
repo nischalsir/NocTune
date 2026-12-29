@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/noc_palette.dart';
 import '../../core/widgets/artwork.dart';
+import '../../third_party/mornye/action_button.dart';
 import 'extension_controller.dart';
 import 'extension_models.dart';
 import 'extension_provider_icon.dart';
@@ -309,22 +310,19 @@ class _DownloadFormatPickerSheetState
                         for (final ext in allAvailableDownloaders)
                           Padding(
                             padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
+                            child: MornyeChoiceChip(
                               key: ValueKey('picker-provider-${ext.id}'),
-                              avatar: ExtensionProviderIcon(
+                              leading: ExtensionProviderIcon(
                                 extensionId: ext.id,
                                 iconPath: ext.iconPath,
                                 size: 20,
                               ),
-                              label: Text(
-                                ext.version.isNotEmpty
-                                    ? '${ext.displayName} · v${ext.version}'
-                                    : ext.displayName,
-                              ),
+                              label: ext.version.isNotEmpty
+                                  ? '${ext.displayName} · v${ext.version}'
+                                  : ext.displayName,
                               selected: ext.id == selectedId,
-                              onSelected: (_) {
-                                setState(() => _selectedProviderId = ext.id);
-                              },
+                              onSelected: () =>
+                                  setState(() => _selectedProviderId = ext.id),
                             ),
                           ),
                       ],

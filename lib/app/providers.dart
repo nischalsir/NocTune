@@ -7,6 +7,7 @@ import '../data/models/playlist.dart';
 import '../data/models/track.dart';
 import '../data/repositories/library_repository.dart';
 import '../features/playback/noc_audio_handler.dart';
+import '../features/playback/online_plays.dart';
 import '../features/playback/play_history_recorder.dart';
 import '../features/playback/playback_mapping.dart';
 
@@ -26,6 +27,10 @@ final audioHandlerProvider = Provider<NocAudioHandler>(
 
 final playHistoryRecorderProvider = Provider<PlayHistoryRecorder>(
   (ref) => throw UnimplementedError('Overridden in main()'),
+);
+
+final onlinePlaysProvider = Provider<OnlinePlays>(
+  (ref) => OnlinePlays(ref.watch(sharedPreferencesProvider)),
 );
 
 /// Where NocTune keeps its own files on this device.
@@ -77,12 +82,8 @@ class TrackOrderController extends Notifier<TrackOrder> {
     );
   }
 
-  /// Picks a sort; choosing the current one again flips its direction.
-  void select(TrackSort sort) {
-    state = (
-      sort: sort,
-      ascending: sort == state.sort ? !state.ascending : true,
-    );
+  void set(TrackOrder order) {
+    state = order;
     ref.read(sharedPreferencesProvider)
       ..setString(_sortKey, state.sort.name)
       ..setBool(_ascendingKey, state.ascending);
@@ -107,22 +108,25 @@ final mostPlayedProvider = FutureProvider<List<Track>>(
   (ref) => _liveRepository(ref).mostPlayed(limit: 100),
 );
 
-/// The play log, newest first.
-final playLogProvider = FutureProvider<List<PlayedTrack>>(
-  (ref) => _liveRepository(ref).playLog(),
-);
+/// The last songs played, from the library and online, far enough back to
+/// tell the latest albums.
+final playedLatelyProvider = FutureProvider<List<Track>>((ref) async {
+  final online = ref.watch(onlinePlaysProvider);
+  online.addListener(ref.invalidateSelf);
+  ref.onDispose(() => online.removeListener(ref.invalidateSelf));
+  return mergePlays(
+    await _liveRepository(ref).recentlyPlayed(limit: 200),
+    online.value,
+  );
+});
 
-/// The most played tracks of the last so-many days.
-final topTracksInDaysProvider = FutureProvider.family<List<TrackPlays>, int>(
-  (ref, days) =>
-      _liveRepository(ref)
-          .topTracksSince(DateTime.now().subtract(Duration(days: days))),
-);
-
-/// The albums added most recently.
-final recentAlbumsProvider = FutureProvider<List<TrackGroupSummary>>(
-  (ref) => _liveRepository(ref).recentAlbums(),
-);
+/// The tracks with these ids, given as `3,1,2`, in that order.
+final tracksByIdsProvider = FutureProvider.autoDispose
+    .family<List<Track>, String>(
+      (ref, ids) =>
+          _liveRepository(ref)
+              .tracksByIds(ids.split(',').map(int.parse).toList()),
+    );
 
 /// The most played albums or artists.
 final topGroupsProvider =
@@ -170,6 +174,28 @@ final searchResultsProvider = FutureProvider.family<List<Track>, String>(
 
 // ---- Playback ----
 
+/// The places in the queue in the order they play, and how far along it the
+/// current track is. Shuffled, that is the player's own order.
+final playOrderProvider = Provider<({List<int> order, int at})>((ref) {
+  final count = ref.watch(queueProvider.select((q) => q.value?.length ?? 0));
+  final (current, shuffled) = ref.watch(
+    playbackStateProvider.select(
+      (state) => (
+        state.value?.queueIndex ?? -1,
+        (state.value?.shuffleMode ?? AudioServiceShuffleMode.none) !=
+            AudioServiceShuffleMode.none,
+      ),
+    ),
+  );
+  final order = shuffled
+      ? [
+          for (final index in ref.watch(audioHandlerProvider).playOrder)
+            if (index < count) index,
+        ]
+      : [for (var index = 0; index < count; index++) index];
+  return (order: order, at: order.indexOf(current));
+});
+
 final playbackStateProvider = StreamProvider<PlaybackState>(
   (ref) => ref.watch(audioHandlerProvider).playbackState,
 );
@@ -205,13 +231,6 @@ final playbackPositionProvider = StreamProvider<Duration>(
   (ref) => ref.watch(audioHandlerProvider).positionStream,
 );
 
-/// Listening to the current track not stored yet, refreshed as the
-/// position ticks so a running total counts up live.
-final unsavedListeningProvider = Provider<Duration>((ref) {
-  ref.watch(playbackPositionProvider.select((p) => p.value?.inSeconds));
-  return ref.watch(playHistoryRecorderProvider).unsaved;
-});
-
 /// The position at a finer grain, for the lyrics highlight. Only listened
 /// to while lyrics are on screen.
 final lyricsPositionProvider = StreamProvider.autoDispose<Duration>(
@@ -221,3 +240,39 @@ final lyricsPositionProvider = StreamProvider.autoDispose<Duration>(
 final playbackErrorProvider = StreamProvider<String>(
   (ref) => ref.watch(audioHandlerProvider).errors,
 );
+
+/// An album's or an artist's page asked for from the player, which sits
+/// above the tabs those pages open in.
+typedef GroupRequest = ({TrackGroup group, String name, String? artPath});
+
+class OpenGroupController extends Notifier<GroupRequest?> {
+  @override
+  GroupRequest? build() => null;
+
+  void open(GroupRequest request) => state = request;
+
+  // The same page can be asked for twice.
+  @override
+  bool updateShouldNotify(GroupRequest? previous, GroupRequest? next) => true;
+}
+
+final openGroupProvider = NotifierProvider<OpenGroupController, GroupRequest?>(
+  OpenGroupController.new,
+);
+
+/// Asks the shell to look for something in Search.
+class SearchRequestController extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void open(String query) => state = query;
+
+  // The same thing can be looked for twice.
+  @override
+  bool updateShouldNotify(String? previous, String? next) => true;
+}
+
+final searchRequestProvider =
+    NotifierProvider<SearchRequestController, String?>(
+      SearchRequestController.new,
+    );

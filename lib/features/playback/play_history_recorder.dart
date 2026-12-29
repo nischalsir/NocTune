@@ -17,6 +17,8 @@ class PlayHistoryRecorder {
     required Stream<bool> playing,
     int? resumedTrackId,
     this._now = DateTime.now,
+    this._recording = _always,
+    this._onOnlinePlay,
   }) : _resumedId = resumedTrackId {
     _subscriptions = [
       mediaItems.listen(_onItem),
@@ -31,6 +33,13 @@ class PlayHistoryRecorder {
 
   final LibraryRepository _repository;
   final DateTime Function() _now;
+
+  /// Whether listening is being recorded at this moment.
+  final bool Function() _recording;
+  static bool _always() => true;
+
+  /// Told when a song from the internet, which has no library id, is played.
+  final void Function(MediaItem item, DateTime playedAt)? _onOnlinePlay;
   late final List<StreamSubscription<void>> _subscriptions;
 
   bool _playing = false;
@@ -38,6 +47,10 @@ class PlayHistoryRecorder {
   int? _countedId;
   int? _resumedId;
   int? _lengthUnknownId;
+
+  /// The song from the internet that is current, until its play is counted.
+  MediaItem? _onlineItem;
+  String? _onlineSong;
 
   /// When the current stretch of listening began; null while not playing.
   DateTime? _listeningSince;
@@ -65,14 +78,24 @@ class PlayHistoryRecorder {
       _lengthUnknownId = null;
       _repository.setDuration(id, duration);
     }
+    final song = id != null ? null : item?.extras?[kFolderExtra] as String?;
+    if (song != _onlineSong) {
+      _onlineSong = song;
+      _onlineItem = song == null ? null : item;
+    }
     _recordPlay();
   }
 
   // A track counts as played once it is the current one and audio is
   // actually running, so a queue restored paused at launch doesn't count.
   void _recordPlay() {
+    final online = _onlineItem;
+    if (_playing && online != null && _recording()) {
+      _onlineItem = null;
+      _onOnlinePlay?.call(online, _now());
+    }
     final id = _currentId;
-    if (!_playing || id == null || id == _countedId) return;
+    if (!_playing || id == null || id == _countedId || !_recording()) return;
     _countedId = id;
     _repository.recordPlay(id);
   }
@@ -87,7 +110,7 @@ class PlayHistoryRecorder {
     final id = _currentId;
     final listened = unsaved;
     _listeningSince = null;
-    if (id != null && listened > Duration.zero) {
+    if (id != null && listened > Duration.zero && _recording()) {
       _repository.addListenedTime(id, listened);
     }
   }

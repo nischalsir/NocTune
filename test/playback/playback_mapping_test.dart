@@ -144,4 +144,22 @@ void main() {
       expect(step(1, order: [], current: 0, wrap: true), isNull);
     });
   });
+
+  group('comingUp', () {
+    final queue = [
+      for (final id in ['a', 'b', 'a', 'c', 'a']) MediaItem(id: id, title: id),
+    ];
+    List<int> at(int current, {List<int> order = const [0, 1, 2, 3, 4]}) =>
+        comingUp({'a'}, queue: queue, playOrder: order, currentIndex: current);
+
+    test('finds only what is after the song that is on', () {
+      expect(at(0), [2, 4]);
+      expect(at(2), [4]);
+      expect(at(4), isEmpty);
+    });
+
+    test('follows the shuffled order', () {
+      expect(at(3, order: [4, 3, 0, 1, 2]), [0, 2]);
+    });
+  });
 }

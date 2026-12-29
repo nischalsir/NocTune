@@ -1,8 +1,8 @@
-import 'dart:io';
-import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
+import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,45 +10,65 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../core/audio_format.dart';
 import '../../core/theme/cover_accent.dart';
-import '../../core/theme/flex_type.dart';
+import '../../core/theme/mornye_text_theme.dart';
 import '../../core/theme/noc_theme.dart';
 import '../../core/widgets/artwork.dart';
-import '../../core/widgets/play_pause_icon.dart';
 import '../../core/widgets/still_when_covered.dart';
 import '../../data/models/track.dart';
-import '../../third_party/spotiflac/overflow_marquee.dart';
+import '../../data/repositories/library_repository.dart';
+import '../../third_party/mornye/context_menu.dart';
+import '../../third_party/mornye/lossless_mark.dart';
+import '../../third_party/mornye/motion.dart';
+import '../../third_party/mornye/overflow_marquee.dart';
+import '../../third_party/mornye/player_background.dart';
+import '../../third_party/mornye/player_controls.dart';
+import '../../third_party/mornye/player_layout.dart';
+import '../../third_party/mornye/player_lyric_preview.dart';
+import '../../third_party/mornye/player_queue.dart';
+import '../../third_party/mornye/track_swipe.dart';
 import '../extensions/download_format_picker.dart';
+import '../extensions/extension_actions.dart';
 import '../extensions/extension_controller.dart';
 import '../extensions/extension_models.dart';
-import '../library/track_menu.dart';
-import '../lyrics/lyrics_offset.dart';
-import '../lyrics/lyrics_source.dart';
+import '../library/playlist_dialogs.dart';
+import '../lyrics/lyrics_screen_awake.dart';
 import '../lyrics/lyrics_view.dart';
 import '../settings/settings_controller.dart';
 import 'audio_capabilities.dart';
+import 'audio_info_sheet.dart';
 import 'noc_audio_handler.dart';
+import 'like_button.dart';
 import 'now_playing_route.dart';
 import 'playback_mapping.dart';
-import 'player_colors.dart';
-import 'player_glass_button.dart';
+import 'player_cover.dart';
+import 'playback_options.dart';
 import 'player_seek_bar.dart';
-import 'queue_sheet.dart';
+import 'playing_format.dart';
+import 'playing_track_menu.dart';
+import 'system_volume.dart';
+import 'tempo_sheet.dart';
+
+/// The full player, for a gesture that opens it by hand.
+NowPlayingRoute nowPlayingRoute() => NowPlayingRoute(
+  cover: const PlayerCover(),
+  child: const NowPlayingScreen(),
+);
 
 /// Opens the full player over the whole app.
-Future<void> showNowPlaying(BuildContext context) => Navigator.of(
-  context,
-  rootNavigator: true,
-).push(NowPlayingRoute(child: const NowPlayingScreen()));
+Future<void> showNowPlaying(BuildContext context) =>
+    Navigator.of(context, rootNavigator: true).push(nowPlayingRoute());
 
-/// The full-screen player. The cover, blurred and washed with its own
-/// colours, is the backdrop. It follows the app's theme: dark washes with
-/// everything on them in white, or light washes with it in near black.
+enum _Page { player, lyrics, queue }
+
+/// The full-screen player, laid out as in Mornye: the cover as a card on a
+/// background mixed from its own colour, the title beside the favourite and
+/// menu buttons, the seek bar, previous / play / next, the volume, and along
+/// the foot the lyrics, the audio output and the queue.
 ///
-/// From the top: a bar with the way out and the track's actions, the cover,
-/// the title and artist beside the favourite and lyrics buttons, the seek
-/// bar, previous / play / next, and a row with shuffle, the audio quality
-/// and repeat. The lyrics button swaps the middle for the lyrics view, which
-/// brings its own seek bar and transport.
+/// Lyrics and queue open in place: the cover and the title shrink to a
+/// header and the controls stay where they are. While lyrics are read
+/// untouched, the controls fade away. A sideways swipe on the cover or the
+/// title changes the track.
 class NowPlayingScreen extends ConsumerStatefulWidget {
   const NowPlayingScreen({super.key});
 
@@ -57,228 +77,395 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 }
 
 class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
-  // How far the square cover may be enlarged to fill the space above the
-  // title. Not at all: enlarged, its sides are cut off.
-  static const _maxCoverZoom = 1.0;
+  _Page _page = _Page.player;
 
-  bool _showLyrics = false;
+  /// Whether the lyrics have the screen, with the controls out of the way.
   bool _lyricsFullscreen = false;
+  Timer? _idle;
 
-  // Marks the title row. The cover is drawn from the top of the screen down
-  // to it, so its fade lands just above the title whatever the screen is.
-  final _detailsKey = GlobalKey();
-  double? _coverBottom;
+  /// Where the seek bar is held, for the lyric line under the artist.
+  final _seekPreview = ValueNotifier<Duration?>(null);
 
-  void _measureCover() {
-    final details = _detailsKey.currentContext?.findRenderObject();
-    final screen = context.findRenderObject();
-    if (details is! RenderBox || !details.hasSize || screen == null) return;
-    final top = details.localToGlobal(Offset.zero, ancestor: screen).dy;
-    if (top > 0 && (top - (_coverBottom ?? -1)).abs() > 0.5) {
-      setState(() => _coverBottom = top);
-    }
+  // The fingers on the player, where each went down, and whether any moved.
+  final _fingers = <int, Offset>{};
+  bool _fingerMoved = false;
+  // How far the lyrics were just scrolled one way.
+  double _scrolled = 0;
+
+  void _show(_Page page) {
+    setState(() {
+      _page = page;
+      _lyricsFullscreen = false;
+    });
+    _hideWhenIdle();
   }
 
-  void _setLyrics(bool show) => setState(() {
-    _showLyrics = show;
-    _lyricsFullscreen = false;
-  });
+  void _setFullscreen(bool fullscreen) {
+    if (fullscreen != _lyricsFullscreen) {
+      setState(() => _lyricsFullscreen = fullscreen);
+    }
+    _hideWhenIdle();
+  }
+
+  bool get _sideways {
+    final size = MediaQuery.sizeOf(context);
+    return size.width > size.height;
+  }
+
+  /// Whether the controls may go by themselves. With a screen reader or the
+  /// like they stay, and beside sideways lyrics they are in nobody's way.
+  bool get _mayHide =>
+      _page == _Page.lyrics &&
+      !_sideways &&
+      !MediaQuery.accessibleNavigationOf(context) &&
+      ref.read(settingsProvider).autoHideLyricsControls;
+
+  /// Hides the controls once the lyrics have been left alone for a while.
+  void _hideWhenIdle() {
+    _idle?.cancel();
+    if (_lyricsFullscreen || !_mayHide || _fingers.isNotEmpty) return;
+    _idle = Timer(const Duration(seconds: 5), () {
+      if (!mounted || !_mayHide) return;
+      final playing = ref.read(playbackStateProvider).value?.playing ?? false;
+      if (!playing) return;
+      // Something is open over the player: not yet.
+      if (ModalRoute.of(context)?.isCurrent == false) return _hideWhenIdle();
+      _setFullscreen(true);
+    });
+  }
+
+  void _onFingerUp(int pointer, {required bool lifted}) {
+    if (_fingers.remove(pointer) == null || _fingers.isNotEmpty) return;
+    // A tap brings the controls back. Sideways, only the options do.
+    final tapped = lifted && !_fingerMoved && !_sideways;
+    if (tapped && _lyricsFullscreen) return _setFullscreen(false);
+    _hideWhenIdle();
+  }
+
+  /// Reading on by hand hides the controls, and going back shows them.
+  bool _onScroll(ScrollUpdateNotification notification) {
+    if (notification.dragDetails == null ||
+        notification.metrics.axis != Axis.vertical ||
+        !_mayHide) {
+      return false;
+    }
+    final delta = notification.scrollDelta ?? 0;
+    if (delta.sign != _scrolled.sign) _scrolled = 0;
+    _scrolled += delta;
+    if (_scrolled.abs() >= 16) {
+      _setFullscreen(_scrolled > 0);
+      _scrolled = 0;
+    }
+    return false;
+  }
+
+  @override
+  void dispose() {
+    _idle?.cancel();
+    _seekPreview.dispose();
+    super.dispose();
+  }
+
+  void _toggle(_Page page) => _show(_page == page ? _Page.player : page);
 
   @override
   Widget build(BuildContext context) {
     final item = ref.watch(currentMediaItemProvider).value;
+    final track = ref.watch(playingTrackProvider);
     final settings = ref.watch(settingsProvider);
-    final cover = settings.accentFromCover
-        ? ref.watch(coverAccentProvider)
-        : (light: null, dark: null);
-    // The library's record of this track, ignored while it still belongs to
-    // the previous one.
-    final currentId = ref.watch(currentTrackIdProvider);
-    final loaded = ref.watch(currentTrackProvider).value;
-    final track =
-        loaded != null &&
-            (loaded.id == currentId || (currentId == null && loaded.id == 0))
-        ? loaded
+    final coverAccent = settings.accentFromCover
+        ? ref.watch(coverAccentProvider).dark
         : null;
-    final lyricsOpen = _showLyrics && item != null && track != null;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final screen = MediaQuery.sizeOf(context);
-    // A phone on its side: no room for the cover above the controls.
-    final sideways = screen.height < 560 && screen.width > screen.height;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _measureCover();
-    });
+    final sideways = _sideways;
+    ref
+      ..listen(
+        playbackStateProvider.select((state) => state.value?.playing ?? false),
+        (_, playing) =>
+            playing || _sideways ? _hideWhenIdle() : _setFullscreen(false),
+      )
+      ..listen(
+        settingsProvider.select((s) => s.autoHideLyricsControls),
+        (_, _) => _hideWhenIdle(),
+      );
+    // Lyrics belong to a track: with none known yet, the cover stays.
+    final page = _page == _Page.lyrics && track == null ? _Page.player : _page;
 
-    final brightness = switch (settings.themeMode) {
-      ThemeMode.light => Brightness.light,
-      ThemeMode.dark => Brightness.dark,
-      ThemeMode.system => MediaQuery.platformBrightnessOf(context),
-    };
-    final light = brightness == Brightness.light;
-
-    // The accent taken from the cover fades to the next track's along with
-    // the cover. Only the colour is followed: the theme itself is made anew
-    // on every build.
-    final coverAccent = light ? cover.light : cover.dark;
-    return TweenAnimationBuilder<Color?>(
-      tween: ColorTween(end: coverAccent ?? Colors.transparent),
-      duration: reduceMotion
-          ? Duration.zero
-          : const Duration(milliseconds: 450),
-      curve: Curves.easeOut,
-      builder: (context, accent, child) => Theme(
-        data: buildNocTheme(
-          brightness,
+    // Always dark, whatever the app's theme: everything here is drawn in
+    // white over a background that is never bright.
+    return Theme(
+      data: mornyeGlassTheme(
+        buildNocTheme(
+          Brightness.dark,
           settings.accent,
-          // Coming from no colour at all, the new one is there at once
-          // rather than fading up from see-through.
-          coverAccent: coverAccent == null
-              ? null
-              : accent?.withValues(alpha: coverAccent.a),
+          coverAccent: coverAccent,
         ),
-        child: child!,
+        glassClarity: settings.navigationGlassClarity,
       ),
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        // Status bar icons that stand out from the player's washes.
-        value: (light ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light)
-            .copyWith(
-              statusBarColor: Colors.transparent,
-              systemNavigationBarColor: Colors.transparent,
-            ),
-        // Below the theme, so the player's colours read the player's
-        // brightness rather than the app's.
-        child: Builder(
-          builder: (context) => Material(
-            color: context.playerShade,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // The backdrop cross-fades as the cover changes between tracks.
-                AnimatedSwitcher(
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 500),
-                  child: _Backdrop(
-                    key: ValueKey(item?.artUri),
-                    path: artUriToPathOrUrl(item?.artUri),
-                  ),
-                ),
-                if (item != null && !sideways)
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    // Down to the title, but never taller than the cover is
-                    // when it is the screen's width, so it is not enlarged.
-                    height: math.min(
-                      _coverBottom ?? screen.height * 0.54,
-                      screen.width * _maxCoverZoom,
+        value: SystemUiOverlayStyle.light.copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: Colors.transparent,
+        ),
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          resizeToAvoidBottomInset: false,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              MornyePlayerBackground(
+                key: playerBackgroundKey,
+                sourceColor: ref.watch(coverToneProvider),
+                artwork:
+                    settings.fullScreenCover &&
+                        page == _Page.player &&
+                        item != null &&
+                        !sideways
+                    ? ValueListenableBuilder<double>(
+                        valueListenable: playerFullCoverOpacity,
+                        builder: (context, opacity, cover) =>
+                            Opacity(opacity: opacity, child: cover),
+                        child: const PlayerCover(),
+                      )
+                    : null,
+              ),
+              SafeArea(
+                child: Column(
+                  children: [
+                    const _Grabber(),
+                    Expanded(
+                      child: item == null
+                          ? const _NothingPlaying()
+                          : _content(
+                              item,
+                              track,
+                              page,
+                              sideways: sideways,
+                              fullBleed: settings.fullScreenCover,
+                              roomBelow: MediaQuery.paddingOf(context).bottom,
+                            ),
                     ),
-                    child: _ArtworkHero(
-                      path: artUriToPathOrUrl(item.artUri),
-                      visible: !lyricsOpen,
-                    ),
-                  ),
-                // A veil that deepens the backdrop under the lyrics.
-                IgnorePointer(
-                  child: AnimatedOpacity(
-                    opacity: lyricsOpen ? 1 : 0,
-                    duration: reduceMotion
-                        ? Duration.zero
-                        : const Duration(milliseconds: 320),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            context.playerShade.withAlpha(0x9E),
-                            context.playerShade.withAlpha(0x85),
-                            context.playerShade.withAlpha(0x94),
-                            context.playerShade.withAlpha(0xB8),
-                          ],
-                          stops: [0, 0.35, 0.70, 1],
-                        ),
-                      ),
-                    ),
-                  ),
+                  ],
                 ),
-                SafeArea(
-                  child: Column(
-                    children: [
-                      if (!(lyricsOpen && _lyricsFullscreen))
-                        _TopBar(
-                          item: item,
-                          track: track,
-                          lyricsOpen: lyricsOpen,
-                          onLeaveLyrics: () => _setLyrics(false),
-                        ),
-                      Expanded(
-                        child: item == null
-                            ? const _NothingPlaying()
-                            : AnimatedSwitcher(
-                                duration: reduceMotion
-                                    ? Duration.zero
-                                    : const Duration(milliseconds: 320),
-                                switchInCurve: Curves.easeOutCubic,
-                                switchOutCurve: Curves.easeInCubic,
-                                transitionBuilder: (child, animation) =>
-                                    FadeTransition(
-                                      opacity: animation,
-                                      child: ScaleTransition(
-                                        scale: Tween<double>(
-                                          begin: 0.96,
-                                          end: 1,
-                                        ).animate(animation),
-                                        child: child,
-                                      ),
-                                    ),
-                                child: lyricsOpen
-                                    ? Center(
-                                        key: const ValueKey('lyrics'),
-                                        child: ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            maxWidth: 720,
-                                          ),
-                                          child: LyricsPanel(
-                                            track: track,
-                                            duration:
-                                                item.duration ?? track.duration,
-                                            isFullscreen: _lyricsFullscreen,
-                                            onToggleFullscreen: () => setState(
-                                              () => _lyricsFullscreen =
-                                                  !_lyricsFullscreen,
-                                            ),
-                                            onClose: () => _setLyrics(false),
-                                          ),
-                                        ),
-                                      )
-                                    // The seek bar's wave holds still
-                                    // under the notification shade. The
-                                    // lyrics above do not: their motion
-                                    // is the content.
-                                    : StillWhenCovered(
-                                        key: const ValueKey('player'),
-                                        child: _NowPlaying(
-                                          item: item,
-                                          track: track,
-                                          onShowLyrics: () => _setLyrics(true),
-                                          detailsKey: _detailsKey,
-                                          sideways: sideways,
-                                        ),
-                                      ),
-                              ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+
+  Widget _content(
+    MediaItem item,
+    Track? track,
+    _Page page, {
+    required bool sideways,
+    required bool fullBleed,
+    required double roomBelow,
+  }) {
+    final playing = ref.watch(
+      playbackStateProvider.select((state) => state.value?.playing ?? false),
+    );
+    final volume = ref.watch(systemVolumeProvider);
+    final (:order, :at) = ref.watch(playOrderProvider);
+    final queue = ref.watch(queueProvider).value ?? const <MediaItem>[];
+    // In the order they play, so a swipe shows the track it goes to.
+    final inOrder = [for (final index in order) queue[index]];
+
+    Widget header(double progress) => StillWhenCovered(
+      child: MornyePlayerHeader(
+        progress: progress,
+        titles: (compact) =>
+            _Titles(item: item, track: track, compact: compact),
+        buttons: (iconSize) => [
+          if (_isOnline(item, track)) _DownloadButton(item, track, iconSize),
+          if (track != null && track.id != 0)
+            LikeButton(track: track, iconSize: iconSize),
+          if (track != null) _MoreButton(track, iconSize),
+        ],
+        below: track == null || sideways
+            ? null
+            : PlayerLyricPreview(
+                track: track,
+                seekPreview: _seekPreview,
+                onTap: () => _show(_Page.lyrics),
+              ),
+      ),
+    );
+
+    final controls = StillWhenCovered(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28),
+            child: PlayerSeekBar(
+              duration: item.duration ?? Duration.zero,
+              wave: ref.watch(settingsProvider.select((s) => s.waveSeekBar)),
+              // Smaller rather than cut off where there is no room for both.
+              badge: const FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.topCenter,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [_QualityBadge(), TempoBadge()],
+                ),
+              ),
+              preview: _seekPreview,
+            ),
+          ),
+          const _Transport(),
+        ],
+      ),
+    );
+    final volumeRow = volume.hasValue
+        ? MornyeVolumeRow(volume: volume.value, onChanged: setSystemVolume)
+        : null;
+    final footer = FractionallySizedBox(
+      widthFactor: 0.72,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          MornyeFooterButton(
+            icon: CupertinoIcons.quote_bubble,
+            tooltip: page == _Page.lyrics ? 'Hide lyrics' : 'Show lyrics',
+            selected: page == _Page.lyrics,
+            onPressed: track == null ? null : () => _toggle(_Page.lyrics),
+          ),
+          // Only Android reports its volume and has a picker to open.
+          if (volume.hasValue)
+            const MornyeFooterButton(
+              icon: CupertinoIcons.hifispeaker,
+              tooltip: 'Audio output',
+              onPressed: showAudioOutputPicker,
+            ),
+          MornyeFooterButton(
+            icon: CupertinoIcons.list_bullet,
+            tooltip: page == _Page.queue ? 'Hide queue' : 'Queue',
+            selected: page == _Page.queue,
+            onPressed: () => _toggle(_Page.queue),
+          ),
+        ],
+      ),
+    );
+    final panel = switch (page) {
+      _Page.player => null,
+      _Page.lyrics => LyricsScreenAwake(child: LyricsPanel(track: track!)),
+      _Page.queue => const _QueuePanel(),
+    };
+    final options = page == _Page.lyrics
+        ? LyricsOptions(
+            key: const ValueKey('lyrics-options'),
+            track: track!,
+            visible:
+                !_lyricsFullscreen ||
+                sideways ||
+                MediaQuery.accessibleNavigationOf(context),
+            isFullscreen: _lyricsFullscreen,
+            onToggleFullscreen: () => _setFullscreen(!_lyricsFullscreen),
+          )
+        : null;
+
+    final player = PlayerTrackSwipe(
+      queue: inOrder,
+      currentIndex: at,
+      onSelected: (chosen) async {
+        final place = inOrder.indexWhere((item) => identical(item, chosen));
+        if (place >= 0) {
+          await ref.read(audioHandlerProvider).skipToQueueItem(order[place]);
+        }
+      },
+      child: sideways
+          ? _Sideways(
+              cover: const PlayerCover(),
+              panel: panel,
+              panelOptions: options,
+              fullscreen: _lyricsFullscreen,
+              controls: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: header(0),
+                ),
+                const SizedBox(height: 8),
+                controls,
+                ?volumeRow,
+                footer,
+              ],
+            )
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: MornyePlayerLayout(
+                  page: page.index,
+                  playing: playing,
+                  fullBleed: fullBleed,
+                  immersive: _lyricsFullscreen,
+                  panelRunsUnder: page == _Page.lyrics,
+                  roomBelow: roomBelow,
+                  cover: const PlayerCover(),
+                  coverKey: playerCoverKey,
+                  coverFlying: playerCoverFlying,
+                  header: header,
+                  panel: panel,
+                  panelOptions: options,
+                  controls: controls,
+                  volume: volumeRow,
+                  footer: footer,
+                  onShowPlayer: () => _show(_Page.player),
+                ),
+              ),
+            ),
+    );
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (event) {
+        if (_fingers.isEmpty) {
+          _fingerMoved = false;
+          _scrolled = 0;
+        }
+        _fingers[event.pointer] = event.position;
+        _idle?.cancel();
+      },
+      onPointerMove: (event) {
+        final from = _fingers[event.pointer];
+        if (from != null && (event.position - from).distance > 12) {
+          _fingerMoved = true;
+        }
+      },
+      onPointerUp: (event) => _onFingerUp(event.pointer, lifted: true),
+      onPointerCancel: (event) => _onFingerUp(event.pointer, lifted: false),
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification: _onScroll,
+        child: player,
+      ),
+    );
+  }
+}
+
+bool _isOnline(MediaItem item, Track? track) =>
+    track?.id == 0 ||
+    item.id.startsWith('http://') ||
+    item.id.startsWith('https://');
+
+/// The bar at the top that says the page can be pulled down. A tap closes
+/// the player.
+class _Grabber extends StatelessWidget {
+  const _Grabber();
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: 'Close player',
+    style: IconButton.styleFrom(minimumSize: const Size(88, 44)),
+    icon: Container(
+      width: 36,
+      height: 5,
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(3),
+      ),
+    ),
+    onPressed: () => Navigator.of(context).pop(),
+  );
 }
 
 class _NothingPlaying extends StatelessWidget {
@@ -286,29 +473,30 @@ class _NothingPlaying extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.music_off_outlined,
+            const Icon(
+              CupertinoIcons.music_note_2,
               size: 42,
-              color: context.playerInk.withValues(alpha: 0.90),
+              color: Colors.white,
             ),
             const SizedBox(height: 14),
             Text(
               'Nothing is playing',
               textAlign: TextAlign.center,
-              style: FlexType.headlineSmall.copyWith(color: context.playerInk),
+              style: text.headlineSmall?.copyWith(color: Colors.white),
             ),
             const SizedBox(height: 8),
             Text(
               'Pick a track from your library to start.',
               textAlign: TextAlign.center,
-              style: FlexType.bodyMedium.copyWith(
-                color: context.playerInk.withValues(alpha: 0.70),
+              style: text.bodyMedium?.copyWith(
+                color: Colors.white.withValues(alpha: 0.70),
               ),
             ),
           ],
@@ -318,611 +506,192 @@ class _NothingPlaying extends StatelessWidget {
   }
 }
 
-/// The cover, blurred past recognition, under a dark wash, three soft pools
-/// of the cover's colours, a top-to-bottom scrim that keeps text legible,
-/// and a faint vignette.
-///
-/// None of it moves, so it is drawn once and kept as a picture. Otherwise
-/// the blur and every wash would be worked out again on each frame that the
-/// lyrics or the seek bar repaint, which is every frame while music plays.
-class _Backdrop extends StatefulWidget {
-  const _Backdrop({super.key, required this.path});
-
-  final String? path;
-
-  @override
-  State<_Backdrop> createState() => _BackdropState();
-}
-
-class _BackdropState extends State<_Backdrop> {
-  final _picture = SnapshotController(allowSnapshotting: true);
-  bool _coverDrawn = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // The pools take the theme's colours: draw again when those change.
-    _picture.clear();
-  }
-
-  @override
-  void dispose() {
-    _picture.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final path = widget.path;
-
-    Widget pool(Color color, Alignment center, double radius, List<double> a) =>
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: center,
-              radius: radius,
-              colors: [
-                color.withValues(alpha: a[0]),
-                color.withValues(alpha: a[1]),
-                color.withValues(alpha: 0),
-              ],
-              stops: [0, a[2], 1],
-            ),
-          ),
-        );
-
-    return SnapshotWidget(
-      controller: _picture,
-      // Drawn again at the new size when the window changes.
-      autoresize: true,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (path != null && path.isNotEmpty)
-            Opacity(
-              opacity: 0.9,
-              child: ImageFiltered(
-                imageFilter: ImageFilter.blur(sigmaX: 36, sigmaY: 36),
-                child:
-                    (path.startsWith('http://') || path.startsWith('https://'))
-                    ? Image.network(
-                        path,
-                        fit: BoxFit.cover,
-                        cacheWidth: 64,
-                        gaplessPlayback: true,
-                        excludeFromSemantics: true,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                      )
-                    : Image.file(
-                        File(path),
-                        fit: BoxFit.cover,
-                        // Blurred beyond recognition, so a tiny decode is plenty.
-                        cacheWidth: 64,
-                        gaplessPlayback: true,
-                        excludeFromSemantics: true,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                        frameBuilder: (context, child, frame, _) {
-                          // The picture was taken before the cover had loaded.
-                          if (frame != null && !_coverDrawn) {
-                            _coverDrawn = true;
-                            _picture.clear();
-                          }
-                          return child;
-                        },
-                      ),
-              ),
-            ),
-          ColoredBox(color: context.playerShade.withAlpha(0x85)),
-          pool(scheme.primary, const Alignment(-0.5, -0.6), 0.85, [
-            0.58,
-            0.22,
-            0.45,
-          ]),
-          pool(scheme.secondary, const Alignment(0.76, 0.3), 0.78, [
-            0.52,
-            0.20,
-            0.50,
-          ]),
-          pool(
-            Color.lerp(scheme.tertiary, context.playerShade, 0.35)!,
-            const Alignment(-0.7, 0.64),
-            0.70,
-            [0.42, 0.14, 0.55],
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  context.playerShade.withAlpha(0x59),
-                  context.playerShade.withAlpha(0x26),
-                  context.playerShade.withAlpha(0x66),
-                  context.playerShade.withAlpha(0xB8),
-                ],
-                stops: [0, 0.28, 0.65, 1],
-              ),
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment(0, -0.2),
-                radius: 0.8,
-                colors: [
-                  context.playerShade.withAlpha(0),
-                  context.playerShade.withAlpha(0),
-                  context.playerShade.withAlpha(0x4D),
-                ],
-                stops: [0, 0.65, 1],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-enum _LyricsAction { import, remove }
-
-/// The way out on the left, what is showing in the middle, and the actions
-/// for it on the right: the queue and the track's menu on the player; the
-/// sync offset and the lyrics menu on the lyrics view.
-class _TopBar extends ConsumerWidget {
-  const _TopBar({
-    required this.item,
-    required this.track,
-    required this.lyricsOpen,
-    required this.onLeaveLyrics,
+/// A screen wider than it is tall: the cover or the open page on the left,
+/// everything else beside it.
+class _Sideways extends StatelessWidget {
+  const _Sideways({
+    required this.cover,
+    required this.panel,
+    required this.panelOptions,
+    required this.fullscreen,
+    required this.controls,
   });
 
-  final MediaItem? item;
+  final Widget cover;
+  final Widget? panel;
+  final Widget? panelOptions;
+  final bool fullscreen;
+  final List<Widget> controls;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: panel != null
+            ? Stack(
+                fit: StackFit.expand,
+                children: [
+                  panel!,
+                  if (panelOptions case final options?)
+                    Positioned(right: 12, bottom: 8, child: options),
+                ],
+              )
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(28, 0, 12, 16),
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: ValueListenableBuilder<bool>(
+                      key: playerCoverKey,
+                      valueListenable: playerCoverFlying,
+                      builder: (context, flying, child) =>
+                          Opacity(opacity: flying ? 0 : 1, child: child),
+                      child: PlayerTrackSwipeRegion(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: cover,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+      ),
+      if (!fullscreen)
+        Expanded(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: controls,
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+/// The title over the artist. They follow a sideways swipe, scroll when they
+/// don't fit, and lead to the album and the artist.
+class _Titles extends ConsumerWidget {
+  const _Titles({
+    required this.item,
+    required this.track,
+    required this.compact,
+  });
+
+  final MediaItem item;
   final Track? track;
-  final bool lyricsOpen;
-  final VoidCallback onLeaveLyrics;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final track = this.track;
-    final scheme = Theme.of(context).colorScheme;
-    final subtitle = item?.album;
-
-    final actions = <Widget>[];
-    if (track != null && lyricsOpen) {
-      final found = ref
-          .watch(lyricsProvider((trackId: track.id, uri: track.uri)))
-          .value;
-      if (found != null && found.lyrics.synced) {
-        final offset = ref.watch(lyricsOffsetOfProvider(track.id));
-        actions.add(
-          PlayerGlassButton(
-            icon: Icons.timer,
-            fill: 0.16,
-            iconSize: 22,
-            label: 'Lyrics sync offset',
-            color: offset == 0 ? null : scheme.primary.withValues(alpha: 0.35),
-            foreground: offset == 0 ? null : scheme.primary,
-            onTap: () => showLyricsOffsetDialog(context, track.id),
-          ),
-        );
-      }
-      actions.add(
-        PopupMenuButton<_LyricsAction>(
-          tooltip: 'Lyrics options',
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          onSelected: (action) => switch (action) {
-            _LyricsAction.import => importLyricsWithFeedback(
-              context,
-              ref,
-              track,
-            ),
-            _LyricsAction.remove => removeImportedLyrics(ref, track),
-          },
-          itemBuilder: (context) => [
-            const PopupMenuItem(
-              value: _LyricsAction.import,
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.file_open_outlined),
-                title: Text('Import lyrics file…'),
-              ),
-            ),
-            if (found?.origin == LyricsOrigin.imported)
-              const PopupMenuItem(
-                value: _LyricsAction.remove,
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.delete_outline),
-                  title: Text('Remove imported lyrics'),
-                ),
-              ),
-          ],
-          // The menu button owns the tap, the tooltip and the semantics;
-          // the circle only draws.
-          child: const IgnorePointer(
-            child: ExcludeSemantics(child: _MenuCircle()),
+    Widget line(
+      MediaItem item,
+      String text,
+      TrackGroup group, {
+      required double size,
+      FontWeight weight = FontWeight.w400,
+      double alpha = 1,
+    }) {
+      final open = openGroupOf(ref, track, group);
+      final marquee = OverflowMarquee(
+        resetKey: (item.id, text),
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: nocFontFamily,
+            fontSize: size,
+            height: MornyePlayerHeader.lineHeight,
+            letterSpacing: -0.4,
+            fontWeight: weight,
+            color: Colors.white.withValues(alpha: alpha),
           ),
         ),
       );
-    } else if (track != null) {
-      actions
-        ..add(
-          PlayerGlassButton(
-            icon: Icons.queue_music,
-            frosted: true,
-            fill: 0.16,
-            iconSize: 22,
-            label: 'Queue',
-            onTap: () => showQueueSheet(context),
-          ),
-        )
-        ..add(
-          PlayerGlassButton(
-            icon: Icons.more_vert,
-            frosted: true,
-            fill: 0.16,
-            iconSize: 22,
-            label: 'More for this track',
-            onTap: () => showTrackMenu(context, ref, track),
-          ),
-        );
+      return Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: open == null
+              ? null
+              : () {
+                  Navigator.of(context).pop();
+                  open();
+                },
+          child: marquee,
+        ),
+      );
     }
 
-    // The frosted buttons share one reading of what is behind them.
-    return BackdropGroup(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    // Over the lyrics there is only the blurred backdrop behind
-                    // the buttons, so blurring it again would show nothing.
-                    child: lyricsOpen
-                        ? PlayerGlassButton(
-                            icon: Icons.arrow_back,
-                            fill: 0.16,
-                            iconSize: 26,
-                            label: 'Back to the player',
-                            onTap: onLeaveLyrics,
-                          )
-                        : PlayerGlassButton(
-                            icon: Icons.expand_more,
-                            frosted: true,
-                            fill: 0.16,
-                            iconSize: 26,
-                            label: 'Close player',
-                            onTap: () => Navigator.of(context).pop(),
-                          ),
-                  ),
-                  Padding(
-                    // Clear of the buttons on either side.
-                    padding: const EdgeInsets.symmetric(horizontal: 104),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          lyricsOpen ? 'LYRICS' : 'NOW PLAYING',
-                          maxLines: 1,
-                          style:
-                              FlexType.custom(
-                                size: 12,
-                                lineHeight: 16,
-                                weight: 540,
-                                letterSpacing: 0.4,
-                              ).copyWith(
-                                color: context.playerInk.withValues(
-                                  alpha: 0.95,
-                                ),
-                              ),
-                        ),
-                        if (subtitle != null && subtitle.isNotEmpty)
-                          Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style:
-                                FlexType.custom(
-                                  size: 13,
-                                  lineHeight: 18,
-                                  weight: 420,
-                                ).copyWith(
-                                  color: context.playerInk.withValues(
-                                    alpha: 0.70,
-                                  ),
-                                ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final (index, action) in actions.indexed) ...[
-                          if (index > 0) const SizedBox(width: 8),
-                          action,
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+    return PlayerTrackSwipeTitles(
+      current: item,
+      builder: (item) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          line(
+            item,
+            item.title,
+            TrackGroup.album,
+            size: compact ? 18 : 20,
+            weight: FontWeight.w600,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MenuCircle extends StatelessWidget {
-  const _MenuCircle();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 44,
-      height: 44,
-      decoration: BoxDecoration(
-        color: context.playerInk.withValues(alpha: 0.14),
-        shape: BoxShape.circle,
-        border: Border.fromBorderSide(context.playerGlassRim),
-      ),
-      child: Icon(
-        Icons.more_vert,
-        size: 22,
-        color: context.playerInk.withValues(alpha: 0.94),
-      ),
-    );
-  }
-}
-
-/// The player's controls: details, seek bar, transport and the mode row.
-///
-/// Upright, they rest at the bottom of the screen; the cover is not a card
-/// among them but the top of the backdrop, drawn edge to edge by
-/// [_ArtworkHero] down to where the title starts. On its side (a phone in
-/// landscape) there is no room for that, so the cover sits beside them.
-class _NowPlaying extends ConsumerWidget {
-  const _NowPlaying({
-    required this.item,
-    required this.track,
-    required this.onShowLyrics,
-    required this.detailsKey,
-    required this.sideways,
-  });
-
-  final MediaItem item;
-  final Track? track;
-  final VoidCallback onShowLyrics;
-
-  /// Marks the title row, so the screen knows where the cover must end.
-  final GlobalKey detailsKey;
-  final bool sideways;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final duration = item.duration ?? Duration.zero;
-    final wave = ref.watch(settingsProvider.select((s) => s.waveSeekBar));
-    final details = KeyedSubtree(
-      key: detailsKey,
-      child: _Details(item: item, track: track, onShowLyrics: onShowLyrics),
-    );
-    final seekBar = PlayerSeekBar(duration: duration, wave: wave);
-    final modes = _ModeRow(track: track);
-
-    return LayoutBuilder(
-      builder: (context, box) {
-        if (sideways) {
-          final side = math.min(box.maxHeight - 16, 370.0);
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-            child: Row(
-              children: [
-                _Cover(path: artUriToPathOrUrl(item.artUri), size: side - 28),
-                const SizedBox(width: 24),
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      children: [
-                        details,
-                        const SizedBox(height: 8),
-                        seekBar,
-                        const SizedBox(height: 8),
-                        const _Transport(),
-                        const SizedBox(height: 12),
-                        modes,
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-
-        // If the text is too large for everything to fit, this scrolls
-        // rather than overflowing; it starts at the bottom, on the controls.
-        return SingleChildScrollView(
-          reverse: true,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: box.maxHeight),
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      details,
-                      const SizedBox(height: 14),
-                      seekBar,
-                      const SizedBox(height: 14),
-                      const _Transport(),
-                      const SizedBox(height: 24),
-                      modes,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// The cover as the top of the player: the full width of the screen from
-/// its very top, cropped from the top of the picture, and dissolving over
-/// its last two fifths into the blurred backdrop behind the controls. It
-/// cross-fades when the track changes and steps aside for the lyrics.
-///
-/// A track without a cover gets a quiet glass disc with a note in its place.
-class _ArtworkHero extends StatelessWidget {
-  const _ArtworkHero({required this.path, required this.visible});
-
-  final String? path;
-  final bool visible;
-
-  @override
-  Widget build(BuildContext context) {
-    final path = this.path;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final width = MediaQuery.sizeOf(context).width;
-
-    return IgnorePointer(
-      child: AnimatedOpacity(
-        opacity: visible ? 1 : 0,
-        duration: reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 280),
-        curve: Curves.fastOutSlowIn,
-        child: path == null
-            ? Center(
-                child: Container(
-                  width: 132,
-                  height: 132,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: context.playerInk.withValues(alpha: 0.08),
-                    border: Border.all(
-                      color: context.playerInk.withValues(alpha: 0.22),
-                    ),
-                  ),
-                  child: Icon(
-                    Icons.music_note,
-                    size: 56,
-                    color: context.playerInk.withValues(alpha: 0.70),
-                  ),
-                ),
-              )
-            : ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (bounds) => const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Colors.black, Colors.black, Colors.transparent],
-                  stops: [0, 0.58, 1],
-                ).createShader(bounds),
-                child: AnimatedSwitcher(
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 350),
-                  child:
-                      (path.startsWith('http://') ||
-                          path.startsWith('https://'))
-                      ? Image.network(
-                          path,
-                          key: ValueKey(path),
-                          width: double.infinity,
-                          height: double.infinity,
-                          fit: BoxFit.cover,
-                          alignment: Alignment.topCenter,
-                          cacheWidth:
-                              (width * MediaQuery.devicePixelRatioOf(context))
-                                  .round(),
-                          gaplessPlayback: true,
-                          excludeFromSemantics: true,
-                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                        )
-                      : Image.file(
-                          File(path),
-                          key: ValueKey(path),
-                          width: double.infinity,
-                          height: double.infinity,
-                          fit: BoxFit.cover,
-                          alignment: Alignment.topCenter,
-                          // Decoded at the width it is shown, not the file's own.
-                          cacheWidth:
-                              (width * MediaQuery.devicePixelRatioOf(context))
-                                  .round(),
-                          gaplessPlayback: true,
-                          excludeFromSemantics: true,
-                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                        ),
-                ),
-              ),
-      ),
-    );
-  }
-}
-
-/// The cover as a rounded card, for the sideways layout.
-class _Cover extends StatelessWidget {
-  const _Cover({required this.path, required this.size});
-
-  final String? path;
-  final double size;
-
-  static const _radius = 22.0;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(_radius),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x73000000),
-            blurRadius: 28,
-            offset: Offset(0, 12),
+          const SizedBox(height: 2),
+          line(
+            item,
+            item.artist ?? 'Unknown artist',
+            TrackGroup.artist,
+            size: compact ? 16 : 18,
+            alpha: 0.72,
           ),
         ],
       ),
-      child: Artwork(path: path, size: size, radius: _radius),
     );
   }
 }
 
-/// Title over the artist, with download (when playing online), favourite and
-/// lyrics beside them.
-class _Details extends ConsumerWidget {
-  const _Details({
-    required this.item,
-    required this.track,
-    required this.onShowLyrics,
-  });
+class _MoreButton extends ConsumerWidget {
+  const _MoreButton(this.track, this.iconSize);
+
+  final Track track;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => MornyeMenuReturn(
+    child: Builder(
+      builder: (button) => IconButton(
+        tooltip: 'More for this track',
+        padding: EdgeInsets.zero,
+        iconSize: iconSize,
+        color: Colors.white,
+        icon: const Icon(CupertinoIcons.ellipsis),
+        onPressed: () => showPlayingTrackMenu(
+          button,
+          ref,
+          track,
+          onLeave: () => Navigator.of(context).pop(),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Saves a track that is playing from the internet to the library.
+class _DownloadButton extends ConsumerWidget {
+  const _DownloadButton(this.item, this.track, this.iconSize);
 
   final MediaItem item;
   final Track? track;
-  final VoidCallback onShowLyrics;
+  final double iconSize;
 
-  ExtensionTrackResult _onlineTrackResult(Track? track) {
+  ExtensionTrackResult _onlineTrackResult() {
     final folder = track?.folder ?? '';
     final sep = folder.indexOf('|');
     final providerId = sep > 0 ? folder.substring(0, sep) : '';
@@ -991,506 +760,300 @@ class _Details extends ConsumerWidget {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('Download failed: $e')));
+        ..showSnackBar(SnackBar(content: Text('Download failed: ${extensionError(e)}')));
     }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final track = this.track;
-    final scheme = Theme.of(context).colorScheme;
-    final isOnline =
-        (track != null && track.id == 0) ||
-        item.id.startsWith('http://') ||
-        item.id.startsWith('https://');
-    final extTrack = isOnline ? _onlineTrackResult(track) : null;
-    final extState = isOnline ? ref.watch(extensionControllerProvider) : null;
-    final isDownloading =
-        extTrack != null &&
-        (extState?.downloadingKeys.contains(extTrack.uniqueKey) ?? false);
-    final isDownloaded =
-        extTrack != null &&
-        (extState?.downloadedPaths.containsKey(extTrack.uniqueKey) ?? false);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Row(
-        children: [
-          Expanded(
-            // Title and artist fade over to the next track's.
-            child: AnimatedSwitcher(
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 250),
-              layoutBuilder: (current, previous) => Stack(
-                alignment: Alignment.centerLeft,
-                children: [...previous, ?current],
-              ),
-              child: Column(
-                key: ValueKey(item.id),
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // A title too long for the line scrolls past.
-                  OverflowMarquee(
-                    resetKey: (item.id, item.title),
-                    child: Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: FlexType.custom(
-                        size: 24,
-                        lineHeight: 32,
-                        weight: 540,
-                        letterSpacing: -0.2,
-                      ).copyWith(color: context.playerInk),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    item.artist ?? 'Unknown artist',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        FlexType.custom(
-                          size: 17,
-                          lineHeight: 24,
-                          weight: 420,
-                        ).copyWith(
-                          color: context.playerInk.withValues(alpha: 0.72),
-                        ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (track != null) ...[
-            const SizedBox(width: 12),
-            if (isOnline && extTrack != null) ...[
-              PlayerGlassButton(
-                icon: isDownloading
-                    ? Icons.downloading_rounded
-                    : (isDownloaded
-                          ? Icons.download_done_rounded
-                          : Icons.download_rounded),
-                label: isDownloading
-                    ? 'Downloading track'
-                    : (isDownloaded ? 'Downloaded' : 'Download track'),
-                size: 46,
-                color: isDownloaded
-                    ? context.playerInk.withValues(alpha: 0.92)
-                    : null,
-                foreground: isDownloaded
-                    ? scheme.primary
-                    : context.playerInk.withValues(alpha: 0.85),
-                onTap: (isDownloading || isDownloaded)
-                    ? () {}
-                    : () => _downloadOnlineTrack(context, ref, extTrack),
-              ),
-              const SizedBox(width: 8),
-            ],
-            PlayerGlassButton(
-              icon: track.isFavorite ? Icons.favorite : Icons.favorite_border,
-              label: track.isFavorite
-                  ? 'Remove from favourites'
-                  : 'Add to favourites',
-              size: 46,
-              color: track.isFavorite
-                  ? context.playerInk.withValues(alpha: 0.92)
-                  : null,
-              foreground: track.isFavorite
-                  ? scheme.primary
-                  : context.playerInk.withValues(alpha: 0.85),
-              onTap: () => ref
-                  .read(libraryRepositoryProvider)
-                  .setFavorite(track.id, favorite: !track.isFavorite),
-            ),
-            const SizedBox(width: 8),
-            PlayerGlassButton(
-              icon: Icons.format_quote,
-              label: 'Show lyrics',
-              size: 46,
-              foreground: context.playerInk.withValues(alpha: 0.90),
-              onTap: onShowLyrics,
-            ),
-          ],
-        ],
+    final extTrack = _onlineTrackResult();
+    final (downloading, downloaded) = ref.watch(
+      extensionControllerProvider.select(
+        (state) => (
+          state.downloadingKeys.contains(extTrack.uniqueKey),
+          state.downloadedPaths.containsKey(extTrack.uniqueKey),
+        ),
       ),
+    );
+    return IconButton(
+      tooltip: downloading
+          ? 'Downloading track'
+          : (downloaded ? 'Downloaded' : 'Download track'),
+      padding: EdgeInsets.zero,
+      iconSize: iconSize,
+      color: Colors.white,
+      disabledColor: Colors.white,
+      icon: downloading
+          ? SizedBox.square(
+              dimension: iconSize - 4,
+              child: const CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: Colors.white,
+              ),
+            )
+          : Icon(
+              downloaded
+                  ? CupertinoIcons.checkmark_alt_circle
+                  : CupertinoIcons.arrow_down_circle,
+            ),
+      onPressed: downloading || downloaded
+          ? null
+          : () => _downloadOnlineTrack(context, ref, extTrack),
     );
   }
 }
 
-/// Previous, the wide play/pause pill, and next.
 class _Transport extends ConsumerWidget {
   const _Transport();
 
-  static const _side = 54.0;
-  static const _gap = 18.0;
-
-  /// The row sits 4 px in, so its outer buttons line up with the title and
-  /// the seek bar; on a phone the pill fills the space between them.
-  static const _inset = 4.0;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playing = ref.watch(
-      playbackStateProvider.select((state) => state.value?.playing ?? false),
-    );
-    final busy = ref.watch(
+    final (playing, busy) = ref.watch(
       playbackStateProvider.select((state) {
         final processing = state.value?.processingState;
-        return processing == AudioProcessingState.loading ||
-            processing == AudioProcessingState.buffering;
+        return (
+          state.value?.playing ?? false,
+          processing == AudioProcessingState.loading ||
+              processing == AudioProcessingState.buffering,
+        );
       }),
     );
     NocAudioHandler handler() => ref.read(audioHandlerProvider);
-
-    return LayoutBuilder(
-      builder: (context, box) {
-        final pill = (box.maxWidth - _inset * 2 - _side * 2 - _gap * 2).clamp(
-          112.0,
-          240.0,
-        );
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            PlayerGlassButton(
-              icon: Icons.skip_previous,
-              label: 'Previous',
-              size: _side,
-              iconSize: 28,
-              onTap: () => handler().skipToPrevious(),
-            ),
-            const SizedBox(width: _gap),
-            _PlayPill(
-              width: pill,
-              playing: playing,
-              busy: busy,
-              onTap: () => playing ? handler().pause() : handler().play(),
-            ),
-            const SizedBox(width: _gap),
-            PlayerGlassButton(
-              icon: Icons.skip_next,
-              label: 'Next',
-              size: _side,
-              iconSize: 28,
-              onTap: () => handler().skipToNext(),
-            ),
-          ],
-        );
-      },
+    return MornyeTransport(
+      playing: playing,
+      loading: busy,
+      onPrevious: () => handler().skipToPrevious(),
+      onPlayPause: () => playing ? handler().pause() : handler().play(),
+      onNext: () => handler().skipToNext(),
     );
   }
 }
 
-class _PlayPill extends StatefulWidget {
-  const _PlayPill({
-    required this.width,
-    required this.playing,
-    required this.busy,
-    required this.onTap,
-  });
-
-  final double width;
-  final bool playing;
-  final bool busy;
-  final VoidCallback onTap;
-
-  @override
-  State<_PlayPill> createState() => _PlayPillState();
-}
-
-class _PlayPillState extends State<_PlayPill> {
-  bool _pressed = false;
-
-  void _setPressed(bool pressed) {
-    if (pressed != _pressed) setState(() => _pressed = pressed);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final label = widget.playing ? 'Pause' : 'Play';
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    return Tooltip(
-      message: label,
-      excludeFromSemantics: true,
-      child: Semantics(
-        button: true,
-        label: label,
-        excludeSemantics: true,
-        child: Listener(
-          onPointerDown: (_) => _setPressed(true),
-          onPointerUp: (_) => _setPressed(false),
-          onPointerCancel: (_) => _setPressed(false),
-          child: AnimatedScale(
-            scale: _pressed && !reduceMotion ? 0.92 : 1,
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutBack,
-            child: Material(
-              color: context.playerGlass(),
-              shape: StadiumBorder(side: context.playerGlassRim),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: widget.onTap,
-                child: SizedBox(
-                  width: widget.width,
-                  height: 56,
-                  child: Center(
-                    child: widget.busy
-                        ? SizedBox.square(
-                            dimension: 28,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 3,
-                              color: context.playerInk,
-                            ),
-                          )
-                        : Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  PlayPauseIcon(
-                                    playing: widget.playing,
-                                    size: 28,
-                                    color: context.playerInk,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    label,
-                                    style: FlexType.custom(
-                                      size: 16,
-                                      lineHeight: 24,
-                                      weight: 540,
-                                    ).copyWith(color: context.playerInk),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Shuffle, what the audio is, and repeat.
-class _ModeRow extends ConsumerWidget {
-  const _ModeRow({required this.track});
-
-  final Track? track;
+/// The queue page, wired to the player.
+class _QueuePanel extends ConsumerWidget {
+  const _QueuePanel();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final shuffling = ref.watch(
+    final queue = ref.watch(queueProvider).value ?? const <MediaItem>[];
+    final (:order, :at) = ref.watch(playOrderProvider);
+    final (shuffling, repeat) = ref.watch(
       playbackStateProvider.select(
-        (state) =>
-            (state.value?.shuffleMode ?? AudioServiceShuffleMode.none) !=
-            AudioServiceShuffleMode.none,
-      ),
-    );
-    final repeat = ref.watch(
-      playbackStateProvider.select(
-        (state) => state.value?.repeatMode ?? AudioServiceRepeatMode.none,
-      ),
-    );
-    NocAudioHandler handler() => ref.read(audioHandlerProvider);
-
-    // 4 px in, level with the title and the seek bar.
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 10,
-            child: _ModeButton(
-              icon: Icons.shuffle,
-              label: shuffling ? 'Shuffle on' : 'Shuffle off',
-              active: shuffling,
-              onTap: () => handler().setShuffleMode(
-                shuffling
-                    ? AudioServiceShuffleMode.none
-                    : AudioServiceShuffleMode.all,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(flex: 18, child: _QualityPill(track: track)),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 10,
-            child: _ModeButton(
-              icon: repeat == AudioServiceRepeatMode.one
-                  ? Icons.repeat_one
-                  : Icons.repeat,
-              label: switch (repeat) {
-                AudioServiceRepeatMode.one => 'Repeat one',
-                AudioServiceRepeatMode.none => 'Repeat off',
-                _ => 'Repeat all',
-              },
-              active: repeat != AudioServiceRepeatMode.none,
-              // Off, then the whole queue, then this track.
-              onTap: () => handler().setRepeatMode(switch (repeat) {
-                AudioServiceRepeatMode.none => AudioServiceRepeatMode.all,
-                AudioServiceRepeatMode.one => AudioServiceRepeatMode.none,
-                _ => AudioServiceRepeatMode.one,
-              }),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A wide glass button for a mode that is on or off. On, it takes the
-/// accent and shows a dot under its icon.
-class _ModeButton extends StatelessWidget {
-  const _ModeButton({
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final foreground = active
-        ? scheme.onPrimaryContainer
-        : context.playerInk.withValues(alpha: 0.85);
-    return Tooltip(
-      message: label,
-      excludeFromSemantics: true,
-      child: Semantics(
-        button: true,
-        toggled: active,
-        label: label,
-        excludeSemantics: true,
-        child: Material(
-          color: active
-              ? scheme.primaryContainer.withValues(alpha: 0.86)
-              : context.playerGlass(),
-          shape: StadiumBorder(
-            side: active ? BorderSide.none : context.playerGlassRim,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: SizedBox(
-              height: 44,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Icon(icon, size: 19, color: foreground),
-                  if (active)
-                    Positioned(
-                      bottom: 5,
-                      child: Container(
-                        width: 4,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: foreground,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
+        (state) => (
+          (state.value?.shuffleMode ?? AudioServiceShuffleMode.none) !=
+              AudioServiceShuffleMode.none,
+          state.value?.repeatMode ?? AudioServiceRepeatMode.none,
         ),
       ),
     );
+    final handler = ref.read(audioHandlerProvider);
+    final upcoming = [
+      for (final index in order.skip(at + 1))
+        (index: index, item: queue[index]),
+    ];
+    final (autoplay, autoMix, locked) = ref.watch(
+      playbackOptionsProvider.select(
+        (options) => (options.autoplay, options.autoMix, options.queueLocked),
+      ),
+    );
+    // Only the library's own tracks can be in a playlist.
+    final saved = [
+      for (final index in order)
+        if (queue[index].extras?[kTrackIdExtra] case final int id when id != 0)
+          id,
+    ];
+
+    return MornyePlayerQueue(
+      tracks: upcoming,
+      empty: queue.isEmpty
+          ? 'The queue is empty.'
+          : 'Nothing is queued after this track.',
+      shuffling: shuffling,
+      repeat: repeat,
+      autoplay: autoplay,
+      onAutoplay: () => ref
+          .read(playbackOptionsProvider.notifier)
+          .change((options) => options.copyWith(autoplay: !autoplay)),
+      autoMix: autoMix,
+      onAutoMix: defaultTargetPlatform != TargetPlatform.android
+          ? null
+          : () => ref
+                .read(playbackOptionsProvider.notifier)
+                .change((options) => options.copyWith(autoMix: !autoMix)),
+      cover: (item, size) =>
+          Artwork(path: artUriToPathOrUrl(item.artUri), size: size, radius: 0),
+      actions: [
+        if (saved.isNotEmpty)
+          (
+            CupertinoIcons.text_badge_plus,
+            'Save as playlist…',
+            () => _saveAsPlaylist(context, ref, saved),
+          ),
+        if (upcoming.isNotEmpty && !locked)
+          (
+            CupertinoIcons.text_badge_minus,
+            'Clear what comes next',
+            () => handler.removeQueueItemsAt([
+              for (final track in upcoming) track.index,
+            ]),
+          ),
+        if (queue.isNotEmpty)
+          (
+            locked ? CupertinoIcons.lock_open : CupertinoIcons.lock,
+            locked ? 'Unlock queue' : 'Lock queue',
+            () => ref
+                .read(playbackOptionsProvider.notifier)
+                .change((options) => options.copyWith(queueLocked: !locked)),
+          ),
+      ],
+      onShuffle: () => handler.setShuffleMode(
+        shuffling ? AudioServiceShuffleMode.none : AudioServiceShuffleMode.all,
+      ),
+      // Off, then the whole queue, then this track.
+      onRepeat: () => handler.setRepeatMode(switch (repeat) {
+        AudioServiceRepeatMode.none => AudioServiceRepeatMode.all,
+        AudioServiceRepeatMode.one => AudioServiceRepeatMode.none,
+        _ => AudioServiceRepeatMode.one,
+      }),
+      onSelected: handler.skipToQueueItem,
+      onRemoved: locked ? null : handler.removeQueueItemAt,
+      // A shuffled order is drawn by the player, not arranged by hand.
+      onMoved: shuffling || locked
+          ? null
+          : (from, to) => unawaited(handler.moveQueueItem(from, to)),
+    );
+  }
+
+  Future<void> _saveAsPlaylist(
+    BuildContext context,
+    WidgetRef ref,
+    List<int> trackIds,
+  ) async {
+    final repository = ref.read(libraryRepositoryProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final name = await askPlaylistName(context);
+    if (name == null) return;
+    await repository.addTracksToPlaylist(
+      await repository.createPlaylist(name),
+      trackIds,
+    );
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('Saved to $name')));
   }
 }
 
-/// What the audio of this track is, in the middle of the mode row. Tapping
-/// it shows the track's details.
+/// What the playing audio is, as Mornye's small plate between the two times:
+/// the tier of a lossless file, and the figures of any other. Tapping it
+/// shows the rest. Without a known format there is no plate.
 ///
-/// "Lossless" is only claimed for files confirmed lossless by their
-/// contents, and "Dolby Atmos" only for Atmos recordings on a device that
-/// reports a decoder for them. Nothing is shown for a track whose record
-/// hasn't loaded, so one track's format is never shown for another.
-class _QualityPill extends ConsumerWidget {
-  const _QualityPill({required this.track});
-
-  final Track? track;
+/// "Lossless" is only claimed for audio confirmed lossless by its contents,
+/// and "Dolby Atmos" only for Atmos recordings on a device that reports a
+/// decoder for them.
+class _QualityBadge extends ConsumerWidget {
+  const _QualityBadge();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final track = this.track;
+    final track = watchPlayingQuality(ref);
     final badges = formatBadges(
       track?.codec,
       deviceDecodesAtmos: ref.watch(deviceDecodesAtmosProvider).value ?? false,
     );
     final label = track == null
-        ? ''
+        ? null
         : qualityBadgeLabel(track, atmos: badges.atmos);
-    final description = badges.atmos
-        ? 'Dolby Atmos'
-        : (badges.lossless ? 'Lossless quality' : 'Audio quality');
-    final color = context.playerInk.withValues(alpha: 0.95);
+    final motion = MediaQuery.disableAnimationsOf(context)
+        ? MotionSpec.still
+        : MornyeMotion.effects;
 
-    return Semantics(
-      button: track != null,
-      label: track == null ? null : '$description: $label',
-      excludeSemantics: true,
-      child: Material(
-        color: context.playerGlass(),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-          side: context.playerGlassRim,
+    // The format can become known after the track shows, or not at all: the
+    // plate fades in its own room, and nothing around it moves.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+      child: AnimatedSwitcher(
+        duration: motion.duration,
+        switchInCurve: motion.curve,
+        switchOutCurve: motion.leaving,
+        layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            // A plate on its way out still names the last track.
+            for (final child in previous)
+              IgnorePointer(
+                key: child.key,
+                child: ExcludeSemantics(child: child),
+              ),
+            ?current,
+          ],
         ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: track == null ? null : () => showTrackDetails(context, track),
-          child: SizedBox(
-            height: 44,
-            child: track == null
-                ? null
-                : Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    // Shrinks rather than cutting a long description short.
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            badges.atmos
-                                ? Icons.surround_sound
-                                : (badges.lossless
-                                      ? Icons.high_quality
-                                      : Icons.music_note),
-                            size: badges.atmos ? 19 : 17,
-                            color: color,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            label,
-                            maxLines: 1,
-                            style: FlexType.custom(
-                              size: 11.5,
-                              lineHeight: 16,
-                              weight: 540,
-                            ).copyWith(letterSpacing: 0.4, color: color),
-                          ),
-                        ],
+        child: label == null
+            ? const SizedBox.shrink()
+            : _plate(context, label, badges),
+      ),
+    );
+  }
+
+  Widget _plate(
+    BuildContext context,
+    String label,
+    ({bool lossless, bool atmos}) badges,
+  ) {
+    final color = Colors.white.withValues(alpha: 0.80);
+    return Semantics(
+      key: ValueKey(label),
+      button: true,
+      label: 'Audio quality: $label',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => showAudioInfo(context),
+        // The plate is at the top of its touch target, level with the times,
+        // so the target never reaches up over the track.
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+          child: Align(
+            alignment: Alignment.topCenter,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              margin: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              // Shrinks rather than cutting a long description short.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (badges.lossless)
+                      LosslessMark(size: 11, color: color)
+                    else
+                      Icon(
+                        badges.atmos ? Icons.surround_sound : Icons.graphic_eq,
+                        size: 13,
+                        color: color,
+                      ),
+                    const SizedBox(width: 5),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontFamily: nocFontFamily,
+                        fontSize: 12,
+                        height: 17 / 12,
+                        letterSpacing: 0.2,
+                        fontWeight: FontWeight.w500,
+                        color: color,
                       ),
                     ),
-                  ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),

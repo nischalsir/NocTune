@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../../third_party/mornye/service_health.dart';
+
 /// A setting declared in an extension's `manifest.json`.
 @immutable
 class ExtensionSettingField {
@@ -90,6 +92,9 @@ class InstalledExtension {
     this.hasCustomSearch = false,
     this.hasUrlHandler = false,
     this.searchPlaceholder = '',
+    this.permissions = const [],
+    this.urlPatterns = const [],
+    this.healthChecks = const [],
     this.settings = const [],
     this.qualityOptions = const [],
   });
@@ -114,6 +119,18 @@ class InstalledExtension {
       hasCustomSearch: (map['hasCustomSearch'] as bool?) ?? false,
       hasUrlHandler: (map['hasUrlHandler'] as bool?) ?? false,
       searchPlaceholder: (map['searchPlaceholder'] as String?) ?? '',
+      permissions: [
+        ...((map['permissions'] as List<Object?>?) ?? const [])
+            .whereType<String>(),
+      ],
+      urlPatterns: [
+        ...((map['urlPatterns'] as List<Object?>?) ?? const [])
+            .whereType<String>(),
+      ],
+      healthChecks: [
+        for (final item in (map['serviceHealth'] as List<Object?>?) ?? const [])
+          if (item is Map<Object?, Object?>) HealthCheck.fromMap(item),
+      ],
       settings: [
         for (final item in (map['settings'] as List<Object?>?) ?? const [])
           if (item is Map<Object?, Object?>)
@@ -144,6 +161,16 @@ class InstalledExtension {
   final bool hasCustomSearch;
   final bool hasUrlHandler;
   final String searchPlaceholder;
+
+  /// What its manifest says it uses: `network:<host>`, `network:http`,
+  /// `storage` and `file`.
+  final List<String> permissions;
+
+  /// The addresses it opens.
+  final List<String> urlPatterns;
+
+  /// The services it depends on, and where they say how they are.
+  final List<HealthCheck> healthChecks;
   final List<ExtensionSettingField> settings;
   final List<ExtensionQualityOption> qualityOptions;
 
@@ -257,6 +284,15 @@ class ExtensionTrackResult {
   bool get isArtist => itemType == 'artist';
 
   String get uniqueKey => '$providerId:$itemType:$id';
+}
+
+/// The songs behind a link, and what the link is of.
+@immutable
+class OpenedLink {
+  const OpenedLink({required this.name, required this.tracks});
+
+  final String name;
+  final List<ExtensionTrackResult> tracks;
 }
 
 /// Full album details and tracklist fetched from an extension via `getAlbum`.

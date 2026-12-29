@@ -84,6 +84,41 @@ void main() {
     expect(inspect(movie(_trak('soun', 'alac'))).audioCodec, 'alac');
   });
 
+  group('Apple Lossless quality', () {
+    // Version and flags, then the decoder's settings.
+    List<int> cookie(int bitDepth, int sampleRate) => _box('alac', [
+      ..._u32(0),
+      ..._u32(4096),
+      0,
+      bitDepth,
+      ...List.filled(14, 0),
+      ..._u32(sampleRate),
+    ]);
+
+    test('comes from the settings of the stream', () {
+      final info = inspect(
+        movie(_trak('soun', 'alac', children: cookie(24, 192000))),
+      );
+
+      expect(info.bitDepth, 24);
+      expect(info.sampleRate, 192000);
+    });
+
+    test('is left open when they are missing or make no sense', () {
+      for (final children in [<int>[], cookie(0, 0), cookie(16, 0)]) {
+        final info = inspect(movie(_trak('soun', 'alac', children: children)));
+
+        expect(info.audioCodec, 'alac');
+        expect(info.bitDepth, isNull);
+        expect(info.sampleRate, isNull);
+      }
+    });
+
+    test('is not made up for AAC', () {
+      expect(inspect(movie(_trak('soun', 'mp4a'))).bitDepth, isNull);
+    });
+  });
+
   test('recognises Dolby Digital Plus', () {
     final dec3 = _box('dec3', List.filled(5, 0));
 
@@ -134,8 +169,14 @@ void main() {
   });
 
   test('returns nothing for files that are not MP4', () {
-    expect(inspect(List.filled(64, 0xFF)), (audioCodec: null, duration: null));
-    expect(inspect(const []), (audioCodec: null, duration: null));
+    const nothing = (
+      audioCodec: null,
+      duration: null,
+      bitDepth: null,
+      sampleRate: null,
+    );
+    expect(inspect(List.filled(64, 0xFF)), nothing);
+    expect(inspect(const []), nothing);
   });
 
   test('survives a truncated file', () {

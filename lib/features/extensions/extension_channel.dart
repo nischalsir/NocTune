@@ -91,6 +91,15 @@ class ExtensionChannel {
     return _parseExtensions(raw);
   }
 
+  /// Everything saved for the extension called [id], over its defaults.
+  Future<Map<String, Object?>> getSettings(String id) async {
+    if (!isSupported) return const {};
+    return await _channel.invokeMapMethod<String, Object?>('getSettings', {
+          'id': id,
+        }) ??
+        const {};
+  }
+
   Future<List<InstalledExtension>> setPriority(List<String> ids) async {
     if (!isSupported) return const [];
     final raw = await _channel.invokeListMethod<Object?>('setPriority', {
@@ -143,6 +152,34 @@ class ExtensionChannel {
     } on MissingPluginException {
       return const [];
     }
+  }
+
+  /// Asks the enabled extension that knows [url] what is behind it. Null when
+  /// none of them can open it.
+  Future<OpenedLink?> openLink(String url) async {
+    if (!isSupported) return null;
+    final raw = await _channel.invokeMapMethod<Object?, Object?>('handleUrl', {
+      'url': url,
+    });
+    final tracks = [
+      for (final item in (raw?['tracks'] as List<Object?>?) ?? const [])
+        if (item is Map<Object?, Object?>) ExtensionTrackResult.fromMap(item),
+    ];
+    if (tracks.isEmpty) return null;
+    return OpenedLink(name: (raw?['name'] as String?) ?? '', tracks: tracks);
+  }
+
+  /// Names the extensions of the repositories the user added, so that they
+  /// can be installed and updated like the built-in ones.
+  Future<List<InstalledExtension>> setRepositoryExtensions(
+    List<Map<String, String>> extensions,
+  ) async {
+    if (!isSupported) return const [];
+    final raw = await _channel.invokeListMethod<Object?>(
+      'setRepositoryExtensions',
+      {'extensions': extensions},
+    );
+    return _parseExtensions(raw);
   }
 
   Future<ExtensionAlbumDetails?> getAlbum({

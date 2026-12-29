@@ -1,19 +1,28 @@
 import 'package:flutter/material.dart';
 
+import '../../third_party/mornye/page_slide.dart';
 import 'cover_accent.dart';
-import 'flex_type.dart';
 import 'noc_palette.dart';
 
+/// The app's typeface, or the device's own.
+String nocFontFamily = 'Inter';
+
+/// Uses the device's typeface from the next theme built on.
+void useSystemFont(bool system) =>
+    nocFontFamily = system ? 'sans-serif' : 'Inter';
+
 /// Builds the Material theme for one brightness and accent. A [coverAccent],
-/// taken from the playing track's artwork, replaces the chosen accent.
+/// taken from the playing track's artwork, replaces the chosen accent. The
+/// player sets its own [fontFamily].
 ThemeData buildNocTheme(
   Brightness brightness,
   NocAccent accent, {
   Color? coverAccent,
+  String? fontFamily,
 }) {
-  final base = brightness == Brightness.dark
-      ? NocPalette.dark(accent)
-      : NocPalette.light(accent);
+  fontFamily ??= nocFontFamily;
+  final dark = brightness == Brightness.dark;
+  final base = dark ? NocPalette.dark(accent) : NocPalette.light(accent);
   final palette = coverAccent == null
       ? base
       : base.copyWith(accent: coverAccent, onAccent: onAccentFor(coverAccent));
@@ -28,7 +37,20 @@ ThemeData buildNocTheme(
         surface: palette.background,
         onSurface: palette.textPrimary,
         onSurfaceVariant: palette.textSecondary,
-        outlineVariant: palette.glassBorder,
+        outline: palette.textSecondary,
+        outlineVariant: dark
+            ? const Color(0xFF38383A)
+            : const Color(0xFFC6C6C8),
+        surfaceContainerLowest: palette.background,
+        surfaceContainerLow: palette.glassSolid,
+        surfaceContainer: palette.glassSolid,
+        surfaceContainerHigh: dark
+            ? const Color(0xFF2C2C2E)
+            : palette.glassSolid,
+        surfaceContainerHighest: dark
+            ? const Color(0xFF3A3A3C)
+            : const Color(0xFFE5E5EA),
+        surfaceTint: Colors.transparent,
       );
 
   return ThemeData(
@@ -37,12 +59,17 @@ ThemeData buildNocTheme(
     colorScheme: scheme,
     scaffoldBackgroundColor: palette.background,
     extensions: [palette],
-    // One typeface across the whole app.
-    fontFamily: FlexType.family,
+    fontFamily: fontFamily,
     textTheme: _textTheme(palette),
-    splashFactory: InkSparkle.splashFactory,
+    splashFactory: NoSplash.splashFactory,
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        for (final platform in TargetPlatform.values)
+          platform: const MornyePageSlide(),
+      },
+    ),
     iconTheme: IconThemeData(color: palette.textPrimary),
-    dividerTheme: DividerThemeData(color: palette.glassBorder, space: 1),
+    dividerTheme: DividerThemeData(color: scheme.outlineVariant, space: 1),
     // Shapes are left to the slider itself, which draws the current
     // Material track and bar-shaped handle.
     sliderTheme: SliderThemeData(
@@ -55,6 +82,8 @@ ThemeData buildNocTheme(
       behavior: SnackBarBehavior.floating,
       backgroundColor: palette.glassSolid,
       contentTextStyle: TextStyle(color: palette.textPrimary),
+      actionTextColor: palette.accent,
+      disabledActionTextColor: palette.textSecondary,
     ),
     // Every menu looks like the Home list's: a solid rounded panel.
     popupMenuTheme: PopupMenuThemeData(
@@ -66,7 +95,11 @@ ThemeData buildNocTheme(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       menuPadding: const EdgeInsets.symmetric(vertical: 12),
       labelTextStyle: WidgetStatePropertyAll(
-        FlexType.bodyLarge.copyWith(fontSize: 16, color: palette.textPrimary),
+        TextStyle(
+          fontFamily: fontFamily,
+          fontSize: 16,
+          color: palette.textPrimary,
+        ),
       ),
     ),
   );

@@ -250,7 +250,8 @@ class AudioPlayer {
     bool useLazyPreparation = true,
     ShuffleOrder? shuffleOrder,
     int maxSkipsOnError = 0,
-  })  : _id = _generateId(),
+    bool forMixing = false,
+  })  : _id = forMixing ? 'mix-${_generateId()}' : _generateId(),
         _userAgent = userAgent,
         _androidApplyAudioAttributes =
             androidApplyAudioAttributes && _isAndroid(),
@@ -900,6 +901,78 @@ class AudioPlayer {
     }
     loadRequest.checkInterruption();
     return duration;
+  }
+
+  /// NocTune: what the playing item's audio is, as Android read it from the
+  /// audio itself: its `uri`, `mimeType`, and where known its `sampleRate`,
+  /// `bitDepth` and `bitrate`. Null while that isn't known, and on other
+  /// platforms.
+  Future<Map<String, Object?>?> get audioFormat async {
+    if (!_isAndroid() || _disposed) return null;
+    try {
+      return await MethodChannel('com.ryanheise.just_audio.methods.$_id')
+          .invokeMapMethod<String, Object?>('getAudioFormat');
+    } on MissingPluginException {
+      // Nothing has been loaded yet.
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// NocTune: where playback is, in milliseconds, and when that was on a
+  /// clock all players share. Null until something is loaded. Android only.
+  Future<({int position, int time})?> get clock async {
+    final read = await _nocTune<Map<Object?, Object?>>('getClock');
+    return read == null
+        ? null
+        : (position: read['position']! as int, time: read['time']! as int);
+  }
+
+  /// NocTune: plays in the audio session [id] of another player, whose
+  /// effects then work on both. After something is loaded. Android only.
+  Future<void> joinAudioSession(int id) =>
+      _nocTune<void>('setAudioSessionId', {'id': id});
+
+  /// NocTune: what a player made [forMixing] does to the sound, from not at
+  /// all at 0 to fully at 1 of [wet]. Android only.
+  Future<void> setMixEffect({
+    required bool lowPass,
+    required bool highPass,
+    required bool echo,
+    required double wet,
+  }) =>
+      _nocTune<void>('setMixEffect', {
+        'lowPass': lowPass,
+        'highPass': highPass,
+        'echo': echo,
+        'wet': wet,
+      });
+
+  Future<T?> _nocTune<T>(String method, [Object? arguments]) async {
+    if (!_isAndroid() || _disposed) return null;
+    try {
+      return await MethodChannel('com.ryanheise.just_audio.methods.$_id')
+          .invokeMethod<T>(method, arguments);
+    } on MissingPluginException {
+      // Nothing has been loaded yet.
+      return null;
+    }
+  }
+
+  /// NocTune: whether playback pauses where the playing item ends, with none
+  /// of the next one heard. A native player made later doesn't know it.
+  /// Android only.
+  Future<void> setPauseAtEndOfMediaItems(bool enabled) async {
+    if (!_isAndroid() || _disposed) return;
+    try {
+      await MethodChannel('com.ryanheise.just_audio.methods.$_id')
+          .invokeMethod<void>('setPauseAtEndOfMediaItems', {
+        'enabled': enabled,
+      });
+    } on MissingPluginException {
+      // Nothing has been loaded yet.
+    }
   }
 
   /// Starts loading the playlist and returns the audio duration of the initial

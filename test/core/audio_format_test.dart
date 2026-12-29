@@ -89,20 +89,24 @@ void main() {
       dateModified: DateTime(2026),
     );
 
-    test('lossless files give the codec with bit depth and sample rate', () {
-      expect(
-        qualityBadgeLabel(track('flac', rate: 96000, depth: 24), atmos: false),
-        'FLAC 24/96',
+    test('lossless files say so, and hi-res only above CD quality', () {
+      String? label(String codec, {int? rate, int? depth}) => qualityBadgeLabel(
+        track(codec, rate: rate, depth: depth),
+        atmos: false,
       );
+
+      expect(label('flac', rate: 44100, depth: 16), 'Lossless');
+      expect(label('alac', rate: 48000, depth: 24), 'Hi-Res Lossless');
+      expect(label('flac', rate: 96000, depth: 24), 'Hi-Res Lossless');
+      // Nothing is made of what the file doesn't say.
+      expect(label('flac'), 'Lossless');
+    });
+
+    test('a high sample rate alone does not make a lossy file hi-res', () {
       expect(
-        qualityBadgeLabel(track('flac', rate: 44100, depth: 16), atmos: false),
-        'FLAC 16/44.1',
+        qualityBadgeLabel(track('aac', rate: 96000, depth: 24), atmos: false),
+        'AAC',
       );
-      expect(
-        qualityBadgeLabel(track('alac', rate: 48000, depth: 24), atmos: false),
-        'ALAC 24/48',
-      );
-      expect(qualityBadgeLabel(track('flac'), atmos: false), 'FLAC');
     });
 
     test('lossy files give the codec with its bitrate', () {
@@ -125,7 +129,7 @@ void main() {
     });
 
     test('an unknown format claims nothing', () {
-      expect(qualityBadgeLabel(track(null), atmos: false), 'Audio');
+      expect(qualityBadgeLabel(track(null), atmos: false), isNull);
     });
   });
 }

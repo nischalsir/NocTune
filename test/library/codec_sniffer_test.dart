@@ -90,6 +90,18 @@ void main() {
     });
   });
 
+  test('the bit depth of a WAV comes from its header', () {
+    int? depth(String name, List<int> bytes) {
+      final file = File('${temp.path}/$name')..writeAsBytesSync(bytes);
+      return wavBitDepth(file.path);
+    }
+
+    expect(depth('pcm.wav', _wav(1)), 16);
+    expect(depth('extensible.wav', _wav(1, extensible: true)), 16);
+    expect(depth('junk.wav', List.filled(64, 7)), isNull);
+    expect(wavBitDepth('${temp.path}/missing.wav'), isNull);
+  });
+
   test('other extensions pass through unchanged', () {
     expect(sniff('a.mp3', [1, 2, 3]), 'mp3');
     expect(sniff('a.opus', [1, 2, 3]), 'opus');
