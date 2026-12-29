@@ -8,13 +8,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import androidx.media3.common.C;
 import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.audio.SonicAudioProcessor;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
-import androidx.media3.exoplayer.audio.ForwardingAudioSink;
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
@@ -113,8 +111,6 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     private Map<String, Object> pendingPlaybackEvent;
     // NocTune: for the sleep timer that waits for the end of a song.
     private boolean pauseAtEndOfMediaItems;
-    // NocTune: only for a player that plays the end of a song into the next.
-    private final MixEffectProcessor mixEffect;
 
     private ExoPlayer player;
     private Integer audioSessionId;
@@ -163,7 +159,6 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     ) {
         this.context = applicationContext;
         this.rawAudioEffects = rawAudioEffects;
-        this.mixEffect = id.startsWith("mix-") ? new MixEffectProcessor() : null;
         this.offloadSchedulingEnabled = offloadSchedulingEnabled != null ? offloadSchedulingEnabled : false;
         this.useLazyPreparation = useLazyPreparation;
 
@@ -612,31 +607,6 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 if (player != null) player.setPauseAtEndOfMediaItems(pauseAtEndOfMediaItems);
                 result.success(null);
                 break;
-            // NocTune: where playback is and when that was, so that two
-            // players can be told apart to the millisecond.
-            case "getClock":
-                result.success(player == null ? null : mapOf(
-                    "position", player.getCurrentPosition(),
-                    "time", SystemClock.elapsedRealtime()
-                ));
-                break;
-            // NocTune: the equaliser of one player then shapes both.
-            case "setAudioSessionId":
-                ensurePlayerInitialized();
-                player.setAudioSessionId((Integer) call.argument("id"));
-                result.success(null);
-                break;
-            case "setMixEffect":
-                if (mixEffect != null) {
-                    mixEffect.set(
-                        (Boolean) call.argument("lowPass"),
-                        (Boolean) call.argument("highPass"),
-                        (Boolean) call.argument("echo"),
-                        ((Number) call.argument("wet")).floatValue()
-                    );
-                }
-                result.success(null);
-                break;
             // NocTune: for the player's quality label.
             case "getAudioFormat":
                 result.success(getAudioFormat());
@@ -872,7 +842,6 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     private DefaultRenderersFactory createNocTuneRenderersFactory() {
         final boolean ffmpeg = NocTuneAudioConfig.ffmpeg;
         final int outputRate = NocTuneAudioConfig.outputSampleRateHz;
-        if (mixEffect != null) return createMixRenderersFactory(ffmpeg, outputRate);
         DefaultRenderersFactory factory = outputRate <= 0
             ? new DefaultRenderersFactory(context)
             : new DefaultRenderersFactory(context) {
@@ -895,37 +864,6 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             // ExoPlayer's own speed and pitch change works on 16-bit audio
             // only and is left out for float output, where Android's does it.
             .setEnableAudioTrackPlaybackParams(ffmpeg && outputRate <= 0);
-    }
-
-    // NocTune: the effects of a mix work on 16-bit audio. What the encoder put
-    // before the song is kept, as a player that starts within the song would
-    // otherwise cut it out there.
-    private DefaultRenderersFactory createMixRenderersFactory(boolean ffmpeg, int outputRate) {
-        return new DefaultRenderersFactory(context) {
-            @Override
-            protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
-                AudioProcessor[] processors = {mixEffect};
-                if (outputRate > 0) {
-                    SonicAudioProcessor resampler = new SonicAudioProcessor();
-                    resampler.setOutputSampleRateHz(outputRate);
-                    processors = new AudioProcessor[] {mixEffect, resampler};
-                }
-                return new ForwardingAudioSink(new DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(processors)
-                    .build()) {
-                    @Override
-                    public void configure(Format format, int bufferSize, int[] channels) throws ConfigurationException {
-                        super.configure(
-                            format.buildUpon().setEncoderDelay(0).setEncoderPadding(0).build(),
-                            bufferSize,
-                            channels
-                        );
-                    }
-                };
-            }
-        }.setExtensionRendererMode(ffmpeg
-            ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-            : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF);
     }
 
     private void ensurePlayerInitialized() {

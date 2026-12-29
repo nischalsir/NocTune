@@ -31,13 +31,11 @@ class MornyePlayerQueue extends StatefulWidget {
     required this.shuffling,
     required this.repeat,
     required this.autoplay,
-    required this.autoMix,
     required this.cover,
     required this.actions,
     required this.onShuffle,
     required this.onRepeat,
     required this.onAutoplay,
-    required this.onAutoMix,
     required this.onSelected,
     required this.onRemoved,
     required this.onMoved,
@@ -52,9 +50,6 @@ class MornyePlayerQueue extends StatefulWidget {
 
   /// Whether songs from the library follow the last one chosen.
   final bool autoplay;
-
-  /// Whether songs are blended into each other.
-  final bool autoMix;
   final Widget Function(MediaItem item, double size) cover;
 
   /// What the menu beside the title offers.
@@ -62,9 +57,6 @@ class MornyePlayerQueue extends StatefulWidget {
   final VoidCallback onShuffle;
   final VoidCallback onRepeat;
   final VoidCallback onAutoplay;
-
-  /// Null where songs can't be blended.
-  final VoidCallback? onAutoMix;
 
   /// These take places in the whole queue.
   final ValueChanged<int> onSelected;
@@ -189,15 +181,6 @@ class _MornyePlayerQueueState extends State<MornyePlayerQueue> {
                       selected: widget.autoplay,
                       onPressed: widget.onAutoplay,
                     ),
-                    if (widget.onAutoMix case final onAutoMix?) ...[
-                      const SizedBox(width: 12),
-                      _ModeButton(
-                        icon: CupertinoIcons.arrow_merge,
-                        label: widget.autoMix ? 'AutoMix on' : 'AutoMix off',
-                        selected: widget.autoMix,
-                        onPressed: onAutoMix,
-                      ),
-                    ],
                   ],
                 ),
                 Padding(

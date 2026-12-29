@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -760,7 +759,9 @@ class _DownloadButton extends ConsumerWidget {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('Download failed: ${extensionError(e)}')));
+        ..showSnackBar(
+          SnackBar(content: Text('Download failed: ${extensionError(e)}')),
+        );
     }
   }
 
@@ -851,9 +852,9 @@ class _QueuePanel extends ConsumerWidget {
       for (final index in order.skip(at + 1))
         (index: index, item: queue[index]),
     ];
-    final (autoplay, autoMix, locked) = ref.watch(
+    final (autoplay, locked) = ref.watch(
       playbackOptionsProvider.select(
-        (options) => (options.autoplay, options.autoMix, options.queueLocked),
+        (options) => (options.autoplay, options.queueLocked),
       ),
     );
     // Only the library's own tracks can be in a playlist.
@@ -874,12 +875,6 @@ class _QueuePanel extends ConsumerWidget {
       onAutoplay: () => ref
           .read(playbackOptionsProvider.notifier)
           .change((options) => options.copyWith(autoplay: !autoplay)),
-      autoMix: autoMix,
-      onAutoMix: defaultTargetPlatform != TargetPlatform.android
-          ? null
-          : () => ref
-                .read(playbackOptionsProvider.notifier)
-                .change((options) => options.copyWith(autoMix: !autoMix)),
       cover: (item, size) =>
           Artwork(path: artUriToPathOrUrl(item.artUri), size: size, radius: 0),
       actions: [

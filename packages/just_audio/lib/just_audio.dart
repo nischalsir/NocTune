@@ -250,8 +250,7 @@ class AudioPlayer {
     bool useLazyPreparation = true,
     ShuffleOrder? shuffleOrder,
     int maxSkipsOnError = 0,
-    bool forMixing = false,
-  })  : _id = forMixing ? 'mix-${_generateId()}' : _generateId(),
+  })  : _id = _generateId(),
         _userAgent = userAgent,
         _androidApplyAudioAttributes =
             androidApplyAudioAttributes && _isAndroid(),
@@ -919,35 +918,6 @@ class AudioPlayer {
       return null;
     }
   }
-
-  /// NocTune: where playback is, in milliseconds, and when that was on a
-  /// clock all players share. Null until something is loaded. Android only.
-  Future<({int position, int time})?> get clock async {
-    final read = await _nocTune<Map<Object?, Object?>>('getClock');
-    return read == null
-        ? null
-        : (position: read['position']! as int, time: read['time']! as int);
-  }
-
-  /// NocTune: plays in the audio session [id] of another player, whose
-  /// effects then work on both. After something is loaded. Android only.
-  Future<void> joinAudioSession(int id) =>
-      _nocTune<void>('setAudioSessionId', {'id': id});
-
-  /// NocTune: what a player made [forMixing] does to the sound, from not at
-  /// all at 0 to fully at 1 of [wet]. Android only.
-  Future<void> setMixEffect({
-    required bool lowPass,
-    required bool highPass,
-    required bool echo,
-    required double wet,
-  }) =>
-      _nocTune<void>('setMixEffect', {
-        'lowPass': lowPass,
-        'highPass': highPass,
-        'echo': echo,
-        'wet': wet,
-      });
 
   Future<T?> _nocTune<T>(String method, [Object? arguments]) async {
     if (!_isAndroid() || _disposed) return null;

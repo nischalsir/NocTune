@@ -90,7 +90,7 @@ List<List<SettingsDestination>> settingsCatalog({
         'Dolby Atmos',
         'Volume levelling',
         'Autoplay from your library',
-        if (android) ...['AutoMix', 'Play when headphones or a car connect'],
+        if (android) 'Play when headphones or a car connect',
         'Full screen cover',
         'Wave seek bar',
         if (android) 'Stop when cleared from recents',

@@ -9,6 +9,26 @@ Release channels:
 - **Pre-release**: passes the automated checks, not yet confirmed on a device.
 - **Stable**: also confirmed on a real device.
 
+## 2.4.0 (build 35) - 2026-12-29
+
+Passes the automated checks; not run on a phone before publishing. Both APKs
+carry version code `2035`. There was no public 2.3.2; its changes are here.
+
+### Removed
+
+- AutoMix, with its settings and its button in the queue. Each song plays to
+  its end, then the next one starts. Settings kept from it, also in older
+  backups, are ignored.
+
+### Fixed
+
+- Download verification, for the `HTTP 403: Forbidden` after pasting the
+  code. It has not been confirmed with a real verification yet.
+  - The generated `install_id` is saved to `signed_session.json` before
+    `/bootstrap` is called, so `/session/exchange` sends the same installation
+    ID instead of a new random one on every attempt.
+  - The `install_id` is kept when a signed session is cleared.
+
 ## 2.3.1 (build 33) - 2026-12-29
 
 Pre-release bringing interactive download verification back on top of 2.3.0,

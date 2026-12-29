@@ -15,7 +15,6 @@ import '../../playback/tempo_sheet.dart';
 import '../../playback/volume_leveller.dart';
 import '../settings_controller.dart';
 import '../settings_page_frame.dart';
-import 'auto_mix_rows.dart';
 import 'autoplay_rows.dart';
 import 'statistics_page.dart';
 
@@ -165,16 +164,6 @@ class PlaybackPage extends ConsumerWidget {
               onChanged: (value) =>
                   change((options) => options.copyWith(autoplay: value)),
             ),
-            if (android)
-              SettingsSwitchItem(
-                title: 'AutoMix',
-                subtitle:
-                    'Blend one song on this phone into the next, on the beat '
-                    'where the beats match, else with a crossfade',
-                value: options.autoMix,
-                onChanged: (value) =>
-                    change((options) => options.copyWith(autoMix: value)),
-              ),
             SettingsSwitchItem(
               title: 'No duplicates in queue',
               subtitle: 'A song added again moves instead of playing twice',
@@ -193,10 +182,6 @@ class PlaybackPage extends ConsumerWidget {
         ),
         const SettingsSectionHeader('Autoplay learning'),
         const AutoplayLearningRows(),
-        if (android && options.autoMix) ...[
-          const SettingsSectionHeader('Mix transitions'),
-          SettingsGroup(children: autoMixRows(context, options, change)),
-        ],
         if (android) ...[
           const SettingsSectionHeader('Headphones'),
           SettingsGroup(

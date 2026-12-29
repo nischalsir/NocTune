@@ -8,13 +8,10 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../data/models/track.dart';
-import '../../third_party/mornye/automix_analyzer.dart';
-import '../../third_party/mornye/automix_options.dart';
 import '../../third_party/mornye/headphone_resume.dart';
 import '../audio_output/audio_output_channel.dart';
 import '../audio_output/audio_output_settings.dart';
 import '../equalizer/equalizer_settings.dart';
-import 'auto_mixer.dart';
 import 'playback_mapping.dart';
 import 'playback_options.dart';
 import 'playing_format.dart';
@@ -81,31 +78,14 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   double _sleepGain = 1;
   double _boostDb = 0;
 
-  /// Blends songs into each other once it can read them.
-  AutoMixer? _mixer;
-  late final _mixing = _Mixing(this);
-  set mixWindows(MixWindowReader read) {
-    if (!Platform.isAndroid) return;
-    _mixer = AutoMixer(_mixing, AutoMixAnalyzer(read));
-    _watchForMix();
-  }
-
-  /// Whether two songs are being blended now.
-  bool get isMixing => _mixer?.isMixing ?? false;
-
-  void _watchForMix() =>
-      _mixer?.watch(_options.value.autoMix && _player.playing);
-
   late final sleepTimer = SleepTimer(
     pause: pause,
     setGain: (gain) {
       _sleepGain = gain;
       unawaited(_applyVolume());
     },
-    setPauseAtEnd: (enabled) {
-      if (enabled) _mixer?.interrupt();
-      unawaited(_player.setPauseAtEndOfMediaItems(enabled));
-    },
+    setPauseAtEnd: (enabled) =>
+        unawaited(_player.setPauseAtEndOfMediaItems(enabled)),
   );
 
   QueueShuffleOrder _shuffleOrder = QueueShuffleOrder();
@@ -187,16 +167,10 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   /// loudness enhancer makes up the difference.
   Future<void> _applyVolume() async {
     final db = _songDb;
-    final tail = _mixing.tail;
-    // The enhancer works on both players of a mix.
-    final boost = math.max(
-      math.max(db, 0.0),
-      tail == null ? 0.0 : _mixing.tailDb,
+    final boost = math.max(db, 0.0);
+    await _player.setVolume(
+      math.pow(10, (db - boost) / 20).toDouble() * _sleepGain,
     );
-    double volume(double db, double part) =>
-        math.pow(10, (db - boost) / 20).toDouble() * _sleepGain * part;
-    unawaited(tail?.setVolume(volume(_mixing.tailDb, _mixing.tailGain)));
-    await _player.setVolume(volume(db, _mixing.gain));
     if (!Platform.isAndroid || boost == _boostDb) return;
     _boostDb = boost;
     await _loudness.setTargetGain(boost);
@@ -270,8 +244,7 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> _applyTempo() async {
     final tempo = _tempoOf(mediaItem.value?.id);
-    final speed = tempo.speed * _mixing.rate;
-    if (_player.speed != speed) await _player.setSpeed(speed);
+    if (_player.speed != tempo.speed) await _player.setSpeed(tempo.speed);
     if (Platform.isAndroid && _player.pitch != tempo.pitchFactor) {
       await _player.setPitch(tempo.pitchFactor);
     }
@@ -281,8 +254,6 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> applyOptions(PlaybackOptions options) async {
     final before = _options.value;
     _options.value = options;
-    if (before.tempo != options.tempo) _mixer?.interrupt();
-    if (before.autoMix != options.autoMix) _watchForMix();
     if (before.headphoneResume != options.headphoneResume) {
       unawaited(
         _headphones.configure(
@@ -302,7 +273,6 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   /// The songs with a speed and pitch of their own, by where they are.
   Future<void> applySongTempos(Map<String, PlaybackTempo> tempos) {
     _songTempos = tempos;
-    _mixer?.interrupt();
     return _applyTempo();
   }
 
@@ -321,7 +291,6 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     AudioOutputSettings settings, {
     bool reload = true,
   }) => _applyingOutput = _applyingOutput.then((_) async {
-    _mixer?.interrupt();
     await _audioOutput.configure(settings);
     if (reload) await _rebuildPlayer();
   });
@@ -340,7 +309,6 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
           (at) => at != null && at < items.length && items[at].id == id,
         );
         if (held) {
-          _mixer?.interrupt();
           await _rebuildPlayer(meanwhile: work);
         } else {
           await work();
@@ -418,7 +386,6 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.playbackEventStream.listen((_) => _broadcastState());
     _player.playingStream.listen((playing) {
       _broadcastState();
-      _watchForMix();
       _stoppedAt = playing ? null : DateTime.now();
       if (playing) _headphones.cancel();
       if (!playing) unawaited(_restAfterSong());
@@ -563,7 +530,6 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   }) async {
     if (tracks.isEmpty) return;
     final items = tracks.map(mediaItemFromTrack).toList();
-    _mixer?.interrupt();
     dismissedAutoplay.clear();
     queue.add(items);
     mediaItem.add(items[index]);
@@ -712,7 +678,6 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Stops playback and empties the queue, which also dismisses the
   /// mini-player. Used when the user swipes the player away.
   Future<void> clearQueue() async {
-    _mixer?.interrupt();
     queue.add(const []);
     mediaItem.add(null);
     await _player.clearAudioSources();
@@ -733,7 +698,6 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> skipToQueueItem(int index) async {
-    _mixer?.interrupt();
     onListenerMove?.call(ListenerMove.skip);
     await _player.seek(Duration.zero, index: index);
     await _player.play();
@@ -752,13 +716,11 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> seek(Duration position) {
-    _mixer?.interrupt();
     return _player.seek(position);
   }
 
   @override
   Future<void> skipToNext() async {
-    _mixer?.interrupt();
     final next =
         _relativeIndex(1) ??
         relativeQueueIndex(
@@ -778,7 +740,6 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   /// otherwise goes to the previous one.
   @override
   Future<void> skipToPrevious() async {
-    _mixer?.interrupt();
     final previous = _relativeIndex(-1);
     if (_player.position > const Duration(seconds: 3) || previous == null) {
       onListenerMove?.call(ListenerMove.replay);
@@ -830,154 +791,5 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> onTaskRemoved() async {
     if (!_player.playing || stopWhenCleared()) await stop();
-  }
-}
-
-/// Lets [AutoMixer] have the players of a [NocAudioHandler].
-class _Mixing implements MixHost {
-  _Mixing(this._handler);
-
-  final NocAudioHandler _handler;
-  AudioPlayer get _player => _handler._player;
-
-  /// Plays the end of a song while the next one is already on.
-  AudioPlayer? tail;
-
-  /// How loud the song it plays is to be.
-  double tailDb = 0;
-  double gain = 1;
-  double tailGain = 0;
-  double rate = 1;
-
-  @override
-  MixPair? get pair {
-    final options = _handler._options.value;
-    final items = _handler.queue.value;
-    final index = _player.currentIndex;
-    final nextIndex = _handler._relativeIndex(1);
-    final duration = _player.duration;
-    if (!options.autoMix ||
-        !_player.playing ||
-        _player.loopMode == LoopMode.one ||
-        _handler.sleepTimer.state.value.endOfSong ||
-        duration == null ||
-        index == null ||
-        nextIndex == null ||
-        index >= items.length ||
-        nextIndex >= items.length) {
-      return null;
-    }
-    final current = items[index];
-    final next = items[nextIndex];
-    final nextDuration = next.duration;
-    // Only songs on the phone: one from the internet would be fetched again.
-    if (current.id == next.id ||
-        !_isHere(current) ||
-        !_isHere(next) ||
-        nextDuration == null ||
-        _handler._tempoOf(current.id) != _handler._tempoOf(next.id) ||
-        options.albumsStraight && continuesAlbum(current, next)) {
-      return null;
-    }
-    return (
-      outgoing: (uri: current.id, duration: duration),
-      incoming: (uri: next.id, duration: nextDuration),
-    );
-  }
-
-  static bool _isHere(MediaItem item) {
-    final uri = Uri.tryParse(item.id);
-    return uri != null && (uri.isScheme('file') || uri.isScheme('content'));
-  }
-
-  @override
-  AutoMixOptions get mixOptions => _handler._options.value.mix;
-
-  @override
-  bool get limitGain =>
-      _handler._boostDb > 0 || (_handler._equalizerSettings?.enabled ?? false);
-
-  @override
-  double get speed => _handler._tempoOf(_handler.mediaItem.value?.id).speed;
-
-  @override
-  Duration get position => _player.position;
-
-  @override
-  Future<MixClock?> get clock => _player.clock;
-
-  @override
-  Future<MixClock?> get tailClock async => tail?.clock;
-
-  @override
-  Future<void> openTail(String uri, Duration position) async {
-    final player = tail = AudioPlayer(
-      handleInterruptions: false,
-      handleAudioSessionActivation: false,
-      forMixing: true,
-    );
-    tailDb = _handler._songDb;
-    tailGain = 0;
-    final tempo = _handler._tempoOf(uri);
-    await player.setVolume(0);
-    await player.setSpeed(tempo.speed);
-    await player.setPitch(tempo.pitchFactor);
-    await player.setAudioSource(
-      AudioSource.uri(Uri.parse(uri)),
-      initialPosition: position,
-    );
-    final session = _player.androidAudioSessionId;
-    if (session != null) await player.joinAudioSession(session);
-  }
-
-  @override
-  void playTail() => unawaited(tail?.play());
-
-  @override
-  Future<void> setTailSpeed(double factor) async =>
-      tail?.setSpeed(speed * factor);
-
-  @override
-  Future<void> setTailPitch(double factor) async => tail?.setPitch(
-    _handler._tempoOf(_handler.mediaItem.value?.id).pitchFactor * factor,
-  );
-
-  @override
-  Future<void> setTailEffect({
-    required bool lowPass,
-    required bool highPass,
-    required bool echo,
-    required double wet,
-  }) async => tail?.setMixEffect(
-    lowPass: lowPass,
-    highPass: highPass,
-    echo: echo,
-    wet: wet,
-  );
-
-  @override
-  Future<void> closeTail() async {
-    final player = tail;
-    tail = null;
-    await player?.dispose();
-  }
-
-  @override
-  Future<void> setGains({required double main, required double tail}) {
-    gain = main;
-    tailGain = tail;
-    return _handler._applyVolume();
-  }
-
-  @override
-  Future<void> setRate(double rate) {
-    this.rate = rate;
-    return _handler._applyTempo();
-  }
-
-  @override
-  Future<void> advance(Duration position) async {
-    final next = _handler._relativeIndex(1);
-    if (next != null) await _player.seek(position, index: next);
   }
 }

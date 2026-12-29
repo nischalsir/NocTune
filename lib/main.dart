@@ -110,7 +110,6 @@ Future<void> main() async {
     readTags: (uri) => analysis.gainTags(at(uri)),
     measure: (uri) => analysis.loudness(at(uri)),
   );
-  audioHandler.mixWindows = analysis.window;
   unawaited(audioHandler.applySongTempos(SongTempos.load(preferences)));
   unawaited(audioHandler.applySongGains(SongGains.load(preferences)));
   unawaited(audioHandler.applyOptions(PlaybackOptions.load(preferences)));
@@ -126,7 +125,6 @@ Future<void> main() async {
       read: (source, offset, seconds) =>
           analysis.window(source, offset, seconds, rate: songFeatureRate),
       isCharging: analysis.charging,
-      mixing: () => audioHandler.isMixing,
     ),
     recording: () =>
         preferences.getBool(SettingsController.recordListeningKey) ?? true,

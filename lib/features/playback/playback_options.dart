@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/providers.dart';
-import '../../third_party/mornye/automix_options.dart';
 import '../../third_party/mornye/headphone_resume.dart';
 
 /// How fast and how high music plays.
@@ -85,9 +84,6 @@ class PlaybackOptions {
     this.gainDb = 0,
     this.noDuplicates = false,
     this.queueLocked = false,
-    this.autoMix = false,
-    this.albumsStraight = true,
-    this.mix = const AutoMixOptions(),
     this.headphoneResume = HeadphoneResume.off,
     this.tempo = const PlaybackTempo(),
   });
@@ -109,23 +105,6 @@ class PlaybackOptions {
     gainDb: _within(prefs.getDouble(_gainKey), -maxGain, maxGain, 0),
     noDuplicates: prefs.getBool(_noDuplicatesKey) ?? false,
     queueLocked: prefs.getBool(_queueLockedKey) ?? false,
-    autoMix: prefs.getBool(_autoMixKey) ?? false,
-    albumsStraight: prefs.getBool(_albumsStraightKey) ?? true,
-    mix: AutoMixOptions(
-      durationSeconds: autoMixDurationFromJson(prefs.getInt(_mixDurationKey)),
-      effect:
-          AutoMixEffect.values.asNameMap()[prefs.getString(_mixEffectKey)] ??
-          AutoMixEffect.auto,
-      matching:
-          AutoMixMatching.values.asNameMap()[prefs.getString(
-            _mixMatchingKey,
-          )] ??
-          AutoMixMatching.standard,
-      speed: autoMixSpeedFromJson(prefs.getDouble(_mixSpeedKey)),
-      pitchSemitones: autoMixPitchFromJson(prefs.getDouble(_mixPitchKey)),
-      echo: prefs.getBool(_mixEchoKey) ?? false,
-      lowPass: prefs.getBool(_mixLowPassKey) ?? false,
-    ),
     headphoneResume:
         HeadphoneResume.values.asNameMap()[prefs.getString(
           _headphoneResumeKey,
@@ -149,15 +128,6 @@ class PlaybackOptions {
   static const _gainKey = 'playback_gain';
   static const _noDuplicatesKey = 'queue_no_duplicates';
   static const _queueLockedKey = 'queue_locked';
-  static const _autoMixKey = 'auto_mix';
-  static const _albumsStraightKey = 'auto_mix_albums_straight';
-  static const _mixDurationKey = 'auto_mix_duration';
-  static const _mixEffectKey = 'auto_mix_effect';
-  static const _mixMatchingKey = 'auto_mix_matching';
-  static const _mixSpeedKey = 'auto_mix_speed';
-  static const _mixPitchKey = 'auto_mix_pitch';
-  static const _mixEchoKey = 'auto_mix_echo';
-  static const _mixLowPassKey = 'auto_mix_low_pass';
   static const _headphoneResumeKey = 'headphone_resume';
   static const _speedKey = 'playback_speed';
   static const _keepPitchKey = 'playback_keep_pitch';
@@ -176,15 +146,6 @@ class PlaybackOptions {
     _gainKey,
     _noDuplicatesKey,
     _queueLockedKey,
-    _autoMixKey,
-    _albumsStraightKey,
-    _mixDurationKey,
-    _mixEffectKey,
-    _mixMatchingKey,
-    _mixSpeedKey,
-    _mixPitchKey,
-    _mixEchoKey,
-    _mixLowPassKey,
     _headphoneResumeKey,
     _speedKey,
     _keepPitchKey,
@@ -228,15 +189,6 @@ class PlaybackOptions {
   /// Songs can't be dragged or swiped out of their place in the queue.
   final bool queueLocked;
 
-  /// Blend one song into the next.
-  final bool autoMix;
-
-  /// The songs of an album follow each other without a blend.
-  final bool albumsStraight;
-
-  /// How songs are blended.
-  final AutoMixOptions mix;
-
   /// Whether music goes on when headphones connect.
   final HeadphoneResume headphoneResume;
   final PlaybackTempo tempo;
@@ -253,15 +205,6 @@ class PlaybackOptions {
     ..setDouble(_gainKey, gainDb)
     ..setBool(_noDuplicatesKey, noDuplicates)
     ..setBool(_queueLockedKey, queueLocked)
-    ..setBool(_autoMixKey, autoMix)
-    ..setBool(_albumsStraightKey, albumsStraight)
-    ..setInt(_mixDurationKey, mix.durationSeconds)
-    ..setString(_mixEffectKey, mix.effect.name)
-    ..setString(_mixMatchingKey, mix.matching.name)
-    ..setDouble(_mixSpeedKey, mix.speed)
-    ..setDouble(_mixPitchKey, mix.pitchSemitones)
-    ..setBool(_mixEchoKey, mix.echo)
-    ..setBool(_mixLowPassKey, mix.lowPass)
     ..setString(_headphoneResumeKey, headphoneResume.name)
     ..setDouble(_speedKey, tempo.speed)
     ..setBool(_keepPitchKey, tempo.keepPitch)
@@ -279,9 +222,6 @@ class PlaybackOptions {
     double? gainDb,
     bool? noDuplicates,
     bool? queueLocked,
-    bool? autoMix,
-    bool? albumsStraight,
-    AutoMixOptions? mix,
     HeadphoneResume? headphoneResume,
     PlaybackTempo? tempo,
   }) => PlaybackOptions(
@@ -297,9 +237,6 @@ class PlaybackOptions {
     gainDb: gainDb ?? this.gainDb,
     noDuplicates: noDuplicates ?? this.noDuplicates,
     queueLocked: queueLocked ?? this.queueLocked,
-    autoMix: autoMix ?? this.autoMix,
-    albumsStraight: albumsStraight ?? this.albumsStraight,
-    mix: mix ?? this.mix,
     headphoneResume: headphoneResume ?? this.headphoneResume,
     tempo: tempo ?? this.tempo,
   );

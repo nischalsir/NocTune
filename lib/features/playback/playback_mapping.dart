@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -12,9 +10,6 @@ const kBitrateExtra = 'bitrate';
 const kSampleRateExtra = 'sampleRate';
 const kBitDepthExtra = 'bitDepth';
 const kFolderExtra = 'folder';
-const kAlbumArtistExtra = 'albumArtist';
-const kTrackNumberExtra = 'trackNumber';
-const kDiscNumberExtra = 'discNumber';
 
 /// Set on a song autoplay put in the queue.
 const kAutoplayExtra = 'autoplay';
@@ -51,37 +46,8 @@ MediaItem mediaItemFromTrack(Track track) => MediaItem(
     if (track.sampleRate != null) kSampleRateExtra: track.sampleRate,
     if (track.bitDepth != null) kBitDepthExtra: track.bitDepth,
     if (track.folder.isNotEmpty) kFolderExtra: track.folder,
-    kAlbumArtistExtra: ?track.albumArtist,
-    kTrackNumberExtra: ?track.trackNumber,
-    kDiscNumberExtra: ?track.discNumber,
   },
 );
-
-/// Whether [next] is the song after [current] on one album: the next track of
-/// the disc or the first of the next.
-bool continuesAlbum(MediaItem current, MediaItem next) {
-  // From Mornye. See lib/third_party/mornye/LICENSE. Changed for NocTune.
-  int number(MediaItem item, String key) => (item.extras?[key] as int?) ?? 0;
-  String albumOf(MediaItem item) {
-    final artist = (item.extras?[kAlbumArtistExtra] as String?)?.trim() ?? '';
-    final album = (item.album ?? '').trim();
-    return album.isEmpty
-        ? ''
-        : '$album|${artist.isEmpty ? item.artist : artist}'.toLowerCase();
-  }
-
-  final track = number(current, kTrackNumberExtra);
-  final nextTrack = number(next, kTrackNumberExtra);
-  final album = albumOf(current);
-  if (track <= 0 || nextTrack <= 0 || album.isEmpty || album != albumOf(next)) {
-    return false;
-  }
-  // An untagged disc is the first.
-  final disc = math.max(1, number(current, kDiscNumberExtra));
-  final nextDisc = math.max(1, number(next, kDiscNumberExtra));
-  if (nextDisc == disc) return nextTrack == track + 1;
-  return nextDisc == disc + 1 && nextTrack == 1;
-}
 
 bool isAutoplay(MediaItem item) => item.extras?[kAutoplayExtra] == true;
 

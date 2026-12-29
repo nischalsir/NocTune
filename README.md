@@ -8,11 +8,11 @@ needs no account and shows no ads.
 
 ## Download
 
-**Latest version: 2.3.1** ([what's new](CHANGELOG.md))
+**Latest version: 2.4.0** ([what's new](CHANGELOG.md))
 
-- [NocTune-v2.3.1-arm64-v8a.apk](https://github.com/nischalsir/NocTune/releases/download/v2.3.1/NocTune-v2.3.1-arm64-v8a.apk):
+- [NocTune-v2.4.0-arm64-v8a.apk](https://github.com/nischalsir/NocTune/releases/download/v2.4.0/NocTune-v2.4.0-arm64-v8a.apk):
   for almost every phone, and the smaller download.
-- [NocTune-v2.3.1-universal.apk](https://github.com/nischalsir/NocTune/releases/download/v2.3.1/NocTune-v2.3.1-universal.apk):
+- [NocTune-v2.4.0-universal.apk](https://github.com/nischalsir/NocTune/releases/download/v2.4.0/NocTune-v2.4.0-universal.apk):
   if the other one does not install.
 
 It installs over an earlier version and keeps your library, playlists and
@@ -42,7 +42,7 @@ settings. Older versions are on the [Releases](../../releases) page.
   label for the audio format. Pull the mini-player up to open it; swipe
   sideways to change the track.
 - **Playback:** autoplay, a sleep timer, speed and pitch, volume levelling,
-  a volume for each song, and AutoMix, which blends one song into the next.
+  and a volume for each song.
 - **Lyrics:** time-synced lyrics that fill word by word, and lyric cards to
   share.
 - **Search:** your library and online sources in one place, with pasted links

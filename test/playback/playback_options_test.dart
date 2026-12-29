@@ -10,7 +10,6 @@ import 'package:noctune/features/playback/autoplay.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
 import 'package:noctune/features/playback/playback_mapping.dart';
 import 'package:noctune/features/playback/playback_options.dart';
-import 'package:noctune/third_party/mornye/automix_options.dart';
 import 'package:noctune/features/playback/queue_shuffle_order.dart';
 import 'package:noctune/features/playback/sleep_timer.dart';
 import 'package:noctune/features/playback/volume_leveller.dart';
@@ -357,24 +356,12 @@ void main() {
       gainDb: 3,
       noDuplicates: true,
       queueLocked: true,
-      autoMix: true,
-      albumsStraight: false,
-      mix: AutoMixOptions(
-        durationSeconds: 12,
-        effect: AutoMixEffect.echo,
-        matching: AutoMixMatching.more,
-      ),
     ).save(prefs);
 
     final read = PlaybackOptions.load(prefs);
     expect(read.gainDb, 3);
     expect(read.noDuplicates, isTrue);
     expect(read.queueLocked, isTrue);
-    expect(read.autoMix, isTrue);
-    expect(read.albumsStraight, isFalse);
-    expect(read.mix.durationSeconds, 12);
-    expect(read.mix.effect, AutoMixEffect.echo);
-    expect(read.mix.matching, AutoMixMatching.more);
 
     await prefs.setString('song_gains', '{"a":40,"b":-2.0}');
     expect(SongGains.load(prefs), {'a': 12, 'b': -2});

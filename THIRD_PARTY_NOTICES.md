@@ -70,10 +70,9 @@ timer, the volume levelling and the speed and pitch controls (`autoplay.dart`,
 `sleep_timer.dart`, `sleep_timer_sheet.dart`, `volume_leveller.dart` and
 `tempo_sheet.dart` in `lib/features/playback/`), the smart playlist editor
 (`smart_playlist_editor.dart` and `smart_rule_sheet.dart` in
-`lib/features/library/`), what autoplay learns, AutoMix, the songs' own volume
-and tempo (`autoplay_learning.dart`, `auto_mixer.dart`, `gain_sheet.dart`,
-`song_bpm.dart`, `bpm_controls.dart` and part of `playback_mapping.dart` in
-`lib/features/playback/`, and `auto_mix_rows.dart` and `autoplay_rows.dart` in
+`lib/features/library/`), what autoplay learns, the songs' own volume
+and tempo (`autoplay_learning.dart`, `gain_sheet.dart`, `song_bpm.dart` and
+`bpm_controls.dart` in `lib/features/playback/`, and `autoplay_rows.dart` in
 `lib/features/settings/pages/`), sharing, the cover viewer and the lyrics card
 (`share.dart` and `cover_viewer.dart` in `lib/features/library/`, and
 `lib/features/lyrics/lyrics_share_screen.dart`), the song info editor

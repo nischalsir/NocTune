@@ -167,7 +167,6 @@ void main() {
           return _sine(440, source.contains('quiet') ? 0 : 0.5, seconds: 5);
         },
         isCharging: () async => charging,
-        mixing: () => false,
         store: kept,
         stamp: (source) async =>
             source.contains('gone') ? null : (size: 1, modified: 1),
@@ -222,7 +221,6 @@ void main() {
           return _sine(440, 0.5, seconds: 5);
         },
         isCharging: () async => false,
-        mixing: () => false,
         store: await store(),
         stamp: (_) async => (size: 1, modified: 1),
         wait: (delay) => delay == const Duration(seconds: 20)
@@ -270,7 +268,6 @@ void main() {
           librarySongs: () async => const [],
           read: (_, _, _) async => null,
           isCharging: () async => false,
-          mixing: () => false,
           store: await store(),
         ),
         recording: () => recording,

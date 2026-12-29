@@ -3,12 +3,10 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in this folder. Changed for NocTune:
-// only the imports.
+// only the finding of the beat, which describes a song for autoplay.
 
 import 'dart:math' as math;
 import 'dart:typed_data';
-
-import 'automix_options.dart';
 
 /// A local beat grid, measured in seconds within the decoded audio window.
 class AutoMixBeatGrid {
@@ -17,33 +15,12 @@ class AutoMixBeatGrid {
     required this.phase,
     required this.confidence,
     required this.firstSound,
-    this.confirmed = false,
   });
 
   final double bpm;
   final double phase;
   final double confidence;
   final double firstSound;
-
-  /// A second window of the song repeated this tempo and these beats.
-  final bool confirmed;
-
-  bool get _inRange => bpm >= 60 && bpm <= 180;
-
-  /// Certain enough on its own to mix on its beats.
-  bool get reliable => confidence >= 0.55 && _inRange;
-
-  /// Certain enough at [matching] to back up another window of the song.
-  bool confirms(AutoMixMatching matching) =>
-      confidence >= matching.confirmedConfidence && _inRange;
-
-  /// Certain enough at [matching], which also takes a less certain grid
-  /// that is [confirmed].
-  bool reliableFor(AutoMixMatching matching) =>
-      reliable || confirmed && confirms(matching);
-  double get period => 60 / bpm;
-  double beatAtOrAfter(double seconds) =>
-      phase + ((seconds - phase) / period).ceil() * period;
 }
 
 /// Bounded, original onset/autocorrelation detector. Runs in an isolate on
@@ -218,163 +195,5 @@ AutoMixBeatGrid analyzeAutoMixPcm(Uint8List pcm) {
     phase: bestPhase / framesPerSecond,
     confidence: math.min(bestScore, coverage),
     firstSound: firstSound,
-  );
-}
-
-enum AutoMixFallbackReason {
-  crossfadePreset,
-  analysisUnavailable,
-  unreliableBeats,
-  incompatibleTempo,
-  longIntro,
-  alignmentUnverified,
-  effectTempo,
-}
-
-class AutoMixPlan {
-  const AutoMixPlan({
-    required this.start,
-    required this.incomingStart,
-    required this.duration,
-    required this.rate,
-    required this.beatMatched,
-    this.fallbackReason,
-    this.assisted = false,
-    this.beatPeriod = Duration.zero,
-  });
-
-  final Duration start;
-  final Duration incomingStart;
-  final Duration duration;
-  final double rate;
-  final bool beatMatched;
-  final AutoMixFallbackReason? fallbackReason;
-  final bool assisted;
-  final Duration beatPeriod;
-
-  AutoMixPlan withoutBeatMatching() => AutoMixPlan(
-    start: start,
-    incomingStart: incomingStart,
-    duration: duration,
-    rate: 1,
-    beatMatched: false,
-    fallbackReason: AutoMixFallbackReason.alignmentUnverified,
-  );
-
-  static AutoMixPlan? create({
-    required Duration outgoingDuration,
-    required Duration incomingDuration,
-    AutoMixBeatGrid? outro,
-    AutoMixBeatGrid? intro,
-    double outroOffset = 0,
-    AutoMixOptions options = const AutoMixOptions(),
-  }) {
-    final end = outgoingDuration.inMicroseconds / 1e6;
-    final nextLength = incomingDuration.inMicroseconds / 1e6;
-    if (end < 20 || nextLength < 20) return null;
-    final manualDuration = options.safeDurationSeconds;
-    final maximum = math.min(60.0, math.min(end / 2, nextLength / 2));
-    var fade = (manualDuration == 0 ? 5.0 : manualDuration.toDouble()).clamp(
-      3.0,
-      maximum,
-    );
-    var start = end - fade;
-    var incomingStart = 0.0;
-    var rate = 1.0;
-    var matched = false;
-    AutoMixFallbackReason? fallbackReason;
-    if (options.effect == AutoMixEffect.crossfade) {
-      fallbackReason = AutoMixFallbackReason.crossfadePreset;
-    } else if (options.effectiveSpeed != 1) {
-      fallbackReason = AutoMixFallbackReason.effectTempo;
-    } else if (outro == null || intro == null) {
-      fallbackReason = AutoMixFallbackReason.analysisUnavailable;
-    } else if (!outro.reliableFor(options.matching) ||
-        !intro.reliableFor(options.matching)) {
-      fallbackReason = AutoMixFallbackReason.unreliableBeats;
-    } else {
-      final outgoing = outro;
-      final incoming = intro;
-      final candidates =
-          [
-              0.5,
-              1.0,
-              2.0,
-            ].map((factor) => outgoing.bpm / (incoming.bpm * factor)).toList()
-            ..sort((a, b) => (a - 1).abs().compareTo((b - 1).abs()));
-      final candidate = candidates.first;
-      final firstBeat = incoming.beatAtOrAfter(incoming.firstSound);
-      // The detector measures leading silence, not the length of a musical
-      // intro. A quiet lead-in should not disable an otherwise reliable mix.
-      // Bound the trim so an uncertain/very late onset still uses crossfade.
-      if ((candidate - 1).abs() > options.matching.maxTempoChange) {
-        fallbackReason = AutoMixFallbackReason.incompatibleTempo;
-      } else if (firstBeat > math.min(12, nextLength * 0.1)) {
-        fallbackReason = AutoMixFallbackReason.longIntro;
-      } else {
-        rate = candidate;
-        if (manualDuration == 0) {
-          fade = (8 * outgoing.period).clamp(3.0, math.min(8.0, maximum));
-        }
-        final phase = outroOffset + outgoing.phase;
-        start =
-            phase +
-            ((end - fade - phase) / outgoing.period).floor() * outgoing.period;
-        incomingStart = firstBeat;
-        matched = true;
-      }
-    }
-    return AutoMixPlan(
-      start: Duration(microseconds: (start * 1e6).round()),
-      incomingStart: Duration(microseconds: (incomingStart * 1e6).round()),
-      duration: Duration(microseconds: (fade * 1e6).round()),
-      rate: rate,
-      beatMatched: matched,
-      fallbackReason: fallbackReason,
-      // A measured but uncertain pulse can support a tonal handoff without
-      // authorizing a tempo change or claiming that the beats are aligned.
-      assisted:
-          !matched &&
-          options.effect == AutoMixEffect.auto &&
-          outro != null &&
-          intro != null &&
-          outro.bpm >= 60 &&
-          outro.bpm <= 180 &&
-          intro.bpm >= 60 &&
-          intro.bpm <= 180 &&
-          outro.confidence >= 0.25 &&
-          intro.confidence >= 0.25,
-      beatPeriod: matched
-          ? Duration(microseconds: (outro!.period * 1e6).round())
-          : Duration.zero,
-    );
-  }
-}
-
-/// Equal-power gain ramps; tempo returns gradually after the outgoing song ends.
-({double outgoing, double incoming, double rate, bool complete})
-autoMixEnvelope(
-  Duration elapsed,
-  AutoMixPlan plan, {
-  Duration? fadeDuration,
-  bool limitSummedGain = false,
-}) {
-  final duration = fadeDuration ?? plan.duration;
-  final t = (elapsed.inMicroseconds / duration.inMicroseconds).clamp(0.0, 1.0);
-  final recovery = ((elapsed - duration).inMicroseconds / 8000000).clamp(
-    0.0,
-    1.0,
-  );
-  final smooth = recovery * recovery * (3 - 2 * recovery);
-  final outgoing = math.cos(t * math.pi / 2);
-  final incoming = math.sin(t * math.pi / 2);
-  // Each equalized deck can already be at full scale. Reserve headroom
-  // in the overlap even when their peaks line up.
-  final divisor = limitSummedGain ? math.max(1.0, outgoing + incoming) : 1.0;
-  return (
-    outgoing: outgoing / divisor,
-    incoming: incoming / divisor,
-    rate: plan.rate + (1 - plan.rate) * smooth,
-    complete: recovery >= 1 || (t >= 1 && plan.rate == 1),
   );
 }

@@ -46,7 +46,7 @@ Float32List? describeSong(List<Uint8List> windows) {
       samples[i] = pcm.getInt16(2 * i, Endian.little) / 32768;
     }
     spectra.addWindow(samples);
-    // The AutoMix beat grid runs at half this rate.
+    // The beat grid runs at half this rate.
     final grid = analyzeAutoMixPcm(_halved(samples));
     if (grid.bpm > 0) tempos.add((grid.bpm, grid.confidence));
   }

@@ -165,23 +165,6 @@ void main() {
       expect(app.preferences.getBool('autoplay'), isTrue);
     });
 
-    testWidgets('AutoMix shows how songs are mixed while it is on', (
-      tester,
-    ) async {
-      await app.pump(tester, const PlaybackPage());
-      expect(find.text('Transition effect'), findsNothing);
-      await tapText(tester, 'AutoMix');
-      expect(app.handler.applied!.autoMix, isTrue);
-      await tapText(tester, 'Automatic duration');
-      expect(app.handler.applied!.mix.durationSeconds, 5);
-      expect(find.text('Mix duration'), findsOneWidget);
-      await tapText(tester, 'Transition effect');
-      await tapText(tester, 'Crossfade');
-      await tester.pump(const Duration(seconds: 1));
-      expect(app.preferences.getString('auto_mix_effect'), 'crossfade');
-      expect(find.text('Beat matching'), findsNothing);
-    });
-
     testWidgets('autoplay may learn, and analyse songs when asked to', (
       tester,
     ) async {

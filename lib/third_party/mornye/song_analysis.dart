@@ -46,14 +46,13 @@ enum _Outcome { analyzed, failed, missing, unavailable, skipped }
 /// Analyzes how each local Library song sounds, once, in the background, so
 /// Autoplay can pick songs that sound like the session. One song at a time,
 /// with rests several times longer than the work, and never while a song has
-/// just started or AutoMix is mixing. The song playing is analyzed soon after
+/// just started. The song playing is analyzed soon after
 /// it starts, on battery too. Everything stays on the device.
 class SongAnalysis {
   SongAnalysis({
     required this._librarySongs,
     required this._read,
     required this._isCharging,
-    required this._mixing,
     SongAnalysisStore? store,
     this._stamp = _stampOf,
     this._wait = _delay,
@@ -64,7 +63,6 @@ class SongAnalysis {
   final Future<List<SongAnalysisLibrarySong>> Function() _librarySongs;
   final Future<SongFileStamp?> Function(String) _stamp;
   final Future<bool> Function() _isCharging;
-  final bool Function() _mixing;
   final Future<void> Function(Duration) _wait;
 
   static const windowSeconds = 24.0;
@@ -97,8 +95,7 @@ class SongAnalysis {
   }
 
   bool get _busy =>
-      _mixing() ||
-      (_sinceChange.isRunning && _sinceChange.elapsed < _currentDelay);
+      _sinceChange.isRunning && _sinceChange.elapsed < _currentDelay;
 
   /// Where the windows start, in seconds, to skip intros. Unknown durations
   /// start past most intros; a short song gets one window from its middle.
@@ -148,9 +145,6 @@ class SongAnalysis {
     bool current() => generation == _currentGeneration && _on;
     unawaited(
       _wait(_currentDelay).then((_) async {
-        while (current() && _mixing()) {
-          await _wait(_busyRecheck);
-        }
         if (current()) await _analyze((source: source, duration: duration));
       }),
     );

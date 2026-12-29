@@ -1518,15 +1518,6 @@ void main() {
       expect(find.text('Autoplay from your library'), findsOneWidget);
     });
 
-    testWidgets('mixes songs into each other once AutoMix is on', (
-      tester,
-    ) async {
-      await open(tester);
-      await tester.tap(find.byTooltip('AutoMix off'));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('AutoMix on'), findsOneWidget);
-    });
-
     testWidgets('what comes next can be cleared', (tester) async {
       final handler = await open(tester, state: PlaybackState(queueIndex: 0));
 

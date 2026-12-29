@@ -485,13 +485,38 @@ class MornyeExtensionRuntime(private val context: Context) {
         }
     }
 
+    private fun writeSignedSessionFile(sessionFile: File, sessionObj: JSONObject) {
+        sessionFile.parentFile?.mkdirs()
+        val tmp = File(sessionFile.parentFile, "${sessionFile.name}.tmp")
+        tmp.writeText(sessionObj.toString(), StandardCharsets.UTF_8)
+        if (!tmp.renameTo(sessionFile)) {
+            sessionFile.writeText(sessionObj.toString(), StandardCharsets.UTF_8)
+            tmp.delete()
+        }
+    }
+
+    private fun clearStoredSignedSession(sessionFile: File) {
+        if (!sessionFile.isFile) return
+        val obj = runCatching {
+            JSONObject(sessionFile.readText(StandardCharsets.UTF_8))
+        }.getOrNull() ?: run {
+            runCatching { sessionFile.delete() }
+            return
+        }
+        val installId = obj.optString("install_id").trim()
+        if (installId.isEmpty()) {
+            runCatching { sessionFile.delete() }
+            return
+        }
+        writeSignedSessionFile(sessionFile, JSONObject().put("install_id", installId))
+    }
+
     /** Removes a signed session so the next download bootstraps afresh. */
     fun clearSession(extId: String): Map<String, Any?> {
         val id = extId.trim()
-        val ext = synchronized(lock) { extensions[id] }
+        synchronized(lock) { extensions[id] }
             ?: throw IllegalArgumentException("Extension not installed: $id")
-        val file = File(File(dataDir, id), "signed_session.json")
-        runCatching { file.delete() }
+        clearStoredSignedSession(File(File(dataDir, id), "signed_session.json"))
         pendingGrants.remove(id)
         pendingChallenges.remove(id)
         if (lastVerificationExtId == id) lastVerificationExtId = null
@@ -3466,7 +3491,7 @@ class MornyeExtensionRuntime(private val context: Context) {
 
             @Suppress("unused")
             fun sessionClear(): String {
-                runCatching { File(extDataDir, "signed_session.json").delete() }
+                clearStoredSignedSession(File(extDataDir, "signed_session.json"))
                 pendingGrants.remove(ext.id)
                 pendingChallenges.remove(ext.id)
                 if (lastVerificationExtId == ext.id) lastVerificationExtId = null
@@ -3496,6 +3521,7 @@ class MornyeExtensionRuntime(private val context: Context) {
                     if (installId.isBlank()) {
                         installId = randomHex(16)
                         sessionObj.put("install_id", installId)
+                        writeSignedSessionFile(sessionFile, sessionObj)
                     }
                     val grant = grantArgument.ifBlank { pendingGrants[ext.id].orEmpty() }.trim()
                     if (grant.isEmpty()) {
@@ -3527,7 +3553,11 @@ class MornyeExtensionRuntime(private val context: Context) {
                         } else {
                             "Verification exchange failed (HTTP ${resp.status})"
                         }
-                        Log.w(TAG, "completeGrant ${ext.id}: status=${resp.status} err=$serverError")
+                        Log.w(
+                            TAG,
+                            "completeGrant ${ext.id}: status=${resp.status} installId=${installId.take(8)} " +
+                                "grantPrefix=${grant.take(3)} grantLen=${grant.length} err=$serverError",
+                        )
                         return JSONObject().put("success", false).put("ok", false)
                             .put("status", resp.status)
                             .put("error", errMsg).toString()
@@ -3537,7 +3567,8 @@ class MornyeExtensionRuntime(private val context: Context) {
                     val sSec = exchanged.optString("session_secret")
                     Log.d(
                         TAG,
-                        "completeGrant ${ext.id}: status=${resp.status} hasSession=${sId.isNotBlank() && sSec.isNotBlank()}",
+                        "completeGrant ${ext.id}: status=${resp.status} installId=${installId.take(8)} " +
+                            "hasSession=${sId.isNotBlank() && sSec.isNotBlank()}",
                     )
                     if (sId.isBlank() || sSec.isBlank()) {
                         return JSONObject().put("success", false).put("ok", false)
@@ -3550,8 +3581,7 @@ class MornyeExtensionRuntime(private val context: Context) {
                     if (exchanged.has("refresh_after")) {
                         sessionObj.put("refresh_after", exchanged.optString("refresh_after"))
                     }
-                    sessionFile.parentFile?.mkdirs()
-                    sessionFile.writeText(sessionObj.toString(), StandardCharsets.UTF_8)
+                    writeSignedSessionFile(sessionFile, sessionObj)
                     pendingGrants.remove(ext.id)
                     pendingChallenges.remove(ext.id)
                     if (lastVerificationExtId == ext.id) lastVerificationExtId = null
@@ -3588,10 +3618,9 @@ class MornyeExtensionRuntime(private val context: Context) {
                     }
                     var installId = sessionObj.optString("install_id")
                     if (installId.isBlank()) {
-                        val rnd = ByteArray(16)
-                        SecureRandom().nextBytes(rnd)
-                        installId = rnd.joinToString("") { "%02x".format(it) }
+                        installId = randomHex(16)
                         sessionObj.put("install_id", installId)
+                        writeSignedSessionFile(sessionFile, sessionObj)
                     }
                     var sessionId = sessionObj.optString("session_id")
                     var sessionSecret = sessionObj.optString("session_secret")
@@ -3652,15 +3681,14 @@ class MornyeExtensionRuntime(private val context: Context) {
                                 sessionObj.put("session_id", sessionId)
                                 sessionObj.put("session_secret", sessionSecret)
                                 sessionObj.put("expires_at", bootJson.optString("expires_at"))
-                                sessionFile.parentFile?.mkdirs()
-                                sessionFile.writeText(sessionObj.toString(), StandardCharsets.UTF_8)
+                                writeSignedSessionFile(sessionFile, sessionObj)
                                 pendingChallenges.remove(ext.id)
                                 if (lastVerificationExtId == ext.id) lastVerificationExtId = null
                                 return true
                             }
                             val (url, state) = verificationFrom(bootJson)
                             bootstrapAuthUrl = url
-                            Log.d(TAG, "bootstrap ${ext.id}: status=${bootResp.status} authUrl=$url")
+                            Log.d(TAG, "bootstrap ${ext.id}: status=${bootResp.status} installId=${installId.take(8)} authUrl=$url")
                             if (url.isNotBlank()) rememberVerification(ext.id, url, state)
                             else verificationAsked.set(true)
                         } else if (bootResp.status in setOf(401, 403, 428)) {
@@ -3669,11 +3697,11 @@ class MornyeExtensionRuntime(private val context: Context) {
                             }.getOrNull()
                             val (url, state) = bodyJson?.let { verificationFrom(it) } ?: ("" to "")
                             bootstrapAuthUrl = url
-                            Log.d(TAG, "bootstrap ${ext.id}: status=${bootResp.status} authUrl=$url")
+                            Log.d(TAG, "bootstrap ${ext.id}: status=${bootResp.status} installId=${installId.take(8)} authUrl=$url")
                             if (url.isNotBlank()) rememberVerification(ext.id, url, state)
                             else verificationAsked.set(true)
                         } else {
-                            Log.w(TAG, "bootstrap ${ext.id}: status=${bootResp.status}")
+                            Log.w(TAG, "bootstrap ${ext.id}: status=${bootResp.status} installId=${installId.take(8)}")
                         }
                         return false
                     }
