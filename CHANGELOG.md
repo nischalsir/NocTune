@@ -9,6 +9,19 @@ Release channels:
 - **Pre-release**: passes the automated checks, not yet confirmed on a device.
 - **Stable**: also confirmed on a real device.
 
+## 2.2.1 (build 30) - 2026-12-29
+
+Download verification for signed-session providers and package integrity checks.
+Both APKs carry version code `2030`.
+
+### Added
+
+- Interactive verification for Amazon, Beatport, Deezer, Qobuz and Tidal
+  downloads: a challenge link opens in the browser and its session-grant
+  callback is exchanged for a signed session, then the download continues.
+- SHA-256 verification for extension downloads from the unified registry and
+  user repositories, plus ZIP CRC checks on installed packages.
+
 ## 2.2.0 (build 29) - 2026-12-29
 
 The whole app has a new look, with many new functions. Published at the

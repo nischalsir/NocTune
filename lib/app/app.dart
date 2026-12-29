@@ -12,6 +12,8 @@ import 'app_shell.dart';
 import 'device_profile.dart';
 import 'status_bar.dart';
 
+final rootNavigatorKey = GlobalKey<NavigatorState>();
+
 class NocTuneApp extends ConsumerWidget {
   const NocTuneApp({super.key});
 
@@ -24,6 +26,7 @@ class NocTuneApp extends ConsumerWidget {
     useSystemFont(settings.systemFont);
     MotionPace.speed = settings.animationSpeed;
     return MaterialApp(
+      navigatorKey: rootNavigatorKey,
       title: 'NocTune',
       debugShowCheckedModeBanner: false,
       theme: buildNocTheme(

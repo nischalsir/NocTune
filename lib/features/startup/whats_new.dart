@@ -6,4 +6,5 @@ const kWhatsNew = <String>[
   'Autoplay, sleep timer, speed and pitch, volume levelling and AutoMix',
   'Identify Song names music playing nearby, and Rewind shows your months in music',
   'Smart playlists, song info editing, a home-screen widget and automatic backups',
+  'Interactive verification for signed-session downloads and checksum verification for extension packages',
 ];

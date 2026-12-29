@@ -11,8 +11,62 @@ class ExtensionChannel {
   const ExtensionChannel();
 
   static const _channel = MethodChannel('noctune/extensions');
+  static const _grantChannel = EventChannel('noctune/session_grant');
 
   bool get isSupported => !kIsWeb && Platform.isAndroid;
+
+  /// Callback URLs delivered to `noctune://session-grant`.
+  Stream<String> get sessionGrantCallbacks => _grantChannel
+      .receiveBroadcastStream()
+      .map((event) => event.toString())
+      .where((event) => event.startsWith('noctune://session-grant'));
+
+  Future<Map<String, String?>> pendingVerification() async {
+    if (!isSupported) return const {};
+    try {
+      final raw = await _channel.invokeMapMethod<String, Object?>(
+        'pendingVerification',
+      );
+      return {
+        'extensionId': raw?['extensionId'] as String?,
+        'authUrl': raw?['authUrl'] as String?,
+      };
+    } on PlatformException {
+      return const {};
+    } on MissingPluginException {
+      return const {};
+    }
+  }
+
+  Future<bool> completeGrant(String extensionId, String grant) async {
+    if (!isSupported) return false;
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'completeGrant',
+        {'extensionId': extensionId, 'grant': grant},
+      );
+      return raw?['success'] == true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<bool> clearSession(String extensionId) async {
+    if (!isSupported) return false;
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'clearSession',
+        {'extensionId': extensionId},
+      );
+      return raw?['success'] == true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
 
   Future<List<InstalledExtension>> init({required String musicDir}) async {
     if (!isSupported) return const [];
