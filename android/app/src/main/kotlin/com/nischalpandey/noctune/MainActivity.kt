@@ -25,11 +25,13 @@ class MainActivity : AudioServiceActivity() {
         super.onCreate(savedInstanceState)
         preferFastestRefreshRate()
         PlayerWidgetBridge.handleIntent(intent)
+        SessionGrantBridge.handle(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         PlayerWidgetBridge.handleIntent(intent)
+        SessionGrantBridge.handle(intent)
     }
 
     // Phones with 90 or 120 Hz screens may otherwise run the app at 60. Ask
@@ -98,6 +100,16 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler(ExtensionChannel(applicationContext))
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/microphone")
             .setStreamHandler(MicrophoneChannel())
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/session_grant")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    SessionGrantBridge.attach { uri -> events?.success(uri) }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    SessionGrantBridge.detach()
+                }
+            })
         val systemVolume = SystemVolumeChannel(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "noctune/system_volume")
             .setMethodCallHandler(systemVolume)
@@ -142,5 +154,37 @@ class MainActivity : AudioServiceActivity() {
         if (editAudio?.onActivityResult(requestCode, resultCode) == true) return
         if (backupFolder?.onActivityResult(requestCode, resultCode, data) == true) return
         super.onActivityResult(requestCode, resultCode, data)
+    }
+}
+
+/** Forwards `noctune://session-grant?...` deep links to Flutter. */
+private object SessionGrantBridge {
+    private var sink: ((String) -> Unit)? = null
+    private var pendingUri: String? = null
+
+    fun attach(callback: (String) -> Unit) {
+        sink = callback
+        val pending = pendingUri
+        if (pending != null) {
+            pendingUri = null
+            callback(pending)
+        }
+    }
+
+    fun detach() {
+        sink = null
+    }
+
+    fun handle(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "noctune" && uri.host == "session-grant") {
+            val raw = uri.toString()
+            val callback = sink
+            if (callback != null) {
+                callback(raw)
+            } else {
+                pendingUri = raw
+            }
+        }
     }
 }

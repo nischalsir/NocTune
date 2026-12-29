@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.util.Base64
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -74,6 +75,17 @@ class MornyeExtensionRuntime(private val context: Context) {
     private val verificationAsked = ThreadLocal<Boolean>()
     private val downloadNotificationSeq = java.util.concurrent.atomic.AtomicInteger(4000)
 
+    companion object {
+        private const val TAG = "MornyeExt"
+        private const val CHALLENGE_TTL_MS = 180_000L
+    }
+
+    private data class PendingChallenge(
+        val authUrl: String,
+        val state: String,
+        val createdAtMs: Long,
+    )
+
     @Volatile
     private var compiledBootstrapScript: org.mozilla.javascript.Script? = null
 
@@ -112,6 +124,9 @@ class MornyeExtensionRuntime(private val context: Context) {
     private val latestRegistryVersions = ConcurrentHashMap<String, String>()
     private val latestRegistryUrls = ConcurrentHashMap<String, String>()
     private val latestRegistrySha256 = ConcurrentHashMap<String, String>()
+    private val pendingChallenges = ConcurrentHashMap<String, PendingChallenge>()
+    private val pendingGrants = ConcurrentHashMap<String, String>()
+    @Volatile private var lastVerificationExtId: String? = null
 
     /** An extension of a repository the user added. */
     private data class OfferedExtension(val version: String, val downloadUrl: String, val sha256: String)
@@ -330,6 +345,158 @@ class MornyeExtensionRuntime(private val context: Context) {
             )
         }
         offeredExtensions = offered
+    }
+
+    private fun freshChallenge(extId: String): PendingChallenge? {
+        val current = pendingChallenges[extId] ?: return null
+        if (System.currentTimeMillis() - current.createdAtMs >= CHALLENGE_TTL_MS) {
+            pendingChallenges.remove(extId, current)
+            return null
+        }
+        return current
+    }
+
+    /** Returns the pending verification challenge for [extensionId] or the last asked one. */
+    fun pendingVerification(extensionId: String? = null): Map<String, String?> {
+        val requested = extensionId?.trim()?.takeIf { it.isNotEmpty() }
+        val id = requested ?: lastVerificationExtId
+        val challenge = id?.let { freshChallenge(it) }
+        return mapOf(
+            "extensionId" to id,
+            "authUrl" to challenge?.authUrl,
+            "state" to challenge?.state,
+        )
+    }
+
+    private fun randomHex(bytes: Int): String {
+        val rnd = ByteArray(bytes)
+        SecureRandom().nextBytes(rnd)
+        return rnd.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun rewriteCallback(
+        url: String,
+        callbackScheme: String,
+        state: String,
+    ): Pair<String, String> {
+        if (url.isBlank()) return "" to state
+        return runCatching {
+            val uri = URI(url)
+            val rawQuery = uri.rawQuery ?: ""
+            val parts = rawQuery.split("&").filter { it.isNotEmpty() }.toMutableList()
+            val preservedState = parts.firstOrNull { it.startsWith("state=") }
+                ?.substringAfter("state=")
+                ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+                .orEmpty()
+            val resolvedState = preservedState.ifBlank { state }
+            val callback = "$callbackScheme://session-grant?cb_version=v2grant&state=$resolvedState"
+            var replaced = false
+            for (i in parts.indices) {
+                if (parts[i].startsWith("cb=") || parts[i].startsWith("callback=") ||
+                    parts[i].startsWith("callback_url=") || parts[i].startsWith("redirect_uri=")
+                ) {
+                    parts[i] = "cb=" + URLEncoder.encode(callback, "UTF-8")
+                    replaced = true
+                }
+            }
+            if (!replaced) parts.add("cb=" + URLEncoder.encode(callback, "UTF-8"))
+            if (preservedState.isEmpty()) parts.add("state=" + URLEncoder.encode(resolvedState, "UTF-8"))
+            URI(uri.scheme, uri.authority, uri.path, parts.joinToString("&"), uri.fragment)
+                .toString() to resolvedState
+        }.getOrDefault(url to state)
+    }
+
+    private fun isSafeHttpsUrl(url: String): Boolean {
+        if (url.isBlank()) return false
+        return runCatching {
+            val uri = URI(url)
+            uri.scheme.equals("https", ignoreCase = true) &&
+                !uri.host.isNullOrBlank() &&
+                uri.userInfo.isNullOrEmpty()
+        }.getOrDefault(false)
+    }
+
+    private fun rememberVerification(extId: String, authUrl: String, state: String) {
+        if (!isSafeHttpsUrl(authUrl)) {
+            Log.w(TAG, "Ignoring unsafe verification URL for $extId")
+            return
+        }
+        Log.d(TAG, "rememberVerification $extId -> $authUrl")
+        pendingChallenges[extId] = PendingChallenge(
+            authUrl = authUrl,
+            state = state,
+            createdAtMs = System.currentTimeMillis(),
+        )
+        lastVerificationExtId = extId
+        verificationAsked.set(true)
+    }
+
+    private fun parseRfc3339Millis(value: String): Long? {
+        val raw = value.trim()
+        if (raw.isEmpty()) return null
+        val normalized = raw
+            .replace(Regex("\\.\\d+"), "")
+            .replace(Regex("([+-]\\d{2}):(\\d{2})$"), "$1$2")
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ssZ",
+        )
+        for (pattern in patterns) {
+            val parsed = runCatching {
+                java.text.SimpleDateFormat(pattern, Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                    isLenient = false
+                }.parse(normalized)?.time
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return null
+    }
+
+    /** Exchanges a verification grant returned by the host's session-grant callback. */
+    fun completeGrant(extId: String, grant: String): Map<String, Any?> {
+        val id = extId.trim()
+        val cleanGrant = grant.trim()
+        require(id.isNotEmpty() && cleanGrant.isNotEmpty()) { "Missing verification grant" }
+        pendingGrants[id] = cleanGrant
+        val ext = synchronized(lock) { extensions[id] }
+            ?: throw IllegalArgumentException("Extension not installed: $id")
+        val result = executeInExtension(ext) { cx, scope, extObj ->
+            val fn = ScriptableObject.getProperty(extObj, "completeGrant") as? RhinoFunction
+            if (fn == null) {
+                mapOf("success" to false, "error" to "Extension has no completeGrant action")
+            } else {
+                jsToKotlin(fn.call(cx, scope, extObj, arrayOf<Any?>(cleanGrant)))
+            }
+        }
+        val resMap = result as? Map<*, *>
+        val ok = resMap?.get("success") as? Boolean ?: false
+        val error = resMap?.get("error")?.toString()?.takeIf { it.isNotBlank() }
+        if (ok) {
+            pendingGrants.remove(id)
+            pendingChallenges.remove(id)
+            if (lastVerificationExtId == id) lastVerificationExtId = null
+            verificationAsked.remove()
+        }
+        return buildMap {
+            put("success", ok)
+            put("extensionId", id)
+            if (error != null) put("error", error)
+        }
+    }
+
+    /** Removes a signed session so the next download bootstraps afresh. */
+    fun clearSession(extId: String): Map<String, Any?> {
+        val id = extId.trim()
+        val ext = synchronized(lock) { extensions[id] }
+            ?: throw IllegalArgumentException("Extension not installed: $id")
+        val file = File(File(dataDir, id), "signed_session.json")
+        runCatching { file.delete() }
+        pendingGrants.remove(id)
+        pendingChallenges.remove(id)
+        if (lastVerificationExtId == id) lastVerificationExtId = null
+        verificationAsked.remove()
+        return mapOf("success" to true, "extensionId" to id)
     }
 
     private fun latestVersionOf(id: String): String =
@@ -2085,6 +2252,7 @@ class MornyeExtensionRuntime(private val context: Context) {
                 )
             }.getOrNull()
             if (fallbackFile != null && fallbackFile.isFile && fallbackFile.length() > 0) {
+                verificationAsked.remove()
                 val finalFile = finalizeDownloadedAudioExtension(fallbackFile, outDir, baseFileName)
                 runCatching {
                     persistTrackMetadataCoverAndLyrics(finalFile, outDir, baseFileName, track, jsMap ?: emptyMap<String, Any?>())
@@ -2103,6 +2271,19 @@ class MornyeExtensionRuntime(private val context: Context) {
                 )
             }
             if (verificationAsked.get() == true) {
+                val challengeUrl = freshChallenge(ext.id)?.authUrl.orEmpty()
+                verificationAsked.remove()
+                if (challengeUrl.isNotBlank()) {
+                    Log.w(TAG, "VERIFY_REQUIRED for ${ext.id} ($challengeUrl)")
+                    val errMsg = "VERIFY_REQUIRED: ${ext.displayName} needs verification"
+                    postDownloadFinishedNotification(
+                        notificationId = notificationId,
+                        title = "Download failed: $title",
+                        subtitle = "Verification required for ${ext.displayName}",
+                        success = false,
+                    )
+                    throw IllegalStateException(errMsg)
+                }
                 val errMsg = "${ext.displayName} needs a verification NocTune doesn't support. " +
                     "Choose another provider."
                 postDownloadFinishedNotification(
@@ -2116,11 +2297,21 @@ class MornyeExtensionRuntime(private val context: Context) {
         }
 
         val resultObj = attempt.getOrElse { err ->
-            val errMsg = "${ext.displayName}: ${err.message}"
+            val askedVerification = verificationAsked.get() == true ||
+                err.message?.contains("VERIFY_REQUIRED", ignoreCase = true) == true ||
+                err.message?.contains("Verification required", ignoreCase = true) == true
+            val hasChallenge = freshChallenge(ext.id)?.authUrl?.isNotBlank() == true
+            verificationAsked.remove()
+            val needsVerification = askedVerification && hasChallenge
+            val errMsg = if (needsVerification) {
+                "VERIFY_REQUIRED: ${ext.displayName} needs verification"
+            } else {
+                "${ext.displayName}: ${err.message}"
+            }
             postDownloadFinishedNotification(
                 notificationId = notificationId,
                 title = "Download failed: $title",
-                subtitle = errMsg,
+                subtitle = if (needsVerification) "Verification required for ${ext.displayName}" else errMsg,
                 success = false,
             )
             throw IllegalStateException(errMsg, err)
@@ -2131,6 +2322,7 @@ class MornyeExtensionRuntime(private val context: Context) {
             is String -> mapOf("success" to true, "file_path" to resultObj)
             else -> null
         } ?: run {
+            verificationAsked.remove()
             val errMsg = "${ext.displayName}: Invalid download response"
             postDownloadFinishedNotification(
                 notificationId = notificationId,
@@ -2144,15 +2336,27 @@ class MornyeExtensionRuntime(private val context: Context) {
         val success = resultMap["success"] as? Boolean
             ?: (resultMap["file_path"] != null || resultMap["filePath"] != null || resultMap["path"] != null)
         if (!success) {
-            val errMsg = "${ext.displayName}: ${resultMap["error_message"] ?: resultMap["errorMessage"] ?: resultMap["error"] ?: "Download failed"}"
+            val askedVerification = resultMap["needsVerification"] == true ||
+                resultMap["error_type"] == "verification_required" ||
+                resultMap["errorType"] == "verification_required" ||
+                verificationAsked.get() == true
+            val hasChallenge = freshChallenge(ext.id)?.authUrl?.isNotBlank() == true
+            verificationAsked.remove()
+            val needsVerification = askedVerification && hasChallenge
+            val errMsg = if (needsVerification) {
+                "VERIFY_REQUIRED: ${ext.displayName} needs verification"
+            } else {
+                "${ext.displayName}: ${resultMap["error_message"] ?: resultMap["errorMessage"] ?: resultMap["error"] ?: "Download failed"}"
+            }
             postDownloadFinishedNotification(
                 notificationId = notificationId,
                 title = "Download failed: $title",
-                subtitle = errMsg,
+                subtitle = if (needsVerification) "Verification required for ${ext.displayName}" else errMsg,
                 success = false,
             )
             throw IllegalStateException(errMsg)
         }
+        verificationAsked.remove()
         val rawPath = (resultMap["file_path"] ?: resultMap["filePath"] ?: resultMap["path"] ?: "").toString()
         val downloadedFile = if (rawPath.isNotBlank() && File(rawPath).isFile) {
             File(rawPath)
@@ -3244,6 +3448,123 @@ class MornyeExtensionRuntime(private val context: Context) {
             }
 
             @Suppress("unused")
+            fun sessionStatus(): String {
+                val sessionObj = runCatching {
+                    JSONObject(File(extDataDir, "signed_session.json").readText(StandardCharsets.UTF_8))
+                }.getOrNull() ?: JSONObject()
+                val expiresAt = parseRfc3339Millis(sessionObj.optString("expires_at"))
+                val expired = expiresAt != null && System.currentTimeMillis() >= expiresAt
+                val authenticated = !expired &&
+                    sessionObj.optString("session_id").isNotBlank() &&
+                    sessionObj.optString("session_secret").isNotBlank()
+                return JSONObject()
+                    .put("authenticated", authenticated)
+                    .put("needsVerification", verificationAsked.get() == true)
+                    .put("auth_url", freshChallenge(ext.id)?.authUrl.orEmpty())
+                    .toString()
+            }
+
+            @Suppress("unused")
+            fun sessionClear(): String {
+                runCatching { File(extDataDir, "signed_session.json").delete() }
+                pendingGrants.remove(ext.id)
+                pendingChallenges.remove(ext.id)
+                if (lastVerificationExtId == ext.id) lastVerificationExtId = null
+                verificationAsked.remove()
+                return JSONObject().put("success", true).put("authenticated", false).toString()
+            }
+
+            @Suppress("unused")
+            fun completeGrantCall(grantArgument: String): String {
+                return try {
+                    val signedCfg = ext.manifestJson.optJSONObject("signedSession")
+                        ?: ext.manifestJson.optJSONObject("signed_session")
+                        ?: JSONObject()
+                    val baseUrl = signedCfg.optString("baseUrl", "https://api.zarz.moe/v2").trimEnd('/')
+                    val appVer = signedCfg.optString("appVersion", "${ext.id}@${ext.version}")
+                    val platform = signedCfg.optString("platform", "extension")
+                    val endpoints = signedCfg.optJSONObject("endpoints")
+                    val exchangeEp = endpoints?.optString("exchange", "/session/exchange") ?: "/session/exchange"
+                    val sessionFile = File(extDataDir, "signed_session.json")
+                    val sessionObj = if (sessionFile.isFile) {
+                        runCatching { JSONObject(sessionFile.readText(StandardCharsets.UTF_8)) }.getOrNull()
+                            ?: JSONObject()
+                    } else {
+                        JSONObject()
+                    }
+                    var installId = sessionObj.optString("install_id")
+                    if (installId.isBlank()) {
+                        installId = randomHex(16)
+                        sessionObj.put("install_id", installId)
+                    }
+                    val grant = grantArgument.ifBlank { pendingGrants[ext.id].orEmpty() }.trim()
+                    if (grant.isEmpty()) {
+                        return JSONObject().put("success", false).put("ok", false)
+                            .put("error", "No pending verification grant").toString()
+                    }
+                    val reqBody = JSONObject()
+                        .put("grant", grant)
+                        .put("install_id", installId)
+                        .put("app_version", appVer)
+                        .put("platform", platform)
+                        .toString()
+                    val resp = httpRequestBytes(
+                        "$baseUrl/${exchangeEp.trimStart('/')}",
+                        "POST",
+                        reqBody.toByteArray(StandardCharsets.UTF_8),
+                        mapOf(
+                            "User-Agent" to "SpotiFLAC-Mobile/$appVer",
+                            "Content-Type" to "application/json",
+                            "Accept" to "application/json",
+                        ),
+                    )
+                    val respText = String(resp.body, StandardCharsets.UTF_8)
+                    val parsed = runCatching { JSONObject(respText) }.getOrNull()
+                    if (resp.status !in 200..299) {
+                        val serverError = parsed?.optString("error")?.takeIf { it.isNotBlank() }
+                        val errMsg = if (serverError != null) {
+                            "Verification exchange failed (HTTP ${resp.status}: $serverError)"
+                        } else {
+                            "Verification exchange failed (HTTP ${resp.status})"
+                        }
+                        Log.w(TAG, "completeGrant ${ext.id}: status=${resp.status} err=$serverError")
+                        return JSONObject().put("success", false).put("ok", false)
+                            .put("status", resp.status)
+                            .put("error", errMsg).toString()
+                    }
+                    val exchanged = parsed ?: JSONObject()
+                    val sId = exchanged.optString("session_id")
+                    val sSec = exchanged.optString("session_secret")
+                    Log.d(
+                        TAG,
+                        "completeGrant ${ext.id}: status=${resp.status} hasSession=${sId.isNotBlank() && sSec.isNotBlank()}",
+                    )
+                    if (sId.isBlank() || sSec.isBlank()) {
+                        return JSONObject().put("success", false).put("ok", false)
+                            .put("status", resp.status)
+                            .put("error", "Verification exchange did not return a session").toString()
+                    }
+                    sessionObj.put("session_id", sId)
+                    sessionObj.put("session_secret", sSec)
+                    sessionObj.put("expires_at", exchanged.optString("expires_at"))
+                    if (exchanged.has("refresh_after")) {
+                        sessionObj.put("refresh_after", exchanged.optString("refresh_after"))
+                    }
+                    sessionFile.parentFile?.mkdirs()
+                    sessionFile.writeText(sessionObj.toString(), StandardCharsets.UTF_8)
+                    pendingGrants.remove(ext.id)
+                    pendingChallenges.remove(ext.id)
+                    if (lastVerificationExtId == ext.id) lastVerificationExtId = null
+                    verificationAsked.remove()
+                    JSONObject().put("success", true).put("ok", true).put("status", 200).toString()
+                } catch (e: Throwable) {
+                    Log.w(TAG, "completeGrant ${ext.id} failed: ${e.message}")
+                    JSONObject().put("success", false).put("ok", false)
+                        .put("error", e.message ?: e.toString()).toString()
+                }
+            }
+
+            @Suppress("unused")
             fun signedFetchCall(method: String, path: String, body: String?, headersJson: String): String {
                 val signedCfg = ext.manifestJson.optJSONObject("signedSession")
                     ?: ext.manifestJson.optJSONObject("signed_session")
@@ -3274,8 +3595,44 @@ class MornyeExtensionRuntime(private val context: Context) {
                     }
                     var sessionId = sessionObj.optString("session_id")
                     var sessionSecret = sessionObj.optString("session_secret")
+                    val expiresAtMs = parseRfc3339Millis(sessionObj.optString("expires_at"))
+                    if (expiresAtMs != null && System.currentTimeMillis() >= expiresAtMs) {
+                        sessionId = ""
+                        sessionSecret = ""
+                        sessionObj.remove("session_id")
+                        sessionObj.remove("session_secret")
+                    }
+                    var bootstrapAuthUrl = ""
+                    val challengeEp = endpoints?.optString("challenge", "/challenge") ?: "/challenge"
+
+                    fun verificationFrom(json: JSONObject): Pair<String, String> {
+                        val raw = listOf("auth_url", "open_auth_url", "challenge_url", "url")
+                            .map { json.optString(it) }
+                            .firstOrNull { it.isNotBlank() }
+                            .orEmpty()
+                        if (raw.isNotBlank()) {
+                            return rewriteCallback(raw, "noctune", randomHex(16))
+                        }
+                        val challengeId = json.optString("challenge_id").trim()
+                        if (challengeId.isNotEmpty()) {
+                            val state = randomHex(16)
+                            val callback = URLEncoder.encode(
+                                "noctune://session-grant?cb_version=v2grant&state=$state",
+                                "UTF-8",
+                            )
+                            val url = "$baseUrl/${challengeEp.trimStart('/')}?id=" +
+                                URLEncoder.encode(challengeId, "UTF-8") + "&cb=$callback"
+                            return url to state
+                        }
+                        return "" to ""
+                    }
 
                     fun tryBootstrap(): Boolean {
+                        freshChallenge(ext.id)?.let { existing ->
+                            bootstrapAuthUrl = existing.authUrl
+                            verificationAsked.set(true)
+                            return false
+                        }
                         val bootUrl = "$baseUrl/${bootstrapEp.trimStart('/')}?install_id=$installId&app_version=${URLEncoder.encode(appVer, "UTF-8")}"
                         val bootResp = runCatching {
                             httpRequestBytes(
@@ -3295,12 +3652,28 @@ class MornyeExtensionRuntime(private val context: Context) {
                                 sessionObj.put("session_id", sessionId)
                                 sessionObj.put("session_secret", sessionSecret)
                                 sessionObj.put("expires_at", bootJson.optString("expires_at"))
+                                sessionFile.parentFile?.mkdirs()
                                 sessionFile.writeText(sessionObj.toString(), StandardCharsets.UTF_8)
+                                pendingChallenges.remove(ext.id)
+                                if (lastVerificationExtId == ext.id) lastVerificationExtId = null
                                 return true
                             }
-                            verificationAsked.set(true)
+                            val (url, state) = verificationFrom(bootJson)
+                            bootstrapAuthUrl = url
+                            Log.d(TAG, "bootstrap ${ext.id}: status=${bootResp.status} authUrl=$url")
+                            if (url.isNotBlank()) rememberVerification(ext.id, url, state)
+                            else verificationAsked.set(true)
                         } else if (bootResp.status in setOf(401, 403, 428)) {
-                            verificationAsked.set(true)
+                            val bodyJson = runCatching {
+                                JSONObject(String(bootResp.body, StandardCharsets.UTF_8))
+                            }.getOrNull()
+                            val (url, state) = bodyJson?.let { verificationFrom(it) } ?: ("" to "")
+                            bootstrapAuthUrl = url
+                            Log.d(TAG, "bootstrap ${ext.id}: status=${bootResp.status} authUrl=$url")
+                            if (url.isNotBlank()) rememberVerification(ext.id, url, state)
+                            else verificationAsked.set(true)
+                        } else {
+                            Log.w(TAG, "bootstrap ${ext.id}: status=${bootResp.status}")
                         }
                         return false
                     }
@@ -3337,10 +3710,15 @@ class MornyeExtensionRuntime(private val context: Context) {
 
                     if (sessionId.isBlank() || sessionSecret.isBlank()) {
                         tryMirrorFallbackForSignedPath()?.let { return it }
+                        val authUrl = bootstrapAuthUrl.ifBlank {
+                            freshChallenge(ext.id)?.authUrl.orEmpty()
+                        }
                         return JSONObject().put("ok", false).put("status", 428).put("statusCode", 428)
                             .put("needsVerification", true)
                             .put("code", "VERIFY_REQUIRED")
-                            .put("error", "Signed session bootstrap required verification").toString()
+                            .put("auth_url", authUrl)
+                            .put("open_auth_url", authUrl)
+                            .put("error", "VERIFY_REQUIRED").toString()
                     }
 
                     fun executeSignedHttp(): HttpResponseBytes {
@@ -3407,7 +3785,6 @@ class MornyeExtensionRuntime(private val context: Context) {
                     }
 
                     val respText = String(resp.body, StandardCharsets.UTF_8)
-                    if (resp.status == 428) verificationAsked.set(true)
                     val headersObj = JSONObject()
                     for ((k, v) in resp.headers) {
                         headersObj.put(k, v)
@@ -3418,15 +3795,44 @@ class MornyeExtensionRuntime(private val context: Context) {
                         .put("statusCode", resp.status)
                         .put("body", respText)
                         .put("headers", headersObj)
+                    var needsVerification = resp.status == 428
+                    var parsedBody: JSONObject? = null
                     runCatching {
-                        val parsedBody = JSONObject(respText)
+                        val parsed = JSONObject(respText)
+                        parsedBody = parsed
                         for (field in listOf("error", "code", "origin", "action", "retryMode", "retry_mode")) {
-                            if (parsedBody.has(field)) out.put(field, parsedBody.opt(field))
+                            if (parsed.has(field)) out.put(field, parsed.opt(field))
                         }
-                        if (parsedBody.has("retryable")) out.put("retryable", parsedBody.optBoolean("retryable"))
-                        if (parsedBody.has("retry_after_seconds")) {
-                            out.put("retryAfterSeconds", parsedBody.optLong("retry_after_seconds"))
+                        if (parsed.has("retryable")) out.put("retryable", parsed.optBoolean("retryable"))
+                        if (parsed.has("retry_after_seconds")) {
+                            out.put("retryAfterSeconds", parsed.optLong("retry_after_seconds"))
                         }
+                        if (parsed.optString("code") == "VERIFICATION_REQUIRED" ||
+                            parsed.optString("code") == "VERIFY_REQUIRED" ||
+                            parsed.optBoolean("needsVerification") ||
+                            parsed.optBoolean("verification_required")
+                        ) needsVerification = true
+                    }
+                    if (resp.status == 401 && bootstrapAuthUrl.isNotBlank()) {
+                        needsVerification = true
+                    }
+                    if (needsVerification) {
+                        val (parsedUrl, parsedState) = parsedBody?.let { verificationFrom(it) } ?: ("" to "")
+                        if (parsedUrl.isNotBlank()) {
+                            rememberVerification(ext.id, parsedUrl, parsedState)
+                        } else if (freshChallenge(ext.id) == null) {
+                            tryBootstrap()
+                        }
+                        val authUrl = parsedUrl
+                            .ifBlank { bootstrapAuthUrl }
+                            .ifBlank { freshChallenge(ext.id)?.authUrl.orEmpty() }
+                        verificationAsked.set(true)
+                        Log.w(TAG, "signedFetch ${ext.id}: status=${resp.status} VERIFY_REQUIRED authUrl=$authUrl")
+                        out.put("needsVerification", true)
+                            .put("code", "VERIFY_REQUIRED")
+                            .put("error", "VERIFY_REQUIRED")
+                            .put("auth_url", authUrl)
+                            .put("open_auth_url", authUrl)
                     }
                     out.toString()
                 } catch (e: Throwable) {
@@ -3688,9 +4094,11 @@ class MornyeExtensionRuntime(private val context: Context) {
                     }
                 };
                 globalThis.session = {
-                    status: function() { return { authenticated: true }; },
-                    clear: function() { return { success: true }; },
-                    completeGrant: function() { return { success: true }; },
+                    status: function() { return JSON.parse(String(host.sessionStatus())); },
+                    clear: function() { return JSON.parse(String(host.sessionClear())); },
+                    completeGrant: function(grant) {
+                        return JSON.parse(String(host.completeGrantCall(grant === undefined || grant === null ? "" : String(grant))));
+                    },
                     signedFetch: function(method, path, body, headers) {
                         var bodyStr = (body === undefined || body === null) ? "" : (typeof body === "string" ? body : JSON.stringify(body));
                         return JSON.parse(String(host.signedFetchCall(String(method || "GET"), String(path || "/"), bodyStr, JSON.stringify(headers || {}))));

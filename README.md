@@ -8,11 +8,11 @@ needs no account and shows no ads.
 
 ## Download
 
-**Latest version: 2.3.0** ([what's new](CHANGELOG.md))
+**Latest version: 2.3.1** ([what's new](CHANGELOG.md))
 
-- [NocTune-v2.3.0-arm64-v8a.apk](https://github.com/nischalsir/NocTune/releases/download/v2.3.0/NocTune-v2.3.0-arm64-v8a.apk):
+- [NocTune-v2.3.1-arm64-v8a.apk](https://github.com/nischalsir/NocTune/releases/download/v2.3.1/NocTune-v2.3.1-arm64-v8a.apk):
   for almost every phone, and the smaller download.
-- [NocTune-v2.3.0-universal.apk](https://github.com/nischalsir/NocTune/releases/download/v2.3.0/NocTune-v2.3.0-universal.apk):
+- [NocTune-v2.3.1-universal.apk](https://github.com/nischalsir/NocTune/releases/download/v2.3.1/NocTune-v2.3.1-universal.apk):
   if the other one does not install.
 
 It installs over an earlier version and keeps your library, playlists and

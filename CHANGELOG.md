@@ -9,6 +9,29 @@ Release channels:
 - **Pre-release**: passes the automated checks, not yet confirmed on a device.
 - **Stable**: also confirmed on a real device.
 
+## 2.3.1 (build 33) - 2026-12-29
+
+Pre-release bringing interactive download verification back on top of 2.3.0,
+fixing the issues that prevented the verification prompt from opening and
+completing in 2.2.1. Both APKs carry version code `2033`.
+
+### Fixed
+
+- Signed-session download verification (Amazon, Beatport, Deezer, Qobuz and
+  Tidal):
+  - When a provider returns a verification challenge URL, NocTune now surfaces
+    `VERIFY_REQUIRED` properly instead of failing with the unsupported-verification
+    message, and opens the verification dialog.
+  - The verification dialog no longer hangs after confirming or receiving a
+    callback: it exchanges the grant first, shows any server error inline so you
+    can retry, and closes automatically once the session is saved.
+  - Supports both automatic `noctune://session-grant` callbacks (when accepted
+    by the provider gateway) and pasting the `grant=...` text or code shown by
+    the verification page's Copy button, plus a Copy link button.
+  - Reuses an active challenge for 3 minutes instead of requesting a new one on
+    each step, checks stored session expiry, and fetches a fresh challenge when
+    an existing session receives HTTP 428.
+
 ## 2.3.0 (build 32) - 2026-12-29
 
 The top of Home and the pages behind it, and corrections to 2.2.1. The cards,

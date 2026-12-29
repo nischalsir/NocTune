@@ -1,18 +1,50 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/app.dart';
 import '../../app/providers.dart';
 import '../library/scan/scan_controller.dart';
 import 'extension_actions.dart';
 import 'extension_channel.dart';
 import 'extension_models.dart';
 import 'extension_repositories.dart';
+import 'verification_sheet.dart';
 
 final extensionChannelProvider = Provider<ExtensionChannel>(
   (ref) => const ExtensionChannel(),
 );
+
+/// Interactive handler called when a signed-session provider asks the user to
+/// verify before downloading. Returns true when verification completed.
+typedef ExtensionVerificationHandler =
+    Future<bool> Function(String extensionId, String providerName);
+
+final extensionVerificationHandlerProvider =
+    Provider<ExtensionVerificationHandler>((ref) {
+      final channel = ref.watch(extensionChannelProvider);
+      return (extensionId, providerName) async {
+        final pending = await channel.pendingVerification(
+          extensionId: extensionId.isEmpty ? null : extensionId,
+        );
+        final resolvedId =
+            (pending['extensionId']?.trim().isNotEmpty == true)
+            ? pending['extensionId']!.trim()
+            : extensionId;
+        final authUrl = pending['authUrl']?.trim() ?? '';
+        if (resolvedId.isEmpty || authUrl.isEmpty) return false;
+        return showExtensionVerification(
+          rootNavigatorKey,
+          extensionId: resolvedId,
+          providerName: providerName,
+          authUrl: authUrl,
+          expectedState: pending['state'],
+          channel: channel,
+        );
+      };
+    });
 
 @immutable
 class ExtensionState {
@@ -599,14 +631,43 @@ class ExtensionController extends Notifier<ExtensionState> {
       ),
     );
     try {
-      final savedPath = await ref
-          .read(extensionChannelProvider)
-          .download(
+      String? savedPath;
+      final channel = ref.read(extensionChannelProvider);
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          savedPath = await channel.download(
             track,
             musicDir: _musicDir,
             providerId: providerId,
             quality: quality,
           );
+          break;
+        } on PlatformException catch (e) {
+          if (e.code != 'VERIFY_REQUIRED' || attempt == 1) rethrow;
+          final pending = await channel.pendingVerification(
+            extensionId: providerId,
+          );
+          final targetId =
+              (providerId != null && providerId.isNotEmpty)
+              ? providerId
+              : (pending['extensionId'] ?? '');
+          final name =
+              state.extensions
+                  .where((ext) => ext.id == targetId)
+                  .firstOrNull
+                  ?.displayName ??
+              state.extensions
+                  .where((ext) => ext.hasDownloadProvider && ext.enabled)
+                  .firstOrNull
+                  ?.displayName ??
+              'this provider';
+          final verified = await ref.read(extensionVerificationHandlerProvider)(
+            targetId,
+            name,
+          );
+          if (!verified) rethrow;
+        }
+      }
       if (savedPath != null && savedPath.isNotEmpty) {
         state = state.copyWith(
           downloadingKeys: {...state.downloadingKeys}..remove(key),

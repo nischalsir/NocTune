@@ -99,6 +99,21 @@ class ExtensionChannel(private val context: Context) : MethodChannel.MethodCallH
                         )
                         runtime.listExtensions()
                     }
+                    "pendingVerification" -> {
+                        val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                        runtime.pendingVerification(args["extensionId"] as? String)
+                    }
+                    "completeGrant" -> {
+                        val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                        val id = args["extensionId"] as? String ?: ""
+                        val grant = args["grant"] as? String ?: ""
+                        runtime.completeGrant(id, grant)
+                    }
+                    "clearSession" -> {
+                        val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                        val id = args["extensionId"] as? String ?: ""
+                        runtime.clearSession(id)
+                    }
                     "search" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
                         val query = args["query"] as? String ?: ""
@@ -183,7 +198,9 @@ class ExtensionChannel(private val context: Context) : MethodChannel.MethodCallH
                 mainHandler.post { result.success(response) }
             } catch (e: Throwable) {
                 mainHandler.post {
-                    result.error("extension_error", e.message ?: e.toString(), null)
+                    val msg = e.message ?: e.toString()
+                    val code = if (msg.startsWith("VERIFY_REQUIRED")) "VERIFY_REQUIRED" else "extension_error"
+                    result.error(code, msg.removePrefix("VERIFY_REQUIRED: ").trim(), null)
                 }
             }
         }

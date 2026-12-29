@@ -11,8 +11,88 @@ class ExtensionChannel {
   const ExtensionChannel();
 
   static const _channel = MethodChannel('noctune/extensions');
+  static const _grantChannel = EventChannel('noctune/session_grant');
 
   bool get isSupported => !kIsWeb && Platform.isAndroid;
+
+  /// Deep-link callbacks delivered as `noctune://session-grant?...`.
+  Stream<String> get sessionGrantCallbacks => isSupported
+      ? _grantChannel
+            .receiveBroadcastStream()
+            .where((event) => event is String)
+            .cast<String>()
+      : const Stream<String>.empty();
+
+  /// Returns the pending verification challenge (`extensionId`, `authUrl`,
+  /// `state`), if the runtime asked for one.
+  Future<Map<String, String?>> pendingVerification({
+    String? extensionId,
+  }) async {
+    if (!isSupported) return const {};
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'pendingVerification',
+        {
+          if (extensionId != null && extensionId.isNotEmpty)
+            'extensionId': extensionId,
+        },
+      );
+      if (raw == null) return const {};
+      return {
+        'extensionId': raw['extensionId'] as String?,
+        'authUrl': raw['authUrl'] as String?,
+        'state': raw['state'] as String?,
+      };
+    } on PlatformException {
+      return const {};
+    } on MissingPluginException {
+      return const {};
+    }
+  }
+
+  /// Exchanges a verification grant and returns whether it succeeded along
+  /// with an optional error message from the extension runtime.
+  Future<({bool success, String? error})> completeGrantResult(
+    String extensionId,
+    String grant,
+  ) async {
+    if (!isSupported) {
+      return (success: false, error: 'Not supported on this platform');
+    }
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'completeGrant',
+        {'extensionId': extensionId, 'grant': grant},
+      );
+      final ok = raw?['success'] == true;
+      final error = raw?['error'] as String?;
+      return (success: ok, error: ok ? null : error);
+    } on PlatformException catch (e) {
+      return (success: false, error: e.message ?? 'Verification failed');
+    } on MissingPluginException {
+      return (success: false, error: 'Verification is unavailable');
+    }
+  }
+
+  /// Exchanges a verification grant returned by the browser callback.
+  Future<bool> completeGrant(String extensionId, String grant) async =>
+      (await completeGrantResult(extensionId, grant)).success;
+
+  /// Clears a provider's stored signed session.
+  Future<bool> clearSession(String extensionId) async {
+    if (!isSupported) return false;
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'clearSession',
+        {'extensionId': extensionId},
+      );
+      return raw?['success'] == true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
 
   Future<List<InstalledExtension>> init({required String musicDir}) async {
     if (!isSupported) return const [];
