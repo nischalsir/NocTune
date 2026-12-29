@@ -1,6 +1,7 @@
 /// What this version brings, shown once after updating to it. Written at
 /// each release, with the same lines as the GitHub release notes.
 const kWhatsNew = <String>[
+  'A clear message when a download service is not working',
   'AutoMix is gone: each song plays to its end, then the next one starts',
   'Interactive download verification works again for signed-session providers, with link copy and paste support',
   'Top Picks for You also shows playlists and albums from your online sources, new every day',

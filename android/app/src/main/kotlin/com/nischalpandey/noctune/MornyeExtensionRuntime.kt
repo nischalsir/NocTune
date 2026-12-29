@@ -78,6 +78,7 @@ class MornyeExtensionRuntime(private val context: Context) {
     companion object {
         private const val TAG = "MornyeExt"
         private const val CHALLENGE_TTL_MS = 180_000L
+        private val SERVER_ERROR = Regex("""\b(?:HTTP|status)\D{0,10}5\d\d\b""", RegexOption.IGNORE_CASE)
     }
 
     private data class PendingChallenge(
@@ -2331,7 +2332,7 @@ class MornyeExtensionRuntime(private val context: Context) {
             val errMsg = if (needsVerification) {
                 "VERIFY_REQUIRED: ${ext.displayName} needs verification"
             } else {
-                "${ext.displayName}: ${err.message}"
+                downloadErrorText(ext.displayName, err.message)
             }
             postDownloadFinishedNotification(
                 notificationId = notificationId,
@@ -2371,7 +2372,10 @@ class MornyeExtensionRuntime(private val context: Context) {
             val errMsg = if (needsVerification) {
                 "VERIFY_REQUIRED: ${ext.displayName} needs verification"
             } else {
-                "${ext.displayName}: ${resultMap["error_message"] ?: resultMap["errorMessage"] ?: resultMap["error"] ?: "Download failed"}"
+                downloadErrorText(
+                    ext.displayName,
+                    (resultMap["error_message"] ?: resultMap["errorMessage"] ?: resultMap["error"] ?: "Download failed").toString(),
+                )
             }
             postDownloadFinishedNotification(
                 notificationId = notificationId,
@@ -2415,6 +2419,14 @@ class MornyeExtensionRuntime(private val context: Context) {
             success = false,
         )
         throw IllegalStateException(errMsg)
+    }
+
+    /** What to say about a failed download. An HTTP 5xx is the service's own fault. */
+    private fun downloadErrorText(provider: String, message: String?): String {
+        if (message == null || !SERVER_ERROR.containsMatchIn(message)) return "$provider: $message"
+        Log.w(TAG, "$provider: $message")
+        return "$provider: This download service isn't working right now. " +
+            "Try again later or choose another provider."
     }
 
     private fun ensureDownloadNotificationChannel() {

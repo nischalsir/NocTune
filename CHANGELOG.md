@@ -9,6 +9,17 @@ Release channels:
 - **Pre-release**: passes the automated checks, not yet confirmed on a device.
 - **Stable**: also confirmed on a real device.
 
+## 2.4.1 (build 36) - 2026-12-29
+
+Passes the automated checks and was installed on a phone before publishing.
+Both APKs carry version code `2036`.
+
+### Changed
+
+- When a provider's download service answers with a server error, such as
+  `HTTP 502`, the app and the notification say that the service isn't working
+  right now and to try later or choose another provider.
+
 ## 2.4.0 (build 35) - 2026-12-29
 
 Passes the automated checks; not run on a phone before publishing. Both APKs
