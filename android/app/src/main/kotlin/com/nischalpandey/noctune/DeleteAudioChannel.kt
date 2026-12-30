@@ -9,16 +9,17 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Deletes one audio file from shared storage at the user's request. Android
+ * Deletes audio files from shared storage at the user's request. Android
  * asks the user itself before the file goes, and does the deleting; this only
  * finds the file in Android's index and passes the answer back.
  */
 class DeleteAudioChannel(private val activity: Activity) : MethodChannel.MethodCallHandler {
     private var pending: MethodChannel.Result? = null
+    private var asked = emptyList<String>()
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         if (call.method != "delete") return result.notImplemented()
-        val path = call.argument<String>("path")
+        val paths = call.argument<List<String>>("paths")
             ?: return result.error("bad_request", "No file was named.", null)
         // Asking for a shared file to be deleted came with Android 11.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -28,10 +29,13 @@ class DeleteAudioChannel(private val activity: Activity) : MethodChannel.MethodC
             return result.error("busy", "Another song is still waiting for an answer.", null)
         }
         try {
-            val uri = indexed(path)
-                ?: return result.error("not_found", "The phone no longer lists this file.", null)
-            val question = MediaStore.createDeleteRequest(activity.contentResolver, listOf(uri))
+            val uris = paths.associateWith(::indexed).filterValues { it != null }
+            if (uris.isEmpty()) {
+                return result.error("not_found", "The phone no longer lists this file.", null)
+            }
+            val question = MediaStore.createDeleteRequest(activity.contentResolver, uris.values)
             pending = result
+            asked = uris.keys.toList()
             activity.startIntentSenderForResult(question.intentSender, REQUEST, null, 0, 0, 0)
         } catch (e: Exception) {
             pending = null
@@ -62,8 +66,8 @@ class DeleteAudioChannel(private val activity: Activity) : MethodChannel.MethodC
      */
     fun onActivityResult(requestCode: Int, resultCode: Int): Boolean {
         if (requestCode != REQUEST) return false
-        // Yes means Android has already removed the file.
-        pending?.success(resultCode == Activity.RESULT_OK)
+        // Yes means Android has already removed the files. The answer is which.
+        pending?.success(if (resultCode == Activity.RESULT_OK) asked else emptyList<String>())
         pending = null
         return true
     }

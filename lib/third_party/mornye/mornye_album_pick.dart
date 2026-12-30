@@ -11,9 +11,12 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
+import 'material/look_icon.dart';
 import 'mornye_mix_banner.dart';
+import 'opening/opening_places.dart';
 
 /// A Top Pick that is an album: the cover fills the top of the card, turns
 /// soft toward its lower edge and goes on under the caption as one long blur
@@ -271,8 +274,8 @@ class _MornyeAlbumPickState extends State<MornyeAlbumPick> {
                 top: 0,
                 height: width,
                 child: Center(
-                  child: Icon(
-                    Icons.album_outlined,
+                  child: LookIcon(
+                    CupertinoIcons.square_stack,
                     size: width * 0.24,
                     color: Colors.white.withValues(alpha: 0.28),
                   ),
@@ -281,7 +284,9 @@ class _MornyeAlbumPickState extends State<MornyeAlbumPick> {
               Positioned.fill(
                 child: AnimatedOpacity(
                   opacity: drawn == null ? 0 : 1,
-                  duration: MediaQuery.disableAnimationsOf(context)
+                  duration:
+                      OpeningCard.awaited ||
+                          MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
                       : const Duration(milliseconds: 200),
                   curve: Curves.easeOut,

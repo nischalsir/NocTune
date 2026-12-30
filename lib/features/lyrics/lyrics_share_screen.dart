@@ -17,9 +17,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../app/providers.dart';
 import '../../core/theme/cover_accent.dart' show averageColor;
 import '../../core/theme/mornye_text_theme.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/noc_backdrop.dart';
 import '../../data/models/track.dart';
 import '../../third_party/mornye/action_button.dart';
+import '../../third_party/mornye/material/look_icon.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
 import '../../third_party/mornye/motion.dart';
 import '../../third_party/mornye/text_direction.dart';
 import '../../third_party/mornye/widget_capture.dart';
@@ -58,7 +61,7 @@ Future<void> openLyricsShare(
   required Lyrics lyrics,
   int row = -1,
 }) => Navigator.of(context, rootNavigator: true).push(
-  MaterialPageRoute<void>(
+  SteadyPageRoute<void>(
     fullscreenDialog: true,
     builder: (_) => LyricsShareScreen(
       track: track,
@@ -146,7 +149,9 @@ class _LyricsShareScreenState extends ConsumerState<LyricsShareScreen> {
     if (!_selected.contains(index) && _selected.length >= lyricsShareMaxLines) {
       showSettingsMessage(
         context,
-        'You can share up to $lyricsShareMaxLines lines',
+        tr('You can share up to {lyricsShareMaxLines} lines', {
+          'lyricsShareMaxLines': lyricsShareMaxLines,
+        }),
       );
       return;
     }
@@ -176,10 +181,10 @@ class _LyricsShareScreenState extends ConsumerState<LyricsShareScreen> {
         pixelRatio: _style.shape.pixelRatio,
       );
       message = picture == null
-          ? "Couldn't create the lyrics image"
+          ? tr("Couldn't create the lyrics image")
           : await use(picture);
     } on Exception {
-      message = "Couldn't create the lyrics image";
+      message = tr("Couldn't create the lyrics image");
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -190,166 +195,67 @@ class _LyricsShareScreenState extends ConsumerState<LyricsShareScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = mornyeGlassTheme(
-      Theme.of(context),
-      glassClarity: ref.watch(
-        settingsProvider.select((s) => s.navigationGlassClarity),
-      ),
-    ).copyWith(snackBarTheme: Theme.of(context).snackBarTheme);
     final song = songShareText(widget.track.title, widget.track.artist);
-    return Theme(
-      data: theme,
-      child: NocBackdrop(
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          body: SafeArea(
-            child: Builder(
-              builder: (context) => Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-                    child: Row(
-                      spacing: 14,
-                      children: [
-                        HomeRoundButton(
-                          CupertinoIcons.xmark,
-                          label: 'Close',
-                          onTap: () => Navigator.of(context).maybePop(),
-                        ),
-                        Expanded(
-                          child: Text(
-                            'Share lyrics',
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        _SelectionCount(count: _selected.length),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    flex: 6,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 8,
-                        horizontal: 20,
-                      ),
-                      child: _preview(),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: MornyeSegmentedControl(
-                      labels: const ['Lyrics', 'Style'],
-                      selectedIndex: _styling ? 1 : 0,
-                      onChanged: (index) =>
-                          setState(() => _styling = index == 1),
-                    ),
-                  ),
-                  Expanded(
-                    flex: 4,
-                    // The list keeps its scroll position while the style
-                    // shows.
-                    child: IndexedStack(
-                      index: _styling ? 1 : 0,
-                      children: [
-                        _lineList(),
-                        _StylePane(style: _style, onChanged: _restyle),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                    child: Row(
-                      spacing: 10,
-                      children: [
-                        Expanded(
-                          child: MornyeActionButton(
-                            icon: CupertinoIcons.arrow_down_to_line,
-                            label: 'Save',
-                            kind: MornyeActionKind.glass,
-                            onPressed: _selected.isEmpty || _busy
-                                ? null
-                                : () => _make(
-                                    context,
-                                    (picture) async =>
-                                        await savePicture(
-                                          picture,
-                                          '${widget.track.title} lyrics',
-                                        )
-                                        ? 'Lyrics card saved'
-                                        : null,
-                                  ),
-                          ),
-                        ),
-                        Expanded(
-                          child: MornyeActionButton(
-                            icon: CupertinoIcons.share,
-                            label: 'Share',
-                            onPressed: _selected.isEmpty || _busy
-                                ? null
-                                : () => _make(context, (picture) async {
-                                    await sharePicture(picture, song);
-                                    return null;
-                                  }),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+    final ready = _selected.isNotEmpty && !_busy;
+    return ShareCardEditor(
+      title: tr('Share lyrics'),
+      trailing: _SelectionCount(count: _selected.length),
+      preview: ShareCardPreview(
+        cardKey: _cardKey,
+        shape: _style.shape,
+        child: LyricsShareCard(
+          title: widget.track.title,
+          artist: widget.track.artist ?? '',
+          cover: widget.track.artPath,
+          lines: [
+            for (final index in _selected.toList()..sort()) widget.lines[index],
+          ],
+          background: _style.background,
+          shape: _style.shape,
+          textSize: _style.textSize,
+          align: _style.align,
+          coverColor: _coverColor,
+          placeholder: tr('Select up to {lyricsShareMaxLines} lines', {
+            'lyricsShareMaxLines': lyricsShareMaxLines,
+          }),
         ),
       ),
-    );
-  }
-
-  /// Fits the card to the available space. Only the full-size card inside is
-  /// captured, without rounded corners or shadow.
-  Widget _preview() {
-    final radius = BorderRadius.circular(28);
-    return Center(
-      child: AspectRatio(
-        aspectRatio: _style.shape.size.aspectRatio,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x38000000),
-                blurRadius: 24,
-                offset: Offset(0, 10),
-              ),
+      controls: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: MornyeSegmentedControl(
+            labels: [tr('Lyrics'), tr('Style')],
+            selectedIndex: _styling ? 1 : 0,
+            onChanged: (index) => setState(() => _styling = index == 1),
+          ),
+        ),
+        Expanded(
+          flex: 4,
+          // The list keeps its scroll position while the style shows.
+          child: IndexedStack(
+            index: _styling ? 1 : 0,
+            children: [
+              _lineList(),
+              _StylePane(style: _style, onChanged: _restyle),
             ],
           ),
-          child: ClipRRect(
-            borderRadius: radius,
-            child: FittedBox(
-              child: RepaintBoundary(
-                key: _cardKey,
-                child: LyricsShareCard(
-                  title: widget.track.title,
-                  artist: widget.track.artist ?? '',
-                  cover: widget.track.artPath,
-                  lines: [
-                    for (final index in _selected.toList()..sort())
-                      widget.lines[index],
-                  ],
-                  background: _style.background,
-                  shape: _style.shape,
-                  textSize: _style.textSize,
-                  align: _style.align,
-                  coverColor: _coverColor,
-                  placeholder: 'Select up to $lyricsShareMaxLines lines',
-                ),
-              ),
-            ),
-          ),
         ),
-      ),
+      ],
+      onSave: !ready
+          ? null
+          : (context) => _make(
+              context,
+              (picture) async =>
+                  await savePicture(picture, '${widget.track.title} lyrics')
+                  ? tr('Lyrics card saved')
+                  : null,
+            ),
+      onShare: !ready
+          ? null
+          : (context) => _make(context, (picture) async {
+              await sharePicture(picture, song);
+              return null;
+            }),
     );
   }
 
@@ -372,6 +278,162 @@ class _LyricsShareScreenState extends ConsumerState<LyricsShareScreen> {
   );
 }
 
+/// The page a share card is made on: its preview, what it can show, and
+/// Save and Share under them.
+class ShareCardEditor extends ConsumerWidget {
+  const ShareCardEditor({
+    super.key,
+    required this.title,
+    this.trailing,
+    required this.preview,
+    required this.controls,
+    required this.onSave,
+    required this.onShare,
+  });
+
+  final String title;
+  final Widget? trailing;
+  final Widget preview;
+
+  /// Under the preview, which takes six parts of the height.
+  final List<Widget> controls;
+
+  /// Called with a context messages can be shown from.
+  final void Function(BuildContext context)? onSave;
+  final void Function(BuildContext context)? onShare;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = mornyeGlassTheme(
+      Theme.of(context),
+      glassClarity: ref.watch(
+        settingsProvider.select((s) => s.navigationGlassClarity),
+      ),
+    ).copyWith(snackBarTheme: Theme.of(context).snackBarTheme);
+    final onSave = this.onSave;
+    final onShare = this.onShare;
+    return Theme(
+      data: theme,
+      child: NocBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: SafeArea(
+            child: Builder(
+              builder: (context) => Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                    child: Row(
+                      spacing: 14,
+                      children: [
+                        HomeRoundButton(
+                          CupertinoIcons.xmark,
+                          label: tr('Close'),
+                          onTap: () => Navigator.of(context).maybePop(),
+                        ),
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        ?trailing,
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    flex: 6,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 8,
+                        horizontal: 20,
+                      ),
+                      child: preview,
+                    ),
+                  ),
+                  ...controls,
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                    child: Row(
+                      spacing: 10,
+                      children: [
+                        Expanded(
+                          child: MornyeActionButton(
+                            icon: CupertinoIcons.arrow_down_to_line,
+                            label: tr('Save'),
+                            kind: MornyeActionKind.glass,
+                            onPressed: onSave == null
+                                ? null
+                                : () => onSave(context),
+                          ),
+                        ),
+                        Expanded(
+                          child: MornyeActionButton(
+                            icon: CupertinoIcons.share,
+                            label: tr('Share'),
+                            onPressed: onShare == null
+                                ? null
+                                : () => onShare(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fits a card to the available space. Only the full-size card inside is
+/// captured, without rounded corners or shadow.
+class ShareCardPreview extends StatelessWidget {
+  const ShareCardPreview({
+    super.key,
+    required this.cardKey,
+    required this.shape,
+    required this.child,
+  });
+
+  final GlobalKey cardKey;
+  final LyricsCardShape shape;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(28);
+    return Center(
+      child: AspectRatio(
+        aspectRatio: shape.size.aspectRatio,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x38000000),
+                blurRadius: 24,
+                offset: Offset(0, 10),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: radius,
+            child: FittedBox(
+              child: RepaintBoundary(key: cardKey, child: child),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The card's look: background, shape, text size and alignment.
 class _StylePane extends StatelessWidget {
   const _StylePane({required this.style, required this.onChanged});
@@ -389,7 +451,7 @@ class _StylePane extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.only(left: 8, bottom: 4),
+            padding: const EdgeInsetsDirectional.only(start: 8, bottom: 4),
             child: Text(title, style: label),
           ),
           choice,
@@ -401,7 +463,7 @@ class _StylePane extends StatelessWidget {
       children: [
         group(
           'Background',
-          _BackgroundPicker(
+          ShareCardBackgroundPicker(
             value: style.background,
             onChanged: (value) => onChanged(style.copyWith(background: value)),
           ),
@@ -409,7 +471,7 @@ class _StylePane extends StatelessWidget {
         group(
           'Shape',
           MornyeSegmentedControl(
-            labels: const ['Story', 'Square', 'Wide'],
+            labels: [tr('Story'), tr('Square'), tr('Wide')],
             selectedIndex: style.shape.index,
             onChanged: (index) =>
                 onChanged(style.copyWith(shape: LyricsCardShape.values[index])),
@@ -418,7 +480,7 @@ class _StylePane extends StatelessWidget {
         group(
           'Text size',
           MornyeSegmentedControl(
-            labels: const ['Small', 'Auto', 'Large'],
+            labels: [tr('Small'), tr('Auto'), tr('Large')],
             selectedIndex: style.textSize.index,
             onChanged: (index) => onChanged(
               style.copyWith(textSize: LyricsCardTextSize.values[index]),
@@ -428,7 +490,7 @@ class _StylePane extends StatelessWidget {
         group(
           'Alignment',
           MornyeSegmentedControl(
-            labels: const ['Side', 'Center'],
+            labels: [tr('Side'), tr('Center')],
             selectedIndex: style.align.index,
             onChanged: (index) =>
                 onChanged(style.copyWith(align: LyricsCardAlign.values[index])),
@@ -451,7 +513,7 @@ class _Cover extends StatelessWidget {
     const none = ColoredBox(
       color: Color(0xFF3A3A40),
       child: Center(
-        child: Icon(CupertinoIcons.music_note_2, color: Colors.white54),
+        child: LookIcon(CupertinoIcons.music_note_2, color: Colors.white54),
       ),
     );
     final image = coverImage(cover);
@@ -579,8 +641,12 @@ Map<LyricsCardBackground, LinearGradient> _backgroundSwatches(
 };
 
 /// The card backgrounds as swatches in one row, for every share card.
-class _BackgroundPicker extends StatelessWidget {
-  const _BackgroundPicker({required this.value, required this.onChanged});
+class ShareCardBackgroundPicker extends StatelessWidget {
+  const ShareCardBackgroundPicker({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
 
   final LyricsCardBackground value;
   final ValueChanged<LyricsCardBackground> onChanged;
@@ -606,9 +672,9 @@ class _BackgroundPicker extends StatelessWidget {
                 button: true,
                 selected: option == value,
                 inMutuallyExclusiveGroup: true,
-                label: _backgroundLabels[option],
+                label: tr(_backgroundLabels[option]!),
                 child: Tooltip(
-                  message: _backgroundLabels[option],
+                  message: tr(_backgroundLabels[option]!),
                   excludeFromSemantics: true,
                   // The whole cell stays tappable; the ripple lives inside
                   // the swatch so it takes the swatch's shape.
@@ -644,7 +710,7 @@ class _BackgroundPicker extends StatelessWidget {
                               onTap: () => onChanged(option),
                               child: Center(
                                 child: option == value
-                                    ? Icon(
+                                    ? LookIcon(
                                         CupertinoIcons.check_mark,
                                         size: 20,
                                         color:
@@ -653,7 +719,7 @@ class _BackgroundPicker extends StatelessWidget {
                                             : Colors.white,
                                       )
                                     : option == LyricsCardBackground.artwork
-                                    ? const Icon(
+                                    ? const LookIcon(
                                         CupertinoIcons.photo,
                                         size: 16,
                                         color: Colors.white,
@@ -756,7 +822,7 @@ class _LineChoice extends StatelessWidget {
                     : Border.all(color: colors.outline, width: 2),
               ),
               child: selected
-                  ? Icon(
+                  ? LookIcon(
                       CupertinoIcons.check_mark,
                       size: 18,
                       color: colors.onPrimary,
@@ -866,7 +932,7 @@ class LyricsShareCard extends StatelessWidget {
             .firstOrNull ??
         Directionality.of(context);
     final song = _song(foreground, secondary);
-    final brand = _Brand(foreground: foreground, light: light);
+    final brand = ShareCardBrand(foreground: foreground, light: light);
     final side = align == LyricsCardAlign.center
         ? Alignment.center
         : AlignmentDirectional.centerStart.resolve(cardDirection);
@@ -876,7 +942,7 @@ class LyricsShareCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _Backdrop(
+            ShareCardBackdrop(
               background: background,
               cover: cover,
               coverColor: coverColor,
@@ -1115,8 +1181,12 @@ class LyricsShareCard extends StatelessWidget {
 }
 
 /// The app's mark and name on a share card.
-class _Brand extends StatelessWidget {
-  const _Brand({required this.foreground, required this.light});
+class ShareCardBrand extends StatelessWidget {
+  const ShareCardBrand({
+    super.key,
+    required this.foreground,
+    required this.light,
+  });
 
   final Color foreground;
 
@@ -1144,7 +1214,7 @@ class _Brand extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Text(
-          'NocTune',
+          tr('NocTune'),
           style: TextStyle(
             color: foreground,
             fontSize: 13,
@@ -1158,8 +1228,13 @@ class _Brand extends StatelessWidget {
 }
 
 /// A share card's [background], filling the card.
-class _Backdrop extends StatelessWidget {
-  const _Backdrop({required this.background, this.cover, this.coverColor});
+class ShareCardBackdrop extends StatelessWidget {
+  const ShareCardBackdrop({
+    super.key,
+    required this.background,
+    this.cover,
+    this.coverColor,
+  });
 
   final LyricsCardBackground background;
 

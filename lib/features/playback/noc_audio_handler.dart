@@ -7,16 +7,21 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../../core/tr.dart';
 import '../../data/models/track.dart';
 import '../../third_party/mornye/headphone_resume.dart';
+import '../../third_party/mornye/mute_pause.dart';
+import '../../third_party/mornye/track_artwork_folder.dart';
 import '../audio_output/audio_output_channel.dart';
 import '../audio_output/audio_output_settings.dart';
 import '../equalizer/equalizer_settings.dart';
 import 'playback_mapping.dart';
+import 'other_player.dart';
 import 'playback_options.dart';
 import 'playing_format.dart';
 import 'queue_shuffle_order.dart';
 import 'sleep_timer.dart';
+import 'system_volume.dart';
 import 'volume_leveller.dart';
 
 /// What the listener does with the playing song: goes on to another, hears it
@@ -29,6 +34,7 @@ enum ListenerMove { skip, replay, previous }
 class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   NocAudioHandler() {
     _init();
+    TrackArtworkFolder.instance.addListener(_onOwnCovers);
   }
 
   /// Android's per-session equalizer. Attached but disabled until the user
@@ -51,6 +57,7 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
 
   final _audioOutput = const AudioOutputChannel();
   Future<void> _applyingOutput = Future.value();
+  AudioOutputSettings _outputSettings = const AudioOutputSettings();
 
   /// What to do with every song, as [applyOptions] was last told.
   ValueListenable<PlaybackOptions> get options => _options;
@@ -58,6 +65,15 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Goes on when headphones connect, as the options say.
   late final _headphones = HeadphoneResumer(
+    isPlaying: () => _player.playing,
+    canResume: () => queue.value.isNotEmpty || _options.value.shuffleWhenEmpty,
+    pause: () => _player.pause(),
+    play: () =>
+        unawaited(queue.value.isEmpty ? _playLibrary() : _player.play()),
+  );
+
+  /// Pauses at zero volume, as the options say.
+  late final _mute = MutePause(
     isPlaying: () => _player.playing,
     canResume: () => queue.value.isNotEmpty,
     pause: () => _player.pause(),
@@ -76,10 +92,15 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   double _levelDb = 0;
   Timer? _levelRamp;
   double _sleepGain = 1;
+  double _fineVolume = 1;
   double _boostDb = 0;
 
-  late final sleepTimer = SleepTimer(
-    pause: pause,
+  late final SleepTimer sleepTimer = SleepTimer(
+    pause: () {
+      // Music that stood still already was not paused by the timer.
+      if (!_player.playing) sleepTimer.played();
+      return pause();
+    },
     setGain: (gain) {
       _sleepGain = gain;
       unawaited(_applyVolume());
@@ -99,6 +120,30 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
 
   final _errors = StreamController<String>.broadcast();
 
+  /// Songs in a row that could not be played.
+  int _failed = 0;
+
+  /// Whether the queue is still being opened to play. Asking the player to
+  /// play before a broken song was passed over would only try it again.
+  bool _starting = false;
+
+  /// How often the listener asked for a pause: one asked for while a song is
+  /// opened holds once it is there.
+  int _pauses = 0;
+
+  /// Online songs that may fail in a row before the queue is given up on:
+  /// without a connection none of the rest will play either.
+  static const _onlineFailures = 3;
+
+  int _asked = 0;
+
+  /// Counts one more thing asked to be played. A song that takes a while to
+  /// find is only to play if [isLatest] still says so, or it would replace
+  /// one picked after it.
+  int ask() => ++_asked;
+
+  bool isLatest(int ask) => ask == _asked;
+
   /// Playback position, updated several times a second while playing.
   Stream<Duration> get positionStream => _player.positionStream;
 
@@ -111,6 +156,13 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     maxPeriod: const Duration(milliseconds: 50),
   );
   Duration get position => _player.position;
+
+  /// The song that plays began again by itself, on repeat.
+  Stream<void> get replays => _player.positionDiscontinuityStream.where(
+    (jump) =>
+        jump.reason == PositionDiscontinuityReason.autoAdvance &&
+        jump.previousEvent.currentIndex == jump.event.currentIndex,
+  );
 
   /// What the audio that is playing really is, read from the audio itself.
   Future<PlayingFormat?> get playingFormat async =>
@@ -159,8 +211,14 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     await androidEqualizer.setEnabled(true);
   }
 
-  /// The preamp, the levelling and gain of the song and the sleep timer
-  /// together.
+  /// How loud the app itself plays, from 0 to 1, under the phone's volume.
+  Future<void> setFineVolume(double volume) {
+    _fineVolume = volume.clamp(0.0, 1.0);
+    return _applyVolume();
+  }
+
+  /// The preamp, the levelling and gain of the song, the app's own volume
+  /// and the sleep timer together.
   ///
   /// Below the file's own level the player turns itself down, which is
   /// always clean. Above it there is nothing to turn up, so Android's
@@ -169,7 +227,7 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     final db = _songDb;
     final boost = math.max(db, 0.0);
     await _player.setVolume(
-      math.pow(10, (db - boost) / 20).toDouble() * _sleepGain,
+      math.pow(10, (db - boost) / 20).toDouble() * _fineVolume * _sleepGain,
     );
     if (!Platform.isAndroid || boost == _boostDb) return;
     _boostDb = boost;
@@ -262,6 +320,22 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
         ),
       );
     }
+    if (before.pauseOnMute != options.pauseOnMute) {
+      _mute.follow(options.pauseOnMute ? systemVolumes() : null);
+    }
+    if (before.skipSilence != options.skipSilence) {
+      // It works on 16-bit audio only, so a player built for more is built
+      // again.
+      unawaited(
+        applyAudioOutput(
+          _outputSettings,
+          reload: _outputSettings.floatOutput,
+        ).then((_) => _player.setSkipSilenceEnabled(options.skipSilence)),
+      );
+    }
+    if (before.spatialAudio != options.spatialAudio) {
+      unawaited(_audioOutput.setSpatialAudio(options.spatialAudio));
+    }
     if (before.autoplay && !options.autoplay) await _dropAutoplay();
     final uri = mediaItem.value?.id;
     if (uri != null) _level(uri);
@@ -291,7 +365,11 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     AudioOutputSettings settings, {
     bool reload = true,
   }) => _applyingOutput = _applyingOutput.then((_) async {
-    await _audioOutput.configure(settings);
+    _outputSettings = settings;
+    await _audioOutput.configure(
+      settings,
+      skipSilence: _options.value.skipSilence,
+    );
     if (reload) await _rebuildPlayer();
   });
 
@@ -333,9 +411,26 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     if (!queue.value.any((item) => item.id == fresh.id)) return;
     queue.add([for (final item in queue.value) renewed(item)]);
     if (mediaItem.value case final item? when item.id == fresh.id) {
-      mediaItem.add(renewed(item));
+      _show(renewed(item));
     }
   }
+
+  /// Has the songs of the queue whose files were moved play from where they
+  /// are now. [moved] has them by the id they had.
+  Future<void> followMoved(Map<String, Track> moved) =>
+      _applyingOutput = _applyingOutput.then((_) async {
+        if (!queue.value.any((item) => moved.containsKey(item.id))) return;
+        MediaItem renewed(MediaItem item) => switch (moved[item.id]) {
+          final track? => markAutoplay(
+            mediaItemFromTrack(track).copyWith(duration: item.duration),
+            autoplay: isAutoplay(item),
+          ),
+          null => item,
+        };
+        queue.add([for (final item in queue.value) renewed(item)]);
+        if (mediaItem.value case final item?) _show(renewed(item));
+        await _rebuildPlayer();
+      });
 
   Future<void> _rebuildPlayer({Future<void> Function()? meanwhile}) async {
     final items = queue.value;
@@ -351,12 +446,7 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     } catch (error, stack) {
       (failure, trace) = (error, stack);
     }
-    await _player.setAudioSources(
-      items.map(_sourceFor).toList(),
-      initialIndex: index,
-      initialPosition: position,
-      shuffleOrder: _shuffleOrder = QueueShuffleOrder(),
-    );
+    await _open(items, index: index, position: position);
     final equalizer = _equalizerSettings;
     if (equalizer != null) await applyEqualizer(equalizer);
     if (sleepTimer.state.value.endOfSong) {
@@ -387,7 +477,11 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     _player.playingStream.listen((playing) {
       _broadcastState();
       _stoppedAt = playing ? null : DateTime.now();
-      if (playing) _headphones.cancel();
+      if (playing) {
+        sleepTimer.played();
+        _headphones.cancel();
+        _mute.playbackStarted();
+      }
       if (!playing) unawaited(_restAfterSong());
     });
     mediaItem.map((item) => item?.id).distinct().listen((uri) {
@@ -420,6 +514,27 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     );
   }
 
+  /// Tells of [item] as the playing song, with the listener's own cover for
+  /// it where there is one.
+  void _show(MediaItem item) {
+    final song = withOwnCover(item, null);
+    final covers = TrackArtworkFolder.instance;
+    final (id, title) = (song.id, song.title);
+    final (artist, album) = (song.artist ?? '', song.album ?? '');
+    final ready = covers.ready(id, title, artist, album);
+    mediaItem.add(withOwnCover(song, ready));
+    if (ready != null) return;
+    covers.resolve(id, title, artist, album)?.then((cover) {
+      final current = mediaItem.value;
+      if (cover == null || current == null || current.id != id) return;
+      mediaItem.add(withOwnCover(withOwnCover(current, null), cover));
+    });
+  }
+
+  void _onOwnCovers() {
+    if (mediaItem.value case final item?) _show(item);
+  }
+
   void _onIndexChanged(int? index) {
     final items = queue.value;
     if (index == null || index >= items.length) return;
@@ -433,7 +548,7 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
       updated[index] = item;
       queue.add(updated);
     }
-    mediaItem.add(item);
+    _show(item);
   }
 
   // Some files carry no duration in their tags; once the decoder knows the
@@ -447,7 +562,7 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
       return;
     }
     final updatedItem = current.copyWith(duration: duration);
-    mediaItem.add(updatedItem);
+    _show(updatedItem);
     final idx = _player.currentIndex;
     final items = queue.value;
     if (idx != null && idx >= 0 && idx < items.length) {
@@ -460,6 +575,10 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   // Reaching the end of the queue with repeat off: rest at the start of the
   // queue, paused, so Play starts it again.
   Future<void> _onProcessingState(ProcessingState state) async {
+    if (state == ProcessingState.ready) {
+      _failed = 0;
+      _starting = false;
+    }
     if (state != ProcessingState.completed) return;
     sleepTimer.songEnded();
     await _player.pause();
@@ -486,19 +605,46 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     if (next != null) await _player.seek(Duration.zero, index: next);
   }
 
-  void _onError(PlayerException error) {
+  Future<void> _onError(PlayerException error) async {
     final index = error.index;
     final items = queue.value;
     final item = index != null && index < items.length ? items[index] : null;
-    final title = item?.title ?? 'This track';
+    final title = item?.title ?? tr('This track');
+    final online = item != null && item.id.startsWith('http');
     _errors.add(
-      "$title can't be played. The file may be corrupt or use a format "
-      "this device doesn't support.",
+      online
+          ? tr(
+              "{title} can't be played right now. Check your internet "
+              'connection or try another song.',
+              {'title': title},
+            )
+          : tr(
+              "{title} can't be played. The file may be corrupt or use a format "
+              "this device doesn't support.",
+              {'title': title},
+            ),
     );
-    // Move past the bad file rather than stalling the queue.
+    // Move past the bad file rather than stalling the queue, unless nothing
+    // in it plays.
+    _failed++;
+    final asked = _asked;
+    // The player puts itself to rest after a failure, and until it has it
+    // would tell of the same one again for the song moved to.
+    if (_player.playbackEvent.errorCode != null) {
+      await _player.playbackEventStream.firstWhere(
+        (event) => event.errorCode == null,
+      );
+    }
+    if (!isLatest(asked)) return;
     final next = _relativeIndex(1);
-    if (next != null && next != index) {
-      _player.seek(Duration.zero, index: next);
+    if (next != null &&
+        next != index &&
+        _failed < (online ? _onlineFailures : items.length)) {
+      await _player.seek(Duration.zero, index: next);
+      if (_starting) await _player.play();
+    } else {
+      _starting = false;
+      await _player.pause();
     }
   }
 
@@ -514,11 +660,24 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
 
   // ---- Queue ----
 
+  /// Counts the queues there have been, so a new one can be told from songs
+  /// added to the last.
+  int queueGeneration = 0;
+
+  /// Whether the queue is the one of the last session.
+  bool resumesSession = false;
+
   /// Replaces the queue with [tracks] and starts playing at [initialIndex].
   Future<void> playTracks(List<Track> tracks, {int initialIndex = 0}) async {
     if (tracks.isEmpty) return;
-    await loadTracks(tracks, index: initialIndex);
-    await _player.play();
+    if (_options.value.externalPlayer &&
+        await openInOtherPlayer(tracks[initialIndex])) {
+      return;
+    }
+    _starting = true;
+    resumesSession = false;
+    final pauses = _pauses;
+    if (await _load(tracks, index: initialIndex)) await _playUnless(pauses);
   }
 
   /// Replaces the queue with [tracks], cued at [index] and [position] but
@@ -529,16 +688,58 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     Duration position = Duration.zero,
   }) async {
     if (tracks.isEmpty) return;
+    _starting = false;
+    resumesSession = true;
+    await _load(tracks, index: index, position: position);
+  }
+
+  Future<bool> _load(
+    List<Track> tracks, {
+    required int index,
+    Duration position = Duration.zero,
+  }) {
+    ask();
     final items = tracks.map(mediaItemFromTrack).toList();
     dismissedAutoplay.clear();
+    queueGeneration++;
     queue.add(items);
-    mediaItem.add(items[index]);
-    await _player.setAudioSources(
-      items.map(_sourceFor).toList(),
-      initialIndex: index,
-      initialPosition: position,
-      shuffleOrder: _shuffleOrder = QueueShuffleOrder(),
-    );
+    _show(items[index]);
+    _failed = 0;
+    return _open(items, index: index, position: position);
+  }
+
+  /// Hands [items] to the player at [index]. Whether that song opened.
+  Future<bool> _open(
+    List<MediaItem> items, {
+    required int index,
+    Duration position = Duration.zero,
+  }) async {
+    try {
+      await _player.setAudioSources(
+        items.map(_sourceFor).toList(),
+        initialIndex: index,
+        initialPosition: position,
+        shuffleOrder: _shuffleOrder = QueueShuffleOrder(),
+      );
+      return true;
+    } on PlayerException {
+      // [_onError] says so and moves past it.
+      return false;
+    } on PlayerInterruptedException {
+      // It was given something else before it had opened these.
+      return false;
+    }
+  }
+
+  /// Goes to the start of the song at [index]. The player takes no seek while
+  /// it opens the first song, so the queue is then opened there instead.
+  Future<void> _goTo(int index) async {
+    if (_player.processingState != ProcessingState.loading) {
+      return _player.seek(Duration.zero, index: index);
+    }
+    final items = queue.value;
+    _show(items[index]);
+    await _open(items, index: index);
   }
 
   /// The songs autoplay put in the queue that are still to come.
@@ -678,6 +879,7 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Stops playback and empties the queue, which also dismisses the
   /// mini-player. Used when the user swipes the player away.
   Future<void> clearQueue() async {
+    ask();
     queue.add(const []);
     mediaItem.add(null);
     await _player.clearAudioSources();
@@ -696,21 +898,71 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
     await _player.moveAudioSource(from, to);
   }
 
+  /// Moves the song that plays [from]th so that it plays [to]th, whatever
+  /// order the queue plays in. Shuffled, only its turn changes: the queue
+  /// itself keeps its order for when shuffle is turned off.
+  Future<void> moveInPlayOrder(int from, int to) async {
+    if (!_player.shuffleModeEnabled) return moveQueueItem(from, to);
+    final index = playOrder[from];
+    final items = [...queue.value];
+    items[index] = markAutoplay(items[index], autoplay: false);
+    _shuffleOrder.place = to;
+    final moved = _player.moveAudioSource(index, index);
+    queue.add(items);
+    await moved;
+  }
+
+  /// Takes the song that plays [at]th out of the queue. Calling the result
+  /// puts it back.
+  Future<void> Function() takeOutOfPlayOrder(int at) {
+    final index = playOrder[at];
+    final item = queue.value[index];
+    unawaited(removeQueueItemAt(index));
+    return () async {
+      dismissedAutoplay.remove(item.id);
+      if (_player.shuffleModeEnabled) _shuffleOrder.place = at;
+      await insertQueueItem(math.min(index, queue.value.length), item);
+    };
+  }
+
   @override
   Future<void> skipToQueueItem(int index) async {
     onListenerMove?.call(ListenerMove.skip);
-    await _player.seek(Duration.zero, index: index);
-    await _player.play();
+    final pauses = _pauses;
+    await _goTo(index);
+    await _playUnless(pauses);
   }
 
   // ---- Transport ----
 
+  /// Plays, unless a pause was asked for since there were [pauses].
+  Future<void> _playUnless(int pauses) async {
+    if (pauses != _pauses) return;
+    _mute.manualPlaybackRequested();
+    // The player answers only when the music pauses or ends, and what follows
+    // a start, such as turning shuffle on, is not to wait for that.
+    unawaited(_player.play());
+  }
+
+  /// Plays the library shuffled, where that is known how.
+  Future<void> Function()? shuffleLibrary;
+
+  Future<void> _playLibrary() async => shuffleLibrary?.call();
+
   @override
-  Future<void> play() => _player.play();
+  Future<void> play() {
+    _mute.manualPlaybackRequested();
+    return queue.value.isEmpty && _options.value.shuffleWhenEmpty
+        ? _playLibrary()
+        : _player.play();
+  }
 
   @override
   Future<void> pause() {
+    _pauses++;
+    _starting = false;
     _headphones.cancel();
+    _mute.cancel();
     return _player.pause();
   }
 
@@ -731,8 +983,9 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
         );
     if (next != null) {
       onListenerMove?.call(ListenerMove.skip);
-      await _player.seek(Duration.zero, index: next);
-      if (!_player.playing) await _player.play();
+      final pauses = _pauses;
+      await _goTo(next);
+      await _playUnless(pauses);
     }
   }
 
@@ -740,15 +993,16 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   /// otherwise goes to the previous one.
   @override
   Future<void> skipToPrevious() async {
+    final pauses = _pauses;
     final previous = _relativeIndex(-1);
     if (_player.position > const Duration(seconds: 3) || previous == null) {
       onListenerMove?.call(ListenerMove.replay);
       await _player.seek(Duration.zero);
     } else {
       onListenerMove?.call(ListenerMove.previous);
-      await _player.seek(Duration.zero, index: previous);
+      await _goTo(previous);
     }
-    if (!_player.playing) await _player.play();
+    await _playUnless(pauses);
   }
 
   @override
@@ -786,10 +1040,14 @@ class NocAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Whether swiping the app away ends the music even while it plays.
   bool Function() stopWhenCleared = () => false;
 
+  /// Whether the app's task goes for another reason than being swiped away.
+  bool Function() taskRemovalIgnored = () => false;
+
   /// Swiping the app away while paused ends the session; while playing, the
   /// music carries on in the background unless the user chose otherwise.
   @override
   Future<void> onTaskRemoved() async {
+    if (taskRemovalIgnored()) return;
     if (!_player.playing || stopWhenCleared()) await stop();
   }
 }

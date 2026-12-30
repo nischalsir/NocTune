@@ -485,10 +485,14 @@ class ExtensionDownloadItem {
     required this.updatedAt,
     this.filePath,
     this.errorMessage,
+    this.quality = '',
   });
 
   final ExtensionTrackResult track;
   final ExtensionDownloadStatus status;
+
+  /// The quality that was asked for; empty for the provider's own choice.
+  final String quality;
   final DateTime updatedAt;
   final String? filePath;
   final String? errorMessage;
@@ -512,6 +516,7 @@ class ExtensionDownloadItem {
       updatedAt: updatedAt ?? this.updatedAt,
       filePath: filePath ?? this.filePath,
       errorMessage: errorMessage,
+      quality: quality,
     );
   }
 }

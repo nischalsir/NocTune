@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme/noc_palette.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../home/home_shelves.dart' show homeInset;
 import 'library_page.dart';
 import 'library_tiles.dart';
@@ -40,9 +42,13 @@ class _ReorderPageState extends State<ReorderPage> {
 
   @override
   Widget build(BuildContext context) => LibraryPage(
-    title: 'Edit order',
+    title: tr('Edit order'),
     actions: [
-      (icon: CupertinoIcons.check_mark, label: 'Save order', onPressed: _save),
+      (
+        icon: CupertinoIcons.check_mark,
+        label: tr('Save order'),
+        onPressed: _save,
+      ),
     ],
     slivers: (context) => [
       SliverReorderableList(
@@ -78,8 +84,8 @@ class _ReorderPageState extends State<ReorderPage> {
               ReorderableDragStartListener(
                 index: index,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 16, homeInset, 16),
-                  child: Icon(
+                  padding: const EdgeInsetsDirectional.fromSTEB(4, 16, homeInset, 16),
+                  child: LookIcon(
                     CupertinoIcons.line_horizontal_3,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),

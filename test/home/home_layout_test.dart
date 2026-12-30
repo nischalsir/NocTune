@@ -40,6 +40,7 @@ void main() {
       HomePart.recentlyAdded,
       HomePart.recommended,
       HomePart.topPicks,
+      HomePart.shortcuts,
       HomePart.recentlyPlayed,
       HomePart.quickPlay,
       HomePart.pins,

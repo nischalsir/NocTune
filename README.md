@@ -8,11 +8,11 @@ needs no account and shows no ads.
 
 ## Download
 
-**Latest version: 2.4.1** ([what's new](CHANGELOG.md))
+**Latest version: 2.5.0** ([what's new](CHANGELOG.md))
 
-- [NocTune-v2.4.1-arm64-v8a.apk](https://github.com/nischalsir/NocTune/releases/download/v2.4.1/NocTune-v2.4.1-arm64-v8a.apk):
+- [NocTune-v2.5.0-arm64-v8a.apk](https://github.com/nischalsir/NocTune/releases/download/v2.5.0/NocTune-v2.5.0-arm64-v8a.apk):
   for almost every phone, and the smaller download.
-- [NocTune-v2.4.1-universal.apk](https://github.com/nischalsir/NocTune/releases/download/v2.4.1/NocTune-v2.4.1-universal.apk):
+- [NocTune-v2.5.0-universal.apk](https://github.com/nischalsir/NocTune/releases/download/v2.5.0/NocTune-v2.5.0-universal.apk):
   if the other one does not install.
 
 It installs over an earlier version and keeps your library, playlists and
@@ -53,12 +53,19 @@ settings. Older versions are on the [Releases](../../releases) page.
 - **Rewind and statistics:** what you listened to, by month and by year.
 - **Audio info:** the format, what is done to the sound, and a spectrum
   analysis that checks whether a lossless file really is one.
-- **Equaliser:** Android's equaliser with ready-made shapes, your own saved
+- **Equalizer:** Android's equalizer with ready-made shapes, your own saved
   ones, and a preamp.
 - **Decoder and output rate (Android):** Android's own decoders or FFmpeg,
   which decodes with headroom so loud files are not clipped, and the sample
   rate handed to Android (the file's own, 48, 96 or 192 kHz).
 - **Widget (Android):** a home-screen player with sizes and styles to choose.
+- **Two looks:** Glass, and Material in the colours of your wallpaper.
+- **Languages:** English, Spanish, Portuguese, Russian, Nepali, Hindi and
+  Arabic.
+- **Updates (Android):** new versions are announced when the app opens, and
+  download and install from inside it.
+- **Scrobbling:** ListenBrainz and Libre.fm; Last.fm in builds made with an
+  API key for it (`--dart-define=LASTFM_API_KEY=…` and `LASTFM_API_SECRET`).
 - **Backup:** settings, playlists and history in one file, by hand or
   automatically to a folder you choose.
 
@@ -70,7 +77,8 @@ for covers, lyrics and extensions, for the online cards on Home and the songs
 suggested on album and playlist pages, and to look for updates. Suggestions
 send the names of a few songs of that page to an online source. Identify Song
 sends a fingerprint of the sound, not the recording, to Shazam, and uses the
-microphone only while its page is listening.
+microphone only while its page is listening. An account you connect for
+scrobbling is told what you play.
 
 ## Screenshots
 
@@ -120,7 +128,7 @@ flutter build apk --release --dart-define=NOCTUNE_UPDATE_MANIFEST=
 ```
 
 With a GitHub address the release tag (`v1.9.2`) is the version, the release
-page is where "Update now" goes, and bulleted lines in the release text are
+page is where "View Release" goes when there is no APK for the phone, and bulleted lines in the release text are
 shown under "What's new".
 
 The address can point at a small JSON file of your own, which
@@ -143,7 +151,7 @@ also allows required updates:
 |---|---|---|
 | `version` | yes | Newest version, as `major.minor.patch`. |
 | `build` | no | Build number, compared when versions are equal. |
-| `url` | yes | HTTPS page to get the release from. The app only opens it. |
+| `url` | yes | HTTPS page to get the release from. The app only opens it; only GitHub releases install inside the app. |
 | `androidUrl`, `iosUrl` | no | Per-platform page, used instead of `url`. On iOS this should be the App Store listing. |
 | `notes` | no | Up to five short lines shown under "What's new". |
 | `minSupported` | no | Versions older than this must update. |
@@ -159,8 +167,11 @@ How the app uses it:
 - With a GitHub address the app reads the five newest releases. Once the
   installed version is three or more stable releases behind, the update is
   required.
-- A required update shows only "Update now" and cannot be dismissed.
-- The app never downloads or installs anything itself.
+- A required update shows only the update and cannot be dismissed.
+- On Android the APK attached to the GitHub release (`…-arm64-v8a.apk`, or
+  `…-universal.apk` for other processors) is downloaded inside the app and
+  checked against the SHA-256 GitHub lists for it. Android asks before it is
+  installed. The download goes on when the prompt is closed.
 
 The logic lives in `lib/features/startup/update_service.dart`. Bump the app's
 own version in `pubspec.yaml` (`version: 1.9.2+17`) for each release.
@@ -196,7 +207,7 @@ lib/
   features/
     home/     shelves, daily mixes and quick play
     library/  browsing, playlists, device scan
-    equalizer/ equaliser screen, shapes and preamp
+    equalizer/ equalizer screen, shapes and preamp
     lyrics/   lyrics view, seek bar, timing offset
     playback/ audio engine, mini-player, full player, queue
     extensions/ online sources, their repositories and downloads

@@ -157,7 +157,7 @@ void main() {
     expect(_fact('Theoretical dynamic range', '96 dB'), findsOneWidget);
     expect(_fact('Track gain', '−6.52 dB'), findsOneWidget);
     expect(
-      _fact('Equaliser', 'On · 2 bands · Preamp −3.00 dB'),
+      _fact('Equalizer', 'On · 2 bands · Preamp −3.00 dB'),
       findsOneWidget,
     );
     expect(_fact('Device', 'Bluetooth · Buds'), findsOneWidget);

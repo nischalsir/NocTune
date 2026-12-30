@@ -149,6 +149,32 @@ void main() {
     expect((c.read(scanControllerProvider) as ScanFailed).message, 'Boom');
   });
 
+  test('ends as failed whatever goes wrong', () async {
+    source.error = StateError('database is locked');
+    final c = container(_Permission(LibraryAccess.granted));
+
+    await c.read(scanControllerProvider.notifier).scan();
+
+    expect(c.read(scanControllerProvider), isA<ScanFailed>());
+  });
+
+  test('importing never replaces another file of the same name', () async {
+    final root = Directory.systemTemp.createTempSync('noctune_import');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final music = Directory('${root.path}/music')..createSync();
+    final one = File('${root.path}/one')..writeAsStringSync('one');
+    final other = File('${root.path}/other')..writeAsStringSync('other');
+
+    await copyInto(music, one, 'Track 01.mp3');
+    await copyInto(music, other, 'Track 01.mp3');
+    // The same one again is not a new song.
+    await copyInto(music, other, 'Track 01.mp3');
+
+    expect(music.listSync(), hasLength(2));
+    expect(File('${music.path}/Track 01.mp3').readAsStringSync(), 'one');
+    expect(File('${music.path}/Track 01 (2).mp3').readAsStringSync(), 'other');
+  });
+
   test('treats a revoked permission as needing access again', () async {
     source.error = PlatformException(code: 'permission_denied');
     final c = container(_Permission(LibraryAccess.granted));

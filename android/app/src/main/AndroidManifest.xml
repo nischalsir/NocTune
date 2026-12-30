@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- Lets a download end while another app is open. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <!-- Local library: Android 13+ uses the granular audio permission, older versions the storage one. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
     <uses-permission
@@ -11,9 +13,18 @@
         android:maxSdkVersion="32"/>
     <!-- Android 13+: lets the playback notification appear in the shade. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <!-- Only used by the optional update check, and only in builds given an
-         update address. Playback and the library never use the network. -->
+    <!-- Android 16+: how far downloads are, in the status bar. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
+    <!-- Android opens the player over the lock screen only with this. Nothing
+         is drawn over other apps. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <!-- Online songs, lyrics, extensions and the update check. Playing the
+         songs on the device never needs it. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Hands a new version that was downloaded here to Android's installer. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- Vibrates along with the music, where that is turned on. -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
     <!-- Only while the user identifies a song playing nearby. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature
@@ -22,12 +33,12 @@
 
     <application
         android:label="NocTune"
-        android:name="${applicationName}"
+        android:name=".NocTuneApp"
         android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher">
         <activity
-            android:name=".MainActivity"
+            android:name=".NocTuneActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:taskAffinity=""
@@ -44,16 +55,155 @@
               android:resource="@style/NormalTheme"
               />
             <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-            <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="noctune" android:host="session-grant"/>
             </intent-filter>
         </activity>
+
+        <!-- The launcher icons (AppIcons.kt), one of them enabled. The first has
+             the name the activity had, which home screens remember. -->
+        <activity-alias
+            android:name=".MainActivity"
+            android:targetActivity=".NocTuneActivity"
+            android:exported="true">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".AppIconOrange"
+            android:targetActivity=".NocTuneActivity"
+            android:icon="@mipmap/app_icon_orange"
+            android:enabled="false"
+            android:exported="true">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".AppIconGreen"
+            android:targetActivity=".NocTuneActivity"
+            android:icon="@mipmap/app_icon_green"
+            android:enabled="false"
+            android:exported="true">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".AppIconTeal"
+            android:targetActivity=".NocTuneActivity"
+            android:icon="@mipmap/app_icon_teal"
+            android:enabled="false"
+            android:exported="true">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".AppIconBlue"
+            android:targetActivity=".NocTuneActivity"
+            android:icon="@mipmap/app_icon_blue"
+            android:enabled="false"
+            android:exported="true">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".AppIconPurple"
+            android:targetActivity=".NocTuneActivity"
+            android:icon="@mipmap/app_icon_purple"
+            android:enabled="false"
+            android:exported="true">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".AppIconPink"
+            android:targetActivity=".NocTuneActivity"
+            android:icon="@mipmap/app_icon_pink"
+            android:enabled="false"
+            android:exported="true">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".AppIconInk"
+            android:targetActivity=".NocTuneActivity"
+            android:icon="@mipmap/app_icon_ink"
+            android:enabled="false"
+            android:exported="true">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".AppIconWhite"
+            android:targetActivity=".NocTuneActivity"
+            android:icon="@mipmap/app_icon_white"
+            android:enabled="false"
+            android:exported="true">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
+        <service
+            android:name=".DownloadKeeper"
+            android:foregroundServiceType="dataSync"
+            android:exported="false"/>
+
+        <!-- Where Android's installer reads a new version from. -->
+        <provider
+            android:name=".UpdateFiles"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_files" />
+        </provider>
 
         <!-- audio_service: media session + foreground playback service. -->
         <service
@@ -88,6 +238,37 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_player_info" />
         </receiver>
+        <receiver
+            android:name=".widget.DownloadQueueWidgetProvider"
+            android:label="@string/download_widget_name"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_download_queue_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.NoticeButtonReceiver"
+            android:exported="false" />
+        <!-- Tells of a new version while the app is closed. -->
+        <service
+            android:name=".widget.VersionCheckService"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- The player over the lock screen, in a task of its own so that
+             unlocking goes back to whatever was open. -->
+        <activity
+            android:name=".LockPlayerActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/LockPlayerTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true" />
         <activity
             android:name=".widget.PlayerWidgetConfigurationActivity"
             android:exported="true"

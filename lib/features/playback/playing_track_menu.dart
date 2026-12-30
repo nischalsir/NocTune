@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
 import '../../third_party/mornye/context_menu.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
 import '../equalizer/equalizer_screen.dart';
 import '../library/cover_viewer.dart';
 import '../library/delete_track.dart';
@@ -51,14 +53,20 @@ void _say(BuildContext context, String message) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(message)));
 
+/// One more row of the player's menu.
+typedef PlayerMenuRow = ({IconData icon, String label, VoidCallback run});
+
 /// The player's menu for the playing [track], growing out of the button
 /// [context] belongs to. [onLeave] closes the player before a page behind it
-/// opens.
+/// opens. [songRows] come first of what is about the song, [playerRows] of
+/// what is about playing it.
 Future<void> showPlayingTrackMenu(
   BuildContext context,
   WidgetRef ref,
   Track track, {
   required VoidCallback onLeave,
+  List<PlayerMenuRow> songRows = const [],
+  List<PlayerMenuRow> playerRows = const [],
 }) async {
   final handler = ref.read(audioHandlerProvider);
   final inLibrary = track.id != 0;
@@ -85,58 +93,66 @@ Future<void> showPlayingTrackMenu(
         dense: true,
         groups: [
           [
+            for (final row in songRows) action(row.icon, row.label, row.run),
             if (inLibrary)
               action(
                 CupertinoIcons.text_badge_plus,
-                'Add to playlist…',
+                tr('Add to playlist…'),
                 () => showAddToPlaylist(context, ref, track),
               ),
-            action(CupertinoIcons.text_insert, 'Play next', () {
+            action(CupertinoIcons.music_note_list, tr('Play next'), () {
               handler.playNext(track);
-              _say(context, 'Playing next: ${track.title}');
+              _say(
+                context,
+                tr('Playing next: {track}', {'track': track.title}),
+              );
             }),
-            action(CupertinoIcons.text_append, 'Add to queue', () {
+            action(CupertinoIcons.text_badge_plus, tr('Add to queue'), () {
               handler.addQueueItem(mediaItemFromTrack(track));
-              _say(context, 'Added to queue: ${track.title}');
+              _say(
+                context,
+                tr('Added to queue: {track}', {'track': track.title}),
+              );
             }),
           ],
           [
             if (openAlbum != null)
-              action(CupertinoIcons.square_stack, 'Go to album', () {
+              action(CupertinoIcons.square_stack, tr('Go to album'), () {
                 onLeave();
                 openAlbum();
               }, subtitle: track.album),
             if (openArtist != null)
-              action(CupertinoIcons.music_mic, 'Go to artist', () {
+              action(CupertinoIcons.music_mic, tr('Go to artist'), () {
                 onLeave();
                 openArtist();
               }, subtitle: track.artist),
           ],
           [
+            for (final row in playerRows) action(row.icon, row.label, row.run),
             action(
               CupertinoIcons.slider_horizontal_3,
-              'Equaliser',
+              tr('Equalizer'),
               () => Navigator.of(context, rootNavigator: true).push(
-                MaterialPageRoute<void>(
+                SteadyPageRoute<void>(
                   builder: (_) => const EqualizerScreen(),
                 ),
               ),
             ),
             action(
               CupertinoIcons.gauge,
-              'Speed and pitch',
+              tr('Speed and pitch'),
               () => showTempoSheet(context),
               subtitle: tempoSummary(ref.read(currentTempoProvider)),
             ),
             action(
               CupertinoIcons.speaker_2,
-              'Volume',
+              tr('Volume'),
               () => showGainSheet(context),
               subtitle: gain == 0 ? null : gainLabel(gain),
             ),
             action(
               CupertinoIcons.moon_zzz,
-              'Sleep timer',
+              tr('Sleep timer'),
               () => showSleepTimerSheet(context, ref),
               subtitle: sleepTimerSummary(
                 context,
@@ -146,7 +162,7 @@ Future<void> showPlayingTrackMenu(
             if (track.artPath != null)
               action(
                 CupertinoIcons.photo,
-                'View cover',
+                tr('View cover'),
                 () => openCoverViewer(
                   context,
                   cover: track.artPath,
@@ -157,18 +173,18 @@ Future<void> showPlayingTrackMenu(
               ),
             action(
               CupertinoIcons.share,
-              'Share…',
+              tr('Share…'),
               () => shareTrack(context, track),
             ),
             action(
               CupertinoIcons.info,
-              'Details',
-              () => showTrackDetails(context, track),
+              tr('Details'),
+              () => showTrackDetails(context, track, onLeave: onLeave),
             ),
             if (SongFiles.canChange(track))
               action(
                 CupertinoIcons.pencil,
-                'Edit song info…',
+                tr('Edit song info…'),
                 () => editSongInfo(context, ref, track),
               ),
           ],
@@ -191,7 +207,7 @@ Future<void> showPlayingTrackMenu(
             [
               action(
                 CupertinoIcons.delete,
-                'Delete from device',
+                tr('Delete from device'),
                 () => deleteTrack(context, ref, track),
                 destructive: true,
               ),
@@ -243,8 +259,8 @@ Future<void> showMiniPlayerMenu(
                     ? CupertinoIcons.heart_fill
                     : CupertinoIcons.heart,
                 label: library.isFavorite
-                    ? 'Remove from favourites'
-                    : 'Add to favourites',
+                    ? tr('Remove from favourites')
+                    : tr('Add to favourites'),
                 onPressed: pick(
                   () => ref
                       .read(libraryRepositoryProvider)
@@ -253,7 +269,7 @@ Future<void> showMiniPlayerMenu(
               ),
               MornyeMenuAction(
                 icon: CupertinoIcons.text_badge_plus,
-                label: 'Add to playlist…',
+                label: tr('Add to playlist…'),
                 onPressed: pick(() => showAddToPlaylist(context, ref, library)),
               ),
             ],
@@ -261,14 +277,14 @@ Future<void> showMiniPlayerMenu(
             if (openAlbum != null)
               MornyeMenuAction(
                 icon: CupertinoIcons.square_stack,
-                label: 'Go to album',
+                label: tr('Go to album'),
                 subtitle: library?.album,
                 onPressed: pick(openAlbum),
               ),
             if (openArtist != null)
               MornyeMenuAction(
                 icon: CupertinoIcons.music_mic,
-                label: 'Go to artist',
+                label: tr('Go to artist'),
                 subtitle: library?.artist,
                 onPressed: pick(openArtist),
               ),
@@ -276,7 +292,7 @@ Future<void> showMiniPlayerMenu(
           [
             MornyeMenuAction(
               icon: CupertinoIcons.clear,
-              label: 'Stop and clear queue',
+              label: tr('Stop and clear queue'),
               onPressed: pick(ref.read(audioHandlerProvider).clearQueue),
             ),
           ],

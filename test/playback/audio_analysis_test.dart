@@ -94,9 +94,30 @@ void main() {
     // The file was replaced by another.
     expect(await service.cached(_track(size: 2000)), isNull);
 
-    expect(await service.cacheBytes(), greaterThan(0));
+    expect((await service.cacheSize()).bytes, greaterThan(0));
+    expect((await service.cacheSize()).files, 1);
     await service.clearCache();
     expect(await service.cached(_track()), isNull);
+  });
+
+  test('keeps what the check of a lossless file found', () async {
+    answer = (_) async => {
+      'verdict': 'fake_hires',
+      'cutoff_frequency_hz': 20000.0,
+      'report': {
+        'grade': 'bad',
+        'bandwidth': {'lowpass_drop_db': double.negativeInfinity},
+      },
+    };
+    expect(await service.cachedReport(_track()), isNull);
+    await service.inspect(_track()).result;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+
+    final kept = await service.cachedReport(_track());
+    expect(kept!.isFake, isTrue);
+    expect(kept.cutoffFrequencyHz, 20000);
+    expect(kept.report.grade, 'bad');
+    expect(await service.cachedReport(_track(size: 2000)), isNull);
   });
 
   test('music up to the top has the whole range', () async {
@@ -126,5 +147,7 @@ void main() {
       (calls.last.arguments as Map)['id'],
       (calls.first.arguments as Map)['id'],
     );
+    // The answer that came all the same is still being kept.
+    await Future<void>.delayed(const Duration(milliseconds: 200));
   });
 }

@@ -119,3 +119,15 @@ typedef PlayedTrack = ({Track track, DateTime playedAt});
 
 /// A track and how many times it was played in some period.
 typedef TrackPlays = ({Track track, int plays});
+
+/// One play of a song from the internet: what it is, when it was played and
+/// for how long.
+typedef OnlinePlay = ({
+  String song,
+  String title,
+  String? artist,
+  String? album,
+  String? cover,
+  DateTime at,
+  Duration listened,
+});

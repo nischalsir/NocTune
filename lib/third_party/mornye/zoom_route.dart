@@ -3,8 +3,8 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in this folder. Changed for NocTune:
-// one route in one file, given its card by the caller; the Material card
-// route, the desktop layout and the system back swipe are left out.
+// the glass route in one file, given its card by the caller; the desktop
+// layout and its system back swipe are left out.
 
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
@@ -15,28 +15,67 @@ import 'package:flutter/gestures.dart' show HorizontalDragGestureRecognizer;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
+import '../../core/theme/app_look.dart';
+import 'material/card_page_route.dart';
+import 'material/material_layer.dart'
+    show MaterialMotionScope, MaterialMotionTier;
+import 'material/steady_page_route.dart';
 import 'motion.dart';
 
-/// Opens a page out of the card whose [context] this is.
+/// Opens a page out of the card whose [context] this is. In the Material look
+/// it grows out of the card's outline, or slides in where that is too much.
 Future<T?> pushFromCard<T>(
   BuildContext context, {
   required double cardRadius,
   required WidgetBuilder builder,
-}) => Navigator.of(context).push(
-  MornyeZoomPageRoute<T>(
-    builder: builder,
-    cardRadius: cardRadius,
-    cardBounds: () {
-      if (!context.mounted) return null;
-      final box = context.findRenderObject();
-      if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-      return MatrixUtils.transformRect(
-        box.getTransformTo(null),
-        Offset.zero & box.size,
-      );
-    },
-  ),
-);
+}) {
+  Rect? bounds() {
+    if (!context.mounted) return null;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+  }
+
+  final navigator = Navigator.of(context);
+  return navigator.push(
+    !context.isMaterialLook
+        ? MornyeZoomPageRoute<T>(
+            builder: builder,
+            cardRadius: cardRadius,
+            cardBounds: bounds,
+          )
+        : _growsFrom(context, navigator, bounds())
+        ? MaterialCardPageRoute<T>(
+            builder: builder,
+            cardRadius: cardRadius,
+            cardBounds: bounds,
+          )
+        : SteadyPageRoute<T>(builder: builder),
+  );
+}
+
+/// Whether a Material page grows out of [card]: only from one on screen. On a
+/// low budget it slides in at its full size. Reduced motion keeps the card
+/// route's immediate open and close.
+bool _growsFrom(BuildContext context, NavigatorState navigator, Rect? card) {
+  if (card == null ||
+      (MaterialMotionScope.of(context) == MaterialMotionTier.low &&
+          !MediaQuery.disableAnimationsOf(context))) {
+    return false;
+  }
+  final space = navigator.overlay?.context.findRenderObject();
+  if (space is! RenderBox || !space.hasSize) return false;
+  final shown = MatrixUtils.transformRect(
+    space.getTransformTo(null),
+    Offset.zero & space.size,
+  );
+  // Most of it in sight: a card mostly scrolled away opens the usual way.
+  final seen = card.intersect(shown);
+  return !seen.isEmpty && seen.height >= card.height / 2;
+}
 
 /// A page that zooms out of the card it was opened from, as the platform's
 /// music app opens an album: the whole page, scaled to the card's width with

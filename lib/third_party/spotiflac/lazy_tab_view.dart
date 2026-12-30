@@ -5,6 +5,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../core/tr.dart';
+
 /// Retains visited tabs without scrolling their pages out of the viewport.
 /// Give children stable keys so adding/removing a destination preserves state.
 class LazyTabView extends StatefulWidget {
@@ -13,9 +15,13 @@ class LazyTabView extends StatefulWidget {
     required this.index,
     required this.children,
     this.preloadKeys = const {},
+    this.next,
   });
 
   final int index;
+
+  /// A tab on its way in, which is built before it shows.
+  final int? next;
   final List<Widget> children;
   final Set<Key> preloadKeys;
 
@@ -45,6 +51,7 @@ class _LazyTabViewState extends State<LazyTabView> {
     super.didUpdateWidget(oldWidget);
     _mountedTabs.retainAll(_tabKeys);
     _mountedTabs.add(_tabKey(widget.index));
+    if (widget.next case final next?) _mountedTabs.add(_tabKey(next));
     _schedulePreload();
   }
 
@@ -68,7 +75,7 @@ class _LazyTabViewState extends State<LazyTabView> {
         if (pending.isNotEmpty) setState(() => _mountedTabs.addAll(pending));
       },
       Priority.idle,
-      debugLabel: 'Preload navigation tab',
+      debugLabel: tr('Preload navigation tab'),
     );
   }
 

@@ -12,8 +12,13 @@ import 'package:noctune/data/models/track.dart';
 import 'package:noctune/data/repositories/library_repository.dart';
 import 'package:noctune/features/library/collection_screen.dart';
 import 'package:noctune/features/library/covers.dart';
+import 'package:noctune/features/library/material_library_cells.dart';
 import 'package:noctune/features/library/share.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
+import 'package:noctune/third_party/mornye/material/album_carousel.dart';
+import 'package:noctune/third_party/mornye/material/app_search_field.dart';
+import 'package:noctune/third_party/mornye/material/cover_collage.dart';
+import 'package:noctune/third_party/mornye/material/material_look_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Stands in for the library's storage and records what it was asked to do.
@@ -88,6 +93,12 @@ void main() {
   late _FakeRepository repository;
   late _FakeCovers covers;
 
+  Future<void> settle(WidgetTester tester) async {
+    for (var frame = 0; frame < 12; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
   Future<_FakeHandler> pump(
     WidgetTester tester, {
     required Widget page,
@@ -97,6 +108,7 @@ void main() {
     List<TrackGroupSummary> groups = const [],
     Size size = const Size(390, 844),
     Brightness brightness = Brightness.dark,
+    bool material = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -104,7 +116,9 @@ void main() {
     final handler = _FakeHandler();
     repository = _FakeRepository()..held = tracks;
     covers = _FakeCovers();
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      if (material) 'theme_style': 'material',
+    });
     final preferences = await SharedPreferences.getInstance();
     await tester.pumpWidget(
       ProviderScope(
@@ -123,12 +137,22 @@ void main() {
           tracksByIdsProvider.overrideWith((ref, ids) => tracks),
         ],
         child: MaterialApp(
-          theme: buildNocTheme(brightness, NocAccent.red),
+          theme: material
+              ? MaterialLookTheme.build(
+                  brightness,
+                  wallpaper: null,
+                  seed: Colors.red,
+                  pureBlack: false,
+                  softLight: false,
+                  fontFamily: null,
+                )
+              : buildNocTheme(brightness, NocAccent.red),
           home: Scaffold(body: page),
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    // The Material look's shapes never rest.
+    material ? await settle(tester) : await tester.pumpAndSettle();
     return handler;
   }
 
@@ -606,4 +630,132 @@ void main() {
         );
       });
     }
+
+  group('in the Material look', () {
+    Track song(int id, {String album = 'Skyline', int disc = 1}) => Track(
+      id: id,
+      uri: '/music/$id.flac',
+      fileName: '$id.flac',
+      folder: '/music',
+      title: 'Song $id',
+      artist: id == 2 ? 'Guest' : 'Aurora',
+      albumArtist: 'Aurora',
+      album: album,
+      discNumber: disc,
+      trackNumber: id,
+      artPath: '/art/$album.jpg',
+      duration: const Duration(minutes: 3, seconds: 10),
+      dateAdded: DateTime(2026),
+      dateModified: DateTime(2026),
+    );
+
+    testWidgets('an album plays, shuffles and numbers its discs', (
+      tester,
+    ) async {
+      final handler = await pump(
+        tester,
+        material: true,
+        page: albumPage,
+        tracks: [song(1), song(2), song(3, disc: 2)],
+      );
+
+      expect(find.byType(CoverCollage), findsNothing);
+      expect(find.byType(LibrarySongRow), findsNWidgets(3));
+      expect(find.text('Disc 1'), findsOneWidget);
+      expect(find.text('Disc 2'), findsOneWidget);
+      expect(find.text('Guest'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Play').first);
+      await settle(tester);
+      await tester.tap(find.byTooltip('Shuffle').first);
+      await settle(tester);
+      expect(handler.calls, [
+        'play Song 1 of 3',
+        'shuffle none',
+        matches(r'^play Song \d of 3$'),
+        'shuffle all',
+      ]);
+    });
+
+    testWidgets('a mix is led by several covers, an artist by the albums', (
+      tester,
+    ) async {
+      final songs = [for (var id = 1; id <= 4; id++) song(id, album: 'A$id')];
+      await pump(
+        tester,
+        material: true,
+        page: const MixScreen(
+          title: 'Favorites Mix',
+          trackIds: [1, 2, 3, 4],
+          subtitle: 'Aurora and more',
+        ),
+        tracks: songs,
+      );
+      expect(find.byType(CoverCollage), findsWidgets);
+      expect(find.text('Aurora and more'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await pump(
+        tester,
+        material: true,
+        page: const GroupScreen(group: TrackGroup.artist, name: 'Aurora'),
+        tracks: songs,
+        groups: [
+          for (final song in songs)
+            TrackGroupSummary(name: song.album!, trackCount: 1),
+        ],
+      );
+      expect(find.byType(CoverCollage), findsNothing);
+      expect(find.byType(AlbumCarousel), findsOneWidget);
+
+      await tester.tap(find.text('Albums'));
+      await settle(tester);
+      expect(find.byType(LibraryAlbumCell), findsNWidgets(4));
+    });
+
+    testWidgets('the search takes the place of the cover until Back', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        material: true,
+        page: albumPage,
+        tracks: [song(1), song(2)],
+      );
+      await tester.tap(find.byTooltip('Options'));
+      await settle(tester);
+      await tester.tap(find.text('Find a song'));
+      await settle(tester);
+      expect(find.byTooltip('Shuffle'), findsNothing);
+
+      await tester.enterText(find.byType(AppSearchField), 'guest');
+      await settle(tester);
+      expect(find.byType(LibrarySongRow), findsOneWidget);
+      await tester.enterText(find.byType(AppSearchField), 'zzz');
+      await settle(tester);
+      expect(find.text('No matches'), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byType(AppSearchField), findsNothing);
+      expect(find.byType(LibrarySongRow), findsNWidgets(2));
+    });
+
+    for (final size in const [Size(320, 568), Size(844, 390)]) {
+      testWidgets('fits $size with large text', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pump(
+          tester,
+          material: true,
+          size: size,
+          page: albumPage,
+          tracks: [song(1), song(2)],
+        );
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -250));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
 }

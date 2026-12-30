@@ -20,10 +20,29 @@ final deviceSupportsLiquidGlassProvider = Provider<bool>((ref) => true);
 
 /// Whether backdrop blur effects should render: the device default, or the
 /// user's manual override from appearance settings.
-final backdropBlurEnabledProvider = Provider<bool>((ref) {
-  // NocTune has no manual "force blur" setting, so this is the device default.
-  return ref.watch(deviceSupportsBackdropBlurProvider);
-});
+final backdropBlurEnabledProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(forceBackdropBlurProvider) ||
+      ref.watch(deviceSupportsBackdropBlurProvider),
+);
+
+/// "Always use blur effects" in the appearance settings. Overridden in
+/// main.dart.
+final forceBackdropBlurProvider = Provider<bool>((ref) => false);
+
+/// Whether the system's request for more contrast keeps glass opaque. Honor
+/// that request unless the user explicitly forces glass; this only controls
+/// decorative surfaces, never the inherited text or reduced-motion settings.
+final mornyeGlassContrastBlockedProvider = Provider.family<bool, bool>(
+  (ref, highContrast) => highContrast && !ref.watch(forceBackdropBlurProvider),
+);
+
+/// Whether glass has its bright edges. Overridden in main.dart.
+final mornyeGlassOutlinesProvider = Provider<bool>((ref) => true);
+
+/// Whether the navigation bar and the mini player bend what is behind them.
+/// Overridden in main.dart.
+final mornyeFullLiquidGlassProvider = Provider<bool>((ref) => true);
 
 /// How much of Mornye's glass the device renders.
 enum MornyeGlassLevel {

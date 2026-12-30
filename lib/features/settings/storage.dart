@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/painting.dart';
@@ -5,39 +6,50 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../extensions/extension_controller.dart';
+import '../home/home_feed_picks.dart';
 import '../library/covers.dart';
 import '../playback/analysis/audio_analysis.dart';
 import '../profile/user_profile.dart';
-import '../search/search_history.dart';
 
 /// Something the app keeps to be quick, which can be emptied at any time.
 enum CacheKind {
-  covers(
-    'Cover art',
-    "Small copies of your songs' covers. They come back with the next scan.",
-  ),
-  analyses(
-    'Audio analyses',
-    'What the audio info page measured. Measured again when you look.',
+  app(
+    'App cache directory',
+    'HTTP responses, WebView data, and other temporary app data.',
   ),
   temporary(
-    'Temporary files',
-    'Left behind by imports and downloads that are finished.',
+    'Temporary directory',
+    'Temporary files from downloads and imports.',
   ),
   pictures(
-    'Pictures in memory',
-    'Covers and backgrounds ready to be shown. Not on the storage.',
+    'Cover image cache',
+    'Downloaded album and track cover art. Will re-download when viewed.',
+  ),
+  covers(
+    'Library cover cache',
+    'Cover art extracted from local music files. Will re-extract on next scan.',
+  ),
+  analyses(
+    'Audio analysis cache',
+    'Saved spectrograms and analysis results. Will re-analyze on next open.',
+  ),
+  feed(
+    'Home feed cache',
+    'The online playlists and albums on Home. Refreshes on the next visit.',
   );
 
-  const CacheKind(this.title, this.about);
+  const CacheKind(this._title, this._about);
 
-  final String title;
-  final String about;
+  final String _title;
+  String get title => tr(_title);
+  final String _about;
+  String get about => tr(_about);
 }
 
-/// The sizes of the caches, in bytes, and how many searches are remembered.
-typedef StorageUse = ({Map<CacheKind, int> bytes, int searches});
+/// What is in each cache: how many files, and their size in bytes.
+typedef StorageUse = Map<CacheKind, ({int files, int bytes})>;
 
 /// Measures and empties what the app keeps for itself. It only ever touches
 /// its own folders, never the user's music.
@@ -49,16 +61,34 @@ class StorageService {
   String get _artwork => _ref.read(appPathsProvider).artworkDir;
 
   /// The folders finished work can leave files in: the extensions' downloads,
-  /// picked files and streamed songs. Only these by name, so nothing another
-  /// part of the system keeps in the cache is touched.
-  List<Directory> get _temporary => [
-    for (final name in const [
-      'mornye_ext_tmp',
-      'file_picker',
-      'just_audio_cache',
-    ])
-      Directory(p.join(p.dirname(_artwork), name)),
+  /// picked files and streamed songs.
+  static const _temporaryNames = [
+    'mornye_ext_tmp',
+    'file_picker',
+    'just_audio_cache',
   ];
+
+  /// Covers fetched for the notification, the widgets and the lock screen.
+  static const _pictureNames = [
+    'libCachedImageData',
+    'outside_covers',
+    'lock_screen_covers',
+  ];
+
+  List<Directory> _named(List<String> names) => [
+    for (final name in names) Directory(p.join(p.dirname(_artwork), name)),
+  ];
+
+  /// Everything else in the app's cache folder.
+  Future<List<File>> _rest() async {
+    final cache = p.dirname(_artwork);
+    final others = {p.basename(_artwork), ..._temporaryNames, ..._pictureNames};
+    return [
+      for (final file in await _files(Directory(cache)))
+        if (!others.contains(p.split(p.relative(file.path, from: cache)).first))
+          file,
+    ];
+  }
 
   /// Whether files in the temporary folders may still be needed.
   bool get downloading => _ref
@@ -66,29 +96,44 @@ class StorageService {
       .downloadQueue
       .any((d) => d.isActive);
 
-  Future<StorageUse> measure() async => (
-    bytes: {
-      CacheKind.covers: await _size([Directory(_artwork)]),
+  Future<StorageUse> measure() async {
+    final feed = _ref.read(sharedPreferencesProvider).getString(homeFeedKey);
+    final pictures = await _size(await _all(_named(_pictureNames)));
+    final memory = PaintingBinding.instance.imageCache;
+    return {
+      CacheKind.app: await _size(await _rest()),
+      CacheKind.temporary: await _size(await _all(_named(_temporaryNames))),
+      CacheKind.pictures: (
+        files: pictures.files + memory.currentSize,
+        bytes: pictures.bytes + memory.currentSizeBytes,
+      ),
+      CacheKind.covers: await _size(await _files(Directory(_artwork))),
       CacheKind.analyses: await _ref
           .read(audioAnalysisServiceProvider)
-          .cacheBytes(),
-      CacheKind.temporary: await _size(_temporary),
-      CacheKind.pictures: PaintingBinding.instance.imageCache.currentSizeBytes,
-    },
-    searches: _ref.read(searchHistoryProvider).length,
-  );
+          .cacheSize(),
+      CacheKind.feed: (
+        files: feed == null ? 0 : 1,
+        bytes: utf8.encode(feed ?? '').length,
+      ),
+    };
+  }
 
   Future<void> clear(CacheKind kind) async {
     switch (kind) {
+      case CacheKind.app:
+        await _empty(await _rest());
+      case CacheKind.temporary:
+        if (!downloading) await _empty(await _all(_named(_temporaryNames)));
+      case CacheKind.pictures:
+        await _empty(await _all(_named(_pictureNames)));
+        _forgetPictures();
       case CacheKind.covers:
-        await _empty([Directory(_artwork)]);
+        await _empty(await _files(Directory(_artwork)));
         _forgetPictures();
       case CacheKind.analyses:
         await _ref.read(audioAnalysisServiceProvider).clearCache();
-      case CacheKind.temporary:
-        if (!downloading) await _empty(_temporary);
-      case CacheKind.pictures:
-        _forgetPictures();
+      case CacheKind.feed:
+        await _ref.read(sharedPreferencesProvider).remove(homeFeedKey);
     }
   }
 
@@ -136,23 +181,26 @@ class StorageService {
     ];
   }
 
-  static Future<int> _size(List<Directory> folders) async {
+  static Future<List<File>> _all(List<Directory> folders) async => [
+    for (final folder in folders) ...await _files(folder),
+  ];
+
+  static Future<({int files, int bytes})> _size(List<File> files) async {
+    var count = 0;
     var total = 0;
-    for (final folder in folders) {
-      for (final file in await _files(folder)) {
-        final stat = await file.stat();
-        if (stat.type == FileSystemEntityType.file) total += stat.size;
-      }
+    for (final file in files) {
+      final stat = await file.stat();
+      if (stat.type != FileSystemEntityType.file) continue;
+      count++;
+      total += stat.size;
     }
-    return total;
+    return (files: count, bytes: total);
   }
 
   /// Files only: the folders stay for whoever writes to them next.
-  static Future<void> _empty(List<Directory> folders) async {
-    for (final folder in folders) {
-      for (final file in await _files(folder)) {
-        await _delete(file);
-      }
+  static Future<void> _empty(List<File> files) async {
+    for (final file in files) {
+      await _delete(file);
     }
   }
 
@@ -175,7 +223,9 @@ final storageUseProvider = FutureProvider.autoDispose<StorageUse>(
 /// "0 B", "812 KB", "14.2 MB".
 String formatBytes(int bytes) {
   if (bytes < 1000) return '$bytes B';
-  if (bytes < 1000000) return '${(bytes / 1000).round()} KB';
-  if (bytes < 1000000000) return '${(bytes / 1000000).toStringAsFixed(1)} MB';
-  return '${(bytes / 1000000000).toStringAsFixed(2)} GB';
+  if (bytes < 1000000)
+    return tr('{bytes} KB', {'bytes': (bytes / 1000).round()});
+  if (bytes < 1000000000)
+    return tr('{bytes} MB', {'bytes': (bytes / 1000000).toStringAsFixed(1)});
+  return tr('{bytes} GB', {'bytes': (bytes / 1000000000).toStringAsFixed(2)});
 }

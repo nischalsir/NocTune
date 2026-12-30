@@ -98,7 +98,7 @@ public final class FlacEncoder implements Closeable {
         length = 0;
         put(0xFFF8, 16);
         put(size == BLOCK ? 12 : 7, 4);
-        put(0, 4);
+        put(rateCode(rate), 4);
 
         int[][] send = block;
         int assignment = channels - 1;
@@ -132,7 +132,7 @@ public final class FlacEncoder implements Closeable {
             }
         }
         put(assignment, 4);
-        put(0, 4);
+        put(bits == 16 ? 8 : bits == 24 ? 12 : 0, 4);
         putNumber(number++);
         if (size != BLOCK) put(size - 1, 16);
         put(crc(CRC8, 8), 8);
@@ -143,6 +143,24 @@ public final class FlacEncoder implements Closeable {
         frames += size;
         smallest = Math.min(smallest, length);
         largest = Math.max(largest, length);
+    }
+
+    /** How a frame names the sample rate; 0 leaves it to the start of the file. */
+    private static int rateCode(int rate) {
+        switch (rate) {
+            case 88200: return 1;
+            case 176400: return 2;
+            case 192000: return 3;
+            case 8000: return 4;
+            case 16000: return 5;
+            case 22050: return 6;
+            case 24000: return 7;
+            case 32000: return 8;
+            case 44100: return 9;
+            case 48000: return 10;
+            case 96000: return 11;
+            default: return 0;
+        }
     }
 
     private void digest(int size) {

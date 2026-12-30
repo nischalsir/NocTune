@@ -5,6 +5,8 @@
 // See LICENSE and COPYING in the folder above. Changed for NocTune:
 // only Rewind's words, in English, as plain Dart.
 
+import '../../../core/tr.dart';
+
 const rewindTexts = RewindTexts();
 
 /// What a Rewind says.
@@ -12,101 +14,118 @@ class RewindTexts {
   const RewindTexts();
 
   /// The language the numbers and dates are written in.
-  // The one locale intl knows without loading its data first.
-  static const locale = 'en_US';
+  static String get locale => dateLanguage;
 
-  String get appName => 'NocTune';
-  String get tooltipPlay => 'Play';
-  String get homeMixSaveAsPlaylist => 'Save as playlist';
-  String get listeningRewind => 'Rewind';
-  String get listeningRewindAgain => 'Play it again';
-  String get listeningRewindAlbumsLabel => 'Albums';
+  String get appName => tr('NocTune');
+  String get tooltipPlay => tr('Play');
+  String get homeMixSaveAsPlaylist => tr('Save as playlist');
+  String get listeningRewind => tr('Rewind');
+  String get listeningRewindAgain => tr('Play it again');
+  String get listeningRewindAlbumsLabel => tr('Albums');
   String listeningRewindArtistShare(int percent) =>
-      '$percent% of your listening time';
-  String get listeningRewindArtistsLabel => 'Artists';
-  String get listeningRewindArtistsTitle => 'Artists on rotation';
+      tr('{percent}% of your listening time', {'percent': percent});
+  String get listeningRewindArtistsLabel => tr('Artists');
+  String get listeningRewindArtistsTitle => tr('Artists on rotation');
   String listeningRewindBiggestMonth(String month) =>
-      'Your biggest month was $month';
-  String get listeningRewindBiggestMonthLabel => 'Biggest month';
-  String get listeningRewindDaysLabel => 'Days with music';
-  String get listeningRewindEmpty =>
-      'Not enough listening in this period yet. Play some music and come '
-      'back later.';
-  String listeningRewindFavoriteDayTitle(String day) => '$day is your day';
-  String listeningRewindFirstSongBody(String date) =>
-      'Your most-played song on your first listening day, $date';
-  String get listeningRewindFirstSongTitle => 'Where your year began';
+      tr('Your biggest month was {month}', {'month': month});
+  String get listeningRewindBiggestMonthLabel => tr('Biggest month');
+  String get listeningRewindDaysLabel => tr('Days with music');
+  String get listeningRewindEmpty => tr(
+    'Not enough listening in this period yet. Play some music and come '
+    'back later.',
+  );
+  String listeningRewindFavoriteDayTitle(String day) =>
+      tr('{day} is your day', {'day': day});
+  String listeningRewindFirstSongBody(String date) => tr(
+    'Your most-played song on your first listening day, {date}',
+    {'date': date},
+  );
+  String get listeningRewindFirstSongTitle => tr('Where your year began');
   String listeningRewindFullDays(int days) => days == 1
-      ? 'About 1 day, day and night'
-      : 'About $days days, day and night';
+      ? tr('About 1 day, day and night')
+      : tr('About {days} days, day and night', {'days': days});
   String listeningRewindHours(int hours) => hours == 1
-      ? "That's about 1 hour of music"
-      : "That's about $hours hours of music";
-  String get listeningRewindIntroTitle => 'Your Rewind';
-  String listeningRewindLastMonths(int months) => 'Last $months months';
-  String listeningRewindLastWeeks(int weeks) => 'Last $weeks weeks';
+      ? tr("That's about 1 hour of music")
+      : tr("That's about {hours} hours of music", {'hours': hours});
+  String get listeningRewindIntroTitle => tr('Your Rewind');
+  String listeningRewindLastMonths(int months) =>
+      tr('Last {months} months', {'months': months});
+  String listeningRewindLastWeeks(int weeks) =>
+      tr('Last {weeks} weeks', {'weeks': weeks});
   String listeningRewindLess(int percent) =>
-      '$percent% less than the period before';
-  String get listeningRewindLoadError => 'Could not load your Rewind';
-  String listeningRewindLoyalBody(int days) =>
-      days == 1 ? 'With you on 1 day' : 'With you on $days different days';
-  String get listeningRewindLoyalTitle => 'Always by your side';
-  String get listeningRewindMinutesTitle => 'You listened for';
+      tr('{percent}% less than the period before', {'percent': percent});
+  String get listeningRewindLoadError => tr('Could not load your Rewind');
+  String listeningRewindLoyalBody(int days) => days == 1
+      ? tr('With you on 1 day')
+      : tr('With you on {days} different days', {'days': days});
+  String get listeningRewindLoyalTitle => tr('Always by your side');
+  String get listeningRewindMinutesTitle => tr('You listened for');
   String listeningRewindMinutesUnit(int minutes) =>
-      minutes == 1 ? 'minute' : 'minutes';
-  String get listeningRewindMonthsTitle => 'Month by month';
+      tr('{count, plural, =1{minute} other{minutes}}', {'count': minutes});
+  String get listeningRewindMonthsTitle => tr('Month by month');
   String listeningRewindMonthsWord(int months) =>
-      months == 1 ? 'month' : 'months';
+      tr('{count, plural, =1{month} other{months}}', {'count': months});
   String listeningRewindMore(int percent) =>
-      '$percent% more than the period before';
-  String get listeningRewindMusicOff => 'Turn music off';
-  String get listeningRewindMusicOn => 'Turn music on';
-  String listeningRewindNewArtistsBody(int count) =>
-      count == 1 ? 'You found 1 new artist' : 'You found $count new artists';
-  String get listeningRewindNext => 'Next';
-  String get listeningRewindOutroTitle => "That's your Rewind";
-  String get listeningRewindPeakDay => 'Biggest day';
+      tr('{percent}% more than the period before', {'percent': percent});
+  String get listeningRewindMusicOff => tr('Turn music off');
+  String get listeningRewindMusicOn => tr('Turn music on');
+  String listeningRewindNewArtistsBody(int count) => count == 1
+      ? tr('You found 1 new artist')
+      : tr('You found {count} new artists', {'count': count});
+  String get listeningRewindNext => tr('Next');
+  String get listeningRewindOutroTitle => tr("That's your Rewind");
+  String get listeningRewindPeakDay => tr('Biggest day');
   String listeningRewindPlays(int plays) =>
-      plays == 1 ? '1 play' : '$plays plays';
-  String get listeningRewindPrevious => 'Previous';
-  String get listeningRewindReady => 'Ready to replay';
-  String get listeningRewindRecordingOff =>
-      'Not enough listening in this period yet, and Record listening is off, '
-      'so nothing new is added. Turn it on in Listening statistics.';
-  String listeningRewindReplayBody(int plays, String date) =>
-      'You played it $plays times on $date';
-  String get listeningRewindReplayTitle => "Couldn't stop playing";
-  String get listeningRewindRings => 'One ring for every play';
-  String get listeningRewindSame => 'About the same as the period before';
-  String get listeningRewindShare => 'Share';
-  String get listeningRewindShareCard => 'Share summary card';
-  String get listeningRewindShareError => 'Could not share your Rewind';
-  String get listeningRewindShareSlide => 'Share this slide';
-  String listeningRewindSlide(int index, int count) => 'Slide $index of $count';
-  String get listeningRewindSongsLabel => 'Songs';
-  String get listeningRewindStreak => 'Longest streak';
+      tr('{count, plural, =1{1 play} other{{count} plays}}', {'count': plays});
+  String get listeningRewindPrevious => tr('Previous');
+  String get listeningRewindReady => tr('Ready to replay');
+  String get listeningRewindRecordingOff => tr(
+    'Not enough listening in this period yet, and Record listening is off, '
+    'so nothing new is added. Turn it on in Listening statistics.',
+  );
+  String listeningRewindReplayBody(int plays, String date) => tr(
+    'You played it {plays} times on {date}',
+    {'plays': plays, 'date': date},
+  );
+  String get listeningRewindReplayTitle => tr("Couldn't stop playing");
+  String get listeningRewindRings => tr('One ring for every play');
+  String get listeningRewindSame => tr('About the same as the period before');
+  String get listeningRewindShare => tr('Share');
+  String get listeningRewindShareCard => tr('Share summary card');
+  String get listeningRewindShareError => tr('Could not share your Rewind');
+  String get listeningRewindShareSlide => tr('Share this slide');
+  String listeningRewindSlide(int index, int count) =>
+      tr('Slide {index} of {count}', {'index': index, 'count': count});
+  String get listeningRewindSongsLabel => tr('Songs');
+  String get listeningRewindStreak => tr('Longest streak');
   String listeningRewindStreakDays(int days) =>
-      days == 1 ? '1 day' : '$days days in a row';
-  String listeningRewindThisYear(int year) => '$year so far';
+      days == 1 ? tr('1 day') : tr('{days} days in a row', {'days': days});
+  String listeningRewindThisYear(int year) =>
+      tr('{year} so far', {'year': year});
   String get listeningRewindTopAlbumTitle =>
-      'The album you kept coming back to';
-  String get listeningRewindTopArtistTitle => 'Your top artist';
-  String get listeningRewindTopTrackTitle => 'Your top song';
-  String get listeningRewindTracksTitle => 'Songs on repeat';
-  String get listeningRewindWeeksOfMusic => 'weeks of music';
-  String listeningRewindWeeksWord(int weeks) => weeks == 1 ? 'week' : 'weeks';
+      tr('The album you kept coming back to');
+  String get listeningRewindTopArtistTitle => tr('Your top artist');
+  String get listeningRewindTopTrackTitle => tr('Your top song');
+  String get listeningRewindTracksTitle => tr('Songs on repeat');
+  String get listeningRewindWeeksOfMusic => tr('weeks of music');
+  String listeningRewindWeeksWord(int weeks) =>
+      tr('{count, plural, =1{week} other{weeks}}', {'count': weeks});
   String get listeningRewindYearBanner =>
-      'Your top artists, songs and moments of the year';
-  String get listeningRewindYearEyebrow => 'Year-end Rewind';
-  String get listeningRewindYearHeadline => 'Your year in music';
-  String listeningRewindYearOutroTitle(String year) => 'That was your $year';
-  String get listeningRewindYearReady => 'Your year in music is here';
-  String listeningRewindYearTitle(String year) => 'Your $year in Music';
-  String get listeningRewindYearWord => 'this year';
-  String listeningStatsDays(int days) => '$days days';
+      tr('Your top artists, songs and moments of the year');
+  String get listeningRewindYearEyebrow => tr('Year-end Rewind');
+  String get listeningRewindYearHeadline => tr('Your year in music');
+  String listeningRewindYearOutroTitle(String year) =>
+      tr('That was your {year}', {'year': year});
+  String get listeningRewindYearReady => tr('Your year in music is here');
+  String listeningRewindYearTitle(String year) =>
+      tr('Your {year} in Music', {'year': year});
+  String get listeningRewindYearWord => tr('this year');
+  String listeningStatsDays(int days) =>
+      tr('{count, plural, =1{1 day} other{{count} days}}', {'count': days});
   String listeningStatsHoursMinutes(int hours, int minutes) =>
-      '$hours h $minutes min';
-  String listeningStatsMinutes(int minutes) => '$minutes min';
-  String get listeningStatsTopArtists => 'Top artists';
-  String get listeningStatsTopTracks => 'Top songs';
+      tr('{hours} h {minutes} min', {'hours': hours, 'minutes': minutes});
+  String listeningStatsMinutes(int minutes) =>
+      tr('{minutes} min', {'minutes': minutes});
+  String get listeningStatsTopArtists => tr('Top artists');
+  String get listeningStatsTopTracks => tr('Top songs');
 }

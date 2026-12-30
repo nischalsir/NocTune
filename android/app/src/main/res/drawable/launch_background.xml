@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Splash screen before Android 12: NocTune's icon on its background. -->
+<!-- Splash screen before Android 12: the mark on its field. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/noc_splash_background" />
-    <item>
-        <bitmap
-            android:gravity="center"
-            android:src="@mipmap/ic_launcher" />
-    </item>
+    <item android:drawable="?attr/openingField" />
+    <item
+        android:width="288dp"
+        android:height="288dp"
+        android:drawable="@drawable/opening_mark"
+        android:gravity="center" />
 </layer-list>

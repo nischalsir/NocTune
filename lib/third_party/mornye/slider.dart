@@ -3,7 +3,9 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in this folder. Changed for NocTune:
-// the lens is drawn by liquid_glass_easy.
+// the lens is drawn by liquid_glass_easy. It is small and only there while a
+// finger holds it, so lighter effects and low clarity keep it; where no lens
+// can be drawn the white thumb still swells.
 
 import 'dart:ui' show ImageFilter;
 
@@ -13,9 +15,10 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart' show LiquidGlassBatch;
 
+import '../../core/theme/app_look.dart';
 import '../spotiflac/mornye_liquid_backdrop.dart';
-import '../spotiflac/mornye_theme.dart';
 import '../spotiflac/runtime_profile_provider.dart';
+import 'material/material_slider.dart';
 import 'motion.dart';
 import 'slide_transition.dart';
 
@@ -64,8 +67,8 @@ class MornyeSlider extends ConsumerStatefulWidget {
   /// The touch band across the track, as tall as the standard slider's.
   static const touchExtent = 48.0;
 
-  // MornyeGlass draws no lens at or below this clarity.
-  static const _lensClarity = 0.2;
+  /// How much of [heldGrowth] a thumb that stays white takes.
+  static const _plainGrowth = 0.4;
 
   @override
   ConsumerState<MornyeSlider> createState() => _MornyeSliderState();
@@ -86,6 +89,7 @@ typedef _SliderStyle = ({
   bool centered,
   int? divisions,
   bool lens,
+  bool outlines,
 });
 
 class _MornyeSliderState extends ConsumerState<MornyeSlider>
@@ -107,7 +111,6 @@ class _MornyeSliderState extends ConsumerState<MornyeSlider>
   late SliderThemeData _engineTheme;
   final _focus = FocusNode(debugLabel: 'MornyeSlider');
   bool _held = false;
-  bool _lensAllowed = false;
 
   double get _fraction {
     final span = widget.max - widget.min;
@@ -184,7 +187,7 @@ class _MornyeSliderState extends ConsumerState<MornyeSlider>
       FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
 
   void _setHeld(bool held) {
-    if (held && !_lensAllowed) return;
+    if (held && MediaQuery.disableAnimationsOf(context)) return;
     if (held == _held) return;
     _held = held;
     _hold.animateWith(
@@ -203,19 +206,29 @@ class _MornyeSliderState extends ConsumerState<MornyeSlider>
     widget.onChangeEnd?.call(value);
   }
 
-  /// The same conditions under which `MornyeGlass` draws a lens.
   bool _allowsLens(BuildContext context) =>
-      ref.watch(mornyeLiquidGlassProvider) &&
-      ref.watch(mornyeBlurEnabledProvider) &&
       ImageFilter.isShaderFilterSupported &&
-      MornyeTheme.glassClarityOf(context) > MornyeSlider._lensClarity &&
-      !MediaQuery.disableAnimationsOf(context) &&
-      !MediaQuery.highContrastOf(context);
+      !ref.watch(
+        mornyeGlassContrastBlockedProvider(MediaQuery.highContrastOf(context)),
+      );
 
   @override
   Widget build(BuildContext context) {
-    _lensAllowed = _allowsLens(context);
     final enabled = widget.onChanged != null;
+    if (context.isMaterialLook) {
+      return MaterialSlider(
+        value: widget.value,
+        min: widget.min,
+        max: widget.max,
+        divisions: widget.divisions,
+        label: widget.label,
+        semanticFormatterCallback: widget.semanticFormatterCallback,
+        centered: widget.centered,
+        vertical: widget.vertical,
+        onChanged: widget.onChanged,
+        onChangeEnd: widget.onChangeEnd,
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
     final dark = scheme.brightness == Brightness.dark;
     final colors = (
@@ -239,7 +252,8 @@ class _MornyeSliderState extends ConsumerState<MornyeSlider>
       reversed: widget.vertical || rtl,
       centered: widget.centered,
       divisions: _discrete ? widget.divisions : null,
-      lens: _lensAllowed && enabled,
+      lens: enabled && _allowsLens(context),
+      outlines: ref.watch(mornyeGlassOutlinesProvider),
     );
     if (style != _style) {
       _style = style;
@@ -308,8 +322,8 @@ class _MornyeSliderState extends ConsumerState<MornyeSlider>
   }
 
   Widget _thumb(Offset center, _Geometry geometry, _SliderStyle style) {
-    final held = style.lens ? _hold.value : 0.0;
-    final lift = held.clamp(0.0, 1.0);
+    final held = _hold.value * (style.lens ? 1 : MornyeSlider._plainGrowth);
+    final lift = style.lens ? held.clamp(0.0, 1.0) : 0.0;
     // It may swell past its size as it lifts, never shrink below it.
     final scale = 1 + MornyeSlider.heldGrowth * (held < 0 ? 0 : held);
     final length = MornyeSlider.thumbLength * scale;
@@ -379,6 +393,7 @@ class _MornyeSliderState extends ConsumerState<MornyeSlider>
                 blurSigma: 0,
                 interaction: true,
                 progress: lift,
+                outlines: style.outlines,
                 refractionDepth: 0.10,
                 refractionWidth: 12,
                 child: DecoratedBox(

@@ -52,6 +52,14 @@ class SleepTimer {
   final _state = ValueNotifier(const SleepState.off());
   ValueListenable<SleepState> get state => _state;
 
+  final _pausedMusic = ValueNotifier(false);
+
+  /// Whether this timer is what paused the music, until it plays again.
+  ValueListenable<bool> get pausedMusic => _pausedMusic;
+
+  /// The music plays, whoever started it.
+  void played() => _pausedMusic.value = false;
+
   Timer? _end;
   Timer? _wait;
   Timer? _ramp;
@@ -65,6 +73,7 @@ class SleepTimer {
     _follow(length);
     _end = Timer(length, () async {
       _state.value = const SleepState.off();
+      _pausedMusic.value = true;
       try {
         await pause();
       } finally {
@@ -85,6 +94,7 @@ class SleepTimer {
   void songEnded() {
     if (!_state.value.endOfSong) return;
     _state.value = const SleepState.off();
+    _pausedMusic.value = true;
     setPauseAtEnd(false);
   }
 

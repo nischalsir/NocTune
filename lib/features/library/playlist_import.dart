@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../data/models/playlist.dart';
@@ -45,12 +46,12 @@ Future<Playlist?> importPlaylistFile(
     '.m3u8',
     '.csv',
   }.contains(p.extension(picked.name).toLowerCase())) {
-    say('Choose an M3U, M3U8 or CSV file.');
+    say(tr('Choose an M3U, M3U8 or CSV file.'));
     return null;
   }
   final songs = parsePlaylistFile(picked.name, await picked.readAsBytes());
   if (songs.isEmpty) {
-    say('No songs were found in that file.');
+    say(tr('No songs were found in that file.'));
     return null;
   }
   final matcher = SongMatcher(await repository.tracks());
@@ -83,7 +84,12 @@ Future<Playlist?> importPlaylistFile(
   // A playlist holds a song once.
   final ids = {for (final track in found) track.id};
   await repository.addTracksToPlaylist(id, [...ids]);
-  say('Added ${songCount(ids.length)} to $name');
+  say(
+    tr('Added {songCount} to {name}', {
+      'songCount': songCount(ids.length),
+      'name': name,
+    }),
+  );
   return (await repository.playlists())
       .where((playlist) => playlist.id == id)
       .firstOrNull;
@@ -103,17 +109,22 @@ Future<bool?> _askAboutMissing(
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => NocDialogCard(
         title: found == 0
-            ? 'None of these songs are in your library'
-            : '$found of ${songCount(found + missing.length)} found',
+            ? tr('None of these songs are in your library')
+            : tr('{found} of {songCount} found', {
+                'found': found,
+                'songCount': songCount(found + missing.length),
+              }),
         actions: [
           if (found > 0)
             PillButton(
-              label: 'Create playlist',
+              label: tr('Create playlist'),
               filled: true,
               onTap: () => Navigator.of(context).pop(true),
             ),
           PillButton(
-            label: wished ? 'On your wishlist' : 'Add missing to wishlist',
+            label: wished
+                ? tr('On your wishlist')
+                : tr('Add missing to wishlist'),
             onTap: wished
                 ? null
                 : () {
@@ -122,19 +133,20 @@ Future<bool?> _askAboutMissing(
                   },
           ),
           PillButton(
-            label: found > 0 ? 'Cancel' : 'Close',
+            label: found > 0 ? tr('Cancel') : tr('Close'),
             onTap: () => Navigator.of(context).pop(false),
           ),
         ],
         children: [
           Text(
             [
-              'Not in your library:',
+              tr('Not in your library:'),
               for (final song in missing.take(shown))
                 song.artist.isEmpty
                     ? song.title
                     : '${song.title} - ${song.artist}',
-              if (missing.length > shown) 'and ${missing.length - shown} more',
+              if (missing.length > shown)
+                tr('and {missing} more', {'missing': missing.length - shown}),
             ].join('\n'),
           ),
         ],

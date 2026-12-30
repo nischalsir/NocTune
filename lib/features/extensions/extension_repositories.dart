@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import 'extension_controller.dart';
 import 'extension_models.dart';
 
@@ -32,6 +33,8 @@ class RepositoryExtension {
     required this.downloadUrl,
     this.description = '',
     this.category = '',
+    this.tags = const [],
+    this.iconUrl = '',
     this.sha256 = '',
   });
 
@@ -41,6 +44,8 @@ class RepositoryExtension {
   final String downloadUrl;
   final String description;
   final String category;
+  final List<String> tags;
+  final String iconUrl;
 
   /// What its download must add up to, where the repository says so.
   final String sha256;
@@ -98,9 +103,11 @@ class RepositoryException implements Exception {
 Uri registryAddress(String input, {String branch = 'HEAD'}) {
   final uri = Uri.tryParse(input.trim());
   if (uri == null || !uri.isScheme('https') || uri.host.isEmpty) {
-    throw const RepositoryException(
-      'This is not a repository address. Paste the full link, starting with '
-      'https://',
+    throw RepositoryException(
+      tr(
+        'This is not a repository address. Paste the full link, starting with '
+        'https://',
+      ),
     );
   }
   if (uri.host.toLowerCase() != 'github.com' &&
@@ -109,8 +116,10 @@ Uri registryAddress(String input, {String branch = 'HEAD'}) {
   }
   final path = uri.pathSegments.where((part) => part.isNotEmpty).toList();
   if (path.length < 2) {
-    throw const RepositoryException(
-      'Paste the link of a repository, such as https://github.com/user/repo',
+    throw RepositoryException(
+      tr(
+        'Paste the link of a repository, such as https://github.com/user/repo',
+      ),
     );
   }
   final repository = path[1].endsWith('.git')
@@ -147,13 +156,15 @@ String repositoryName(String url) {
   } on FormatException {
     throw RepositoryException(
       text.trimLeft().startsWith('<')
-          ? 'This is a web page, not a repository. Paste the link of a '
-                'registry.json, or of a GitHub repository that has one.'
-          : "The repository's list can't be read",
+          ? tr(
+              'This is a web page, not a repository. Paste the link of a '
+              'registry.json, or of a GitHub repository that has one.',
+            )
+          : tr("The repository's list can't be read"),
     );
   }
   if (data is! Map || data['extensions'] is! List) {
-    throw const RepositoryException("The repository's list can't be read");
+    throw RepositoryException(tr("The repository's list can't be read"));
   }
   final seen = <String>{};
   final extensions = <RepositoryExtension>[];
@@ -189,6 +200,15 @@ String repositoryName(String url) {
         downloadUrl: url,
         description: text(['description']),
         category: text(['category']).toLowerCase(),
+        tags: [
+          if (entry['tags'] case final List<Object?> tags)
+            for (final tag in tags)
+              if (tag is String) tag.trim().toLowerCase(),
+        ],
+        iconUrl: switch (text(['icon_url', 'iconUrl'])) {
+          final url when Uri.tryParse(url)?.isScheme('https') ?? false => url,
+          _ => '',
+        },
         sha256: sum,
       ),
     );
@@ -207,19 +227,23 @@ Future<List<int>> _fetchRegistry(Uri url) async {
   try {
     final response = await (await client.getUrl(url)).close();
     if (response.redirects.any((r) => r.location.isScheme('http'))) {
-      throw const RepositoryException('Its address is not secure');
+      throw RepositoryException(tr('Its address is not secure'));
     }
     if (response.statusCode == HttpStatus.notFound) {
-      throw const RepositoryException('There is no registry.json there');
+      throw RepositoryException(tr('There is no registry.json there'));
     }
     if (response.statusCode != HttpStatus.ok) {
-      throw RepositoryException('It answered with ${response.statusCode}');
+      throw RepositoryException(
+        tr('It answered with {statusCode}', {
+          'statusCode': response.statusCode,
+        }),
+      );
     }
     final bytes = <int>[];
     await for (final chunk in response.timeout(const Duration(seconds: 10))) {
       bytes.addAll(chunk);
       if (bytes.length > _mostBytes) {
-        throw const RepositoryException('Its list is too large');
+        throw RepositoryException(tr('Its list is too large'));
       }
     }
     return bytes;
@@ -254,7 +278,7 @@ class ExtensionRepositories extends Notifier<List<ExtensionRepository>> {
 
   static String _reason(Object error) => error is RepositoryException
       ? error.message
-      : "It couldn't be reached. Check the link and your connection.";
+      : tr("It couldn't be reached. Check the link and your connection.");
 
   /// Reads every repository again. One that can't be read keeps what it
   /// listed before.
@@ -285,12 +309,12 @@ class ExtensionRepositories extends Notifier<List<ExtensionRepository>> {
   Future<void> add(String input) async {
     final url = registryAddress(input).toString();
     if (url.toLowerCase().contains('/$_builtInOwner/')) {
-      throw const RepositoryException(
-        "NocTune's extensions already come from this repository",
+      throw RepositoryException(
+        tr("NocTune's extensions already come from this repository"),
       );
     }
     bool known() => state.any((repository) => repository.url == url);
-    const already = RepositoryException('This repository is already added');
+    final already = RepositoryException(tr('This repository is already added'));
     if (known()) throw already;
     final ExtensionRepository repository;
     try {

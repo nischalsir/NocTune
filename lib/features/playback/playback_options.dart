@@ -73,6 +73,7 @@ double _within(Object? value, double min, double max, double otherwise) =>
 @immutable
 class PlaybackOptions {
   const PlaybackOptions({
+    this.externalPlayer = false,
     this.autoplay = false,
     this.autoplayLearning = true,
     this.songAnalysis = false,
@@ -85,10 +86,19 @@ class PlaybackOptions {
     this.noDuplicates = false,
     this.queueLocked = false,
     this.headphoneResume = HeadphoneResume.off,
+    this.autoplayRandomness = 0,
+    this.pauseOnMute = false,
+    this.shuffleWhenEmpty = false,
+    this.skipSilence = false,
+    this.spatialAudio = true,
+    this.musicHaptics = false,
+    this.hapticsSensitivity = 0.5,
+    this.hapticsStrength = 0.5,
     this.tempo = const PlaybackTempo(),
   });
 
   factory PlaybackOptions.load(SharedPreferences prefs) => PlaybackOptions(
+    externalPlayer: prefs.getBool(_externalKey) ?? false,
     autoplay: prefs.getBool(_autoplayKey) ?? false,
     autoplayLearning: prefs.getBool(_learningKey) ?? true,
     songAnalysis: prefs.getBool(_analysisKey) ?? false,
@@ -110,6 +120,19 @@ class PlaybackOptions {
           _headphoneResumeKey,
         )] ??
         HeadphoneResume.off,
+    autoplayRandomness: _within(prefs.getDouble(_randomnessKey), 0, 1, 0),
+    pauseOnMute: prefs.getBool(_pauseOnMuteKey) ?? false,
+    shuffleWhenEmpty: prefs.getBool(_shuffleWhenEmptyKey) ?? false,
+    skipSilence: prefs.getBool(_skipSilenceKey) ?? false,
+    spatialAudio: prefs.getBool(_spatialAudioKey) ?? true,
+    musicHaptics: prefs.getBool(_hapticsKey) ?? false,
+    hapticsSensitivity: _within(
+      prefs.getDouble(_hapticsSensitivityKey),
+      0,
+      1,
+      0.5,
+    ),
+    hapticsStrength: _within(prefs.getDouble(_hapticsStrengthKey), 0, 1, 0.5),
     tempo: PlaybackTempo.fromJson({
       'speed': prefs.getDouble(_speedKey),
       'keepPitch': prefs.getBool(_keepPitchKey),
@@ -117,6 +140,7 @@ class PlaybackOptions {
     }),
   );
 
+  static const _externalKey = 'external_player';
   static const _autoplayKey = 'autoplay';
   static const _learningKey = 'autoplay_learning';
   static const _analysisKey = 'song_analysis';
@@ -129,12 +153,21 @@ class PlaybackOptions {
   static const _noDuplicatesKey = 'queue_no_duplicates';
   static const _queueLockedKey = 'queue_locked';
   static const _headphoneResumeKey = 'headphone_resume';
+  static const _randomnessKey = 'autoplay_randomness';
+  static const _pauseOnMuteKey = 'pause_on_mute';
+  static const _shuffleWhenEmptyKey = 'shuffle_when_empty';
+  static const _skipSilenceKey = 'skip_silence';
+  static const _spatialAudioKey = 'spatial_audio';
+  static const _hapticsKey = 'music_haptics';
+  static const _hapticsSensitivityKey = 'music_haptics_sensitivity';
+  static const _hapticsStrengthKey = 'music_haptics_strength';
   static const _speedKey = 'playback_speed';
   static const _keepPitchKey = 'playback_keep_pitch';
   static const _pitchKey = 'playback_pitch';
 
   /// For the backup.
   static const keys = [
+    _externalKey,
     _autoplayKey,
     _learningKey,
     _analysisKey,
@@ -147,6 +180,14 @@ class PlaybackOptions {
     _noDuplicatesKey,
     _queueLockedKey,
     _headphoneResumeKey,
+    _randomnessKey,
+    _pauseOnMuteKey,
+    _shuffleWhenEmptyKey,
+    _skipSilenceKey,
+    _spatialAudioKey,
+    _hapticsKey,
+    _hapticsSensitivityKey,
+    _hapticsStrengthKey,
     _speedKey,
     _keepPitchKey,
     _pitchKey,
@@ -160,6 +201,9 @@ class PlaybackOptions {
 
   /// Go on with songs from the library when the queue ends.
   final bool autoplay;
+
+  /// Open the phone's own songs in another music app.
+  final bool externalPlayer;
 
   /// Let autoplay learn from what is played on and what is skipped.
   final bool autoplayLearning;
@@ -191,9 +235,35 @@ class PlaybackOptions {
 
   /// Whether music goes on when headphones connect.
   final HeadphoneResume headphoneResume;
+
+  /// How much chance picks autoplay's songs, from 0 to 1.
+  final double autoplayRandomness;
+
+  /// Pause at zero volume and play on when it is raised.
+  final bool pauseOnMute;
+
+  /// Asked to play with nothing queued, play the library shuffled.
+  final bool shuffleWhenEmpty;
+
+  /// Jump over the silent parts of songs.
+  final bool skipSilence;
+
+  /// Let the phone spatialize songs where it can.
+  final bool spatialAudio;
+
+  /// Vibrate along with the beat of songs on the phone.
+  final bool musicHaptics;
+
+  /// How faint a beat is felt, from 0 to 1.
+  final double hapticsSensitivity;
+
+  /// How strong a beat is felt, from 0 to 1.
+  final double hapticsStrength;
+
   final PlaybackTempo tempo;
 
   void save(SharedPreferences prefs) => prefs
+    ..setBool(_externalKey, externalPlayer)
     ..setBool(_autoplayKey, autoplay)
     ..setBool(_learningKey, autoplayLearning)
     ..setBool(_analysisKey, songAnalysis)
@@ -206,11 +276,20 @@ class PlaybackOptions {
     ..setBool(_noDuplicatesKey, noDuplicates)
     ..setBool(_queueLockedKey, queueLocked)
     ..setString(_headphoneResumeKey, headphoneResume.name)
+    ..setDouble(_randomnessKey, autoplayRandomness)
+    ..setBool(_pauseOnMuteKey, pauseOnMute)
+    ..setBool(_shuffleWhenEmptyKey, shuffleWhenEmpty)
+    ..setBool(_skipSilenceKey, skipSilence)
+    ..setBool(_spatialAudioKey, spatialAudio)
+    ..setBool(_hapticsKey, musicHaptics)
+    ..setDouble(_hapticsSensitivityKey, hapticsSensitivity)
+    ..setDouble(_hapticsStrengthKey, hapticsStrength)
     ..setDouble(_speedKey, tempo.speed)
     ..setBool(_keepPitchKey, tempo.keepPitch)
     ..setDouble(_pitchKey, tempo.pitch);
 
   PlaybackOptions copyWith({
+    bool? externalPlayer,
     bool? autoplay,
     bool? autoplayLearning,
     bool? songAnalysis,
@@ -223,8 +302,17 @@ class PlaybackOptions {
     bool? noDuplicates,
     bool? queueLocked,
     HeadphoneResume? headphoneResume,
+    double? autoplayRandomness,
+    bool? pauseOnMute,
+    bool? shuffleWhenEmpty,
+    bool? skipSilence,
+    bool? spatialAudio,
+    bool? musicHaptics,
+    double? hapticsSensitivity,
+    double? hapticsStrength,
     PlaybackTempo? tempo,
   }) => PlaybackOptions(
+    externalPlayer: externalPlayer ?? this.externalPlayer,
     autoplay: autoplay ?? this.autoplay,
     autoplayLearning: autoplayLearning ?? this.autoplayLearning,
     songAnalysis: songAnalysis ?? this.songAnalysis,
@@ -238,6 +326,14 @@ class PlaybackOptions {
     noDuplicates: noDuplicates ?? this.noDuplicates,
     queueLocked: queueLocked ?? this.queueLocked,
     headphoneResume: headphoneResume ?? this.headphoneResume,
+    autoplayRandomness: autoplayRandomness ?? this.autoplayRandomness,
+    pauseOnMute: pauseOnMute ?? this.pauseOnMute,
+    shuffleWhenEmpty: shuffleWhenEmpty ?? this.shuffleWhenEmpty,
+    skipSilence: skipSilence ?? this.skipSilence,
+    spatialAudio: spatialAudio ?? this.spatialAudio,
+    musicHaptics: musicHaptics ?? this.musicHaptics,
+    hapticsSensitivity: hapticsSensitivity ?? this.hapticsSensitivity,
+    hapticsStrength: hapticsStrength ?? this.hapticsStrength,
     tempo: tempo ?? this.tempo,
   );
 }

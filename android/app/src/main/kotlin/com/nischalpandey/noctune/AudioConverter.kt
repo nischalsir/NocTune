@@ -13,6 +13,7 @@ import com.nischalpandey.noctune.convert.HalfRate
 import java.io.File
 import java.io.IOException
 import java.nio.ByteOrder
+import java.util.concurrent.ThreadLocalRandom
 
 /** Writes a song's audio to a new file in another format. The song itself is only read. */
 object AudioConverter {
@@ -29,13 +30,20 @@ object AudioConverter {
         to: File,
         format: String,
         bitrate: Int,
+        maxBits: Int,
+        maxRate: Int,
+        dither: String,
         stop: Cancelled,
     ) {
         var target: Target? = null
         try {
             val whole = FfmpegPcmReader.read(context, uri, object : FfmpegPcmReader.Sink {
                 override fun onStart(info: FfmpegPcmReader.Info) {
-                    target = if (format == "flac") flac(to, info) else Aac(to, info, bitrate)
+                    target = if (format == "flac") {
+                        Flac(to, info, maxBits, maxRate, dither)
+                    } else {
+                        Aac(to, info, bitrate)
+                    }
                 }
 
                 override fun onSamples(samples: FloatArray, frames: Int) =
@@ -54,12 +62,51 @@ object AudioConverter {
         }
     }
 
-    private fun flac(to: File, info: FfmpegPcmReader.Info) = object : Target {
-        val encoder =
-            FlacEncoder(to, info.sampleRate, info.channels, if (info.bits > 16) 24 else 16)
+    /** Keeps the song as it is, or within [maxBits] and [maxRate] where those are given. */
+    private class Flac(
+        to: File,
+        info: FfmpegPcmReader.Info,
+        maxBits: Int,
+        maxRate: Int,
+        dither: String,
+    ) : Target {
+        private val channels = info.channels
+        private val whole = if (info.bits > 16) 24 else 16
+        private val bits = if (maxBits in 1 until whole) maxBits else whole
+        private val step = if (maxRate > 0) (info.sampleRate + maxRate - 1) / maxRate else 1
+        private val lower = if (step > 1) HalfRate(channels, step) else null
+        private val encoder = FlacEncoder(to, info.sampleRate / step, channels, bits)
 
-        override fun push(samples: FloatArray, frames: Int) = encoder.push(samples, frames)
-        override fun finish() = encoder.close()
+        /** The smallest step of the new depth: noise that large takes the place of rounding errors. */
+        private val noise = if (dither != "none" && bits < whole) 1f / (1 shl (bits - 1)) else 0f
+
+        /** For "high", what each channel had last, so that the noise moves to high frequencies. */
+        private val last = if (dither == "high") FloatArray(channels) else null
+
+        override fun push(samples: FloatArray, frames: Int) {
+            if (lower == null) return write(samples, frames)
+            val count = lower.push(samples, frames)
+            write(lower.out(), count)
+        }
+
+        private fun write(samples: FloatArray, frames: Int) {
+            if (noise > 0) {
+                val random = ThreadLocalRandom.current()
+                for (i in 0 until frames * channels) {
+                    val one = random.nextFloat()
+                    val other = last?.get(i % channels) ?: random.nextFloat()
+                    last?.set(i % channels, one)
+                    samples[i] += (one - other) * noise
+                }
+            }
+            encoder.push(samples, frames)
+        }
+
+        override fun finish() {
+            if (lower != null) push(FloatArray(lower.tail() * channels), lower.tail())
+            encoder.close()
+        }
+
         override fun release() = encoder.close()
     }
 

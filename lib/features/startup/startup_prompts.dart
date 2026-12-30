@@ -2,17 +2,16 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/providers.dart';
 import 'update_dialog.dart';
+import '../settings/settings_controller.dart';
 import 'update_service.dart';
-import 'welcome_dialog.dart';
+import 'first_run_page.dart';
 import 'whats_new_dialog.dart';
 
-/// Shows the popups that can appear at launch, strictly one at a time: the
-/// first-run welcome or, after an update, what is new; then an update notice
-/// if there is one. It runs after
+/// Shows the popups that can appear at launch, strictly one at a time: after
+/// an update what is new, then an update notice if there is one. It runs after
 /// the app is usable, and has no connection to the audio engine, so playback
 /// carries on whatever it shows.
 class StartupPrompts {
@@ -22,7 +21,6 @@ class StartupPrompts {
     required this.installedVersion,
     required this.showWhatsNew,
     required this.checkForUpdate,
-    required this.showWelcome,
     required this.showUpdate,
     required this.canInterrupt,
     required this.onUpdateChoice,
@@ -35,7 +33,6 @@ class StartupPrompts {
 
   /// Resolves to the update to announce, or null.
   final Future<UpdatePrompt?> Function() checkForUpdate;
-  final Future<void> Function() showWelcome;
   final Future<UpdateChoice?> Function(UpdatePrompt prompt) showUpdate;
 
   /// Whether a popup may appear right now: the main screen is in front, with
@@ -53,12 +50,8 @@ class StartupPrompts {
     _started = true;
 
     final newInstallation = welcome.isPending;
-    if (newInstallation) {
-      // Recorded before showing: a welcome interrupted by the app being
-      // closed is not shown a second time.
-      await welcome.markSeen();
-      if (canInterrupt()) await showWelcome();
-    }
+    // The first run ended with the app opening.
+    if (newInstallation) await welcome.markSeen();
 
     final installed = await installedVersion();
     if (!whatsNew.isPending(installed, newInstallation: newInstallation)) {
@@ -94,6 +87,7 @@ final updateServiceProvider = FutureProvider<UpdateService>(
     installed: await ref.watch(installedVersionProvider.future),
     preferences: ref.watch(sharedPreferencesProvider),
     isIos: Platform.isIOS,
+    previews: ref.watch(settingsProvider.select((s) => s.previewUpdates)),
   ),
 );
 
@@ -104,10 +98,9 @@ Future<void> applyUpdateChoice(
   UpdateChoice? choice,
 ) async {
   switch (choice) {
+    // The popup saw to it.
     case UpdateChoice.updateNow:
-      // Hands the official page to the browser or store app. NocTune itself
-      // downloads and installs nothing.
-      await launchUrl(prompt.release.url, mode: LaunchMode.externalApplication);
+      break;
     case UpdateChoice.dontRemind:
       await service.skip(prompt.release);
     // Dismissing an optional update by tapping outside counts as "Later".

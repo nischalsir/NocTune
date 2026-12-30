@@ -25,7 +25,45 @@ class DeviceProfileChannel(private val context: Context) : MethodChannel.MethodC
                     ),
                 )
             }
+            "wallpaperColors" ->
+                result.success(mapOf("light" to roles("light"), "dark" to roles("dark")))
             else -> result.notImplemented()
         }
+    }
+
+    /**
+     * The colours Android makes from the wallpaper, by Material role. It names them by
+     * role from version 14 on, and a role a version doesn't know yet is left out.
+     */
+    private fun roles(brightness: String): Map<String, Int> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return emptyMap()
+        val found = mutableMapOf<String, Int>()
+        for (role in ROLES) {
+            val id =
+                context.resources.getIdentifier("system_${role}_$brightness", "color", "android")
+            if (id != 0) found[role] = context.getColor(id)
+        }
+        return found
+    }
+
+    private companion object {
+        val ROLES =
+            listOf("primary", "secondary", "tertiary", "error").flatMap {
+                listOf(it, "on_$it", "${it}_container", "on_${it}_container")
+            } +
+                listOf(
+                    "surface",
+                    "on_surface",
+                    "on_surface_variant",
+                    "surface_bright",
+                    "surface_dim",
+                    "surface_container_lowest",
+                    "surface_container_low",
+                    "surface_container",
+                    "surface_container_high",
+                    "surface_container_highest",
+                    "outline",
+                    "outline_variant",
+                )
     }
 }

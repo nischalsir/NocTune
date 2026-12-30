@@ -23,6 +23,7 @@ import 'package:noctune/features/library/scan/scan_controller.dart';
 import 'package:noctune/features/library/track_tile.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
 import 'package:noctune/features/playback/playback_mapping.dart';
+import 'package:noctune/third_party/mornye/material/material_look_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -95,6 +96,10 @@ void main() {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
+      // A page's way in leaves out the time its first frames took.
+      for (var frame = 0; frame < 4; frame++) {
+        await tester.pump(const Duration(milliseconds: 17));
+      }
       await tester.pump(const Duration(milliseconds: 400));
     }
   }
@@ -104,6 +109,7 @@ void main() {
     WidgetTester tester, {
     String? current,
     bool playing = true,
+    bool material = false,
     Map<String, Object> saved = const {},
   }) async {
     // Tall enough for every section and the songs under their headings.
@@ -163,10 +169,19 @@ void main() {
           scanControllerProvider.overrideWith(_IdleScanController.new),
           extensionChannelProvider.overrideWithValue(const _Extensions()),
           coverStoreProvider.overrideWithValue(const CoverStore('nowhere')),
-          trackFileDeleterProvider.overrideWithValue((_) async => true),
+          trackFileDeleterProvider.overrideWithValue(Stream.fromIterable),
         ],
         child: MaterialApp(
-          theme: buildNocTheme(Brightness.dark, NocAccent.red),
+          theme: material
+              ? MaterialLookTheme.build(
+                  Brightness.dark,
+                  wallpaper: null,
+                  seed: const Color(0xFFBA1A1A),
+                  pureBlack: false,
+                  softLight: false,
+                  fontFamily: null,
+                )
+              : buildNocTheme(Brightness.dark, NocAccent.red),
           home: Scaffold(body: LibraryScreen(onOpenSettings: () => opened++)),
         ),
       ),
@@ -810,6 +825,186 @@ void main() {
 
       final left = await tester.runAsync(repository.playlists);
       expect(left!.map((playlist) => playlist.name), ['Z']);
+    });
+  });
+
+  group('the Material look', () {
+    double left(WidgetTester tester, String text) =>
+        tester.getTopLeft(find.text(text).last).dx;
+
+    // The covers on their way take only so much of a long frame.
+    Future<void> rest(WidgetTester tester) async {
+      await settle(tester);
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    Future<void> page(WidgetTester tester, String name) async {
+      final pill = find.text(name).first;
+      if (tester.getCenter(pill).dx > 380) {
+        await tester.drag(
+          find.byKey(const ValueKey('library-page-pills')),
+          const Offset(-300, 0),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      await tester.tap(find.text(name).first);
+      await rest(tester);
+    }
+
+    testWidgets('opens on the songs as covers and plays one', (tester) async {
+      await pump(tester, material: true);
+      await rest(tester);
+
+      expect(find.text('3 songs'), findsOneWidget);
+      // Three side by side.
+      expect(top(tester, 'One'), top(tester, 'Two'));
+      await tester.tap(find.text('Two'));
+      await settle(tester);
+      expect(handler.calls, ['play Two of 3']);
+
+      await tip(tester, 'Shuffle');
+      expect(handler.calls.join(), contains('shuffle'));
+      await tip(tester, 'Settings');
+      expect(opened, greaterThan(0));
+    });
+
+    testWidgets('shows the songs as rows under pinned letters', (tester) async {
+      await pump(tester, material: true);
+      await tip(tester, 'Show as list');
+      await rest(tester);
+
+      expect(left(tester, 'One'), left(tester, 'Two'));
+      expect(find.text('O'), findsOneWidget);
+      expect(find.text('T'), findsOneWidget);
+      expect(top(tester, 'O'), lessThan(top(tester, 'One')));
+      // Under the page's own bar, also once it is scrolled there.
+      tester.view.physicalSize = const Size(400, 420);
+      await rest(tester);
+      await tester.drag(find.text('One'), const Offset(0, -260));
+      await rest(tester);
+      expect(top(tester, 'T'), greaterThan(kToolbarHeight));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('has a page for every section', (tester) async {
+      await pump(tester, material: true);
+      await rest(tester);
+
+      await page(tester, 'Albums');
+      expect(find.text('2 albums'), findsOneWidget);
+      expect(find.text('Skyline'), findsOneWidget);
+      await page(tester, 'Artists');
+      expect(find.text('2 artists'), findsOneWidget);
+      expect(find.text('Nova'), findsOneWidget);
+      await page(tester, 'Genres');
+      expect(find.text('No genres yet'), findsOneWidget);
+      await page(tester, 'Playlists');
+      expect(find.text('No playlists yet'), findsOneWidget);
+      await page(tester, 'Folders');
+      expect(find.text('music'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a pinch makes the covers larger, and keeps them so', (
+      tester,
+    ) async {
+      await pump(tester, material: true);
+      await rest(tester);
+      double cell() => left(tester, 'Three') - left(tester, 'One');
+      final before = cell();
+
+      final at = tester.getCenter(find.text('One')) - const Offset(0, 60);
+      final one = await tester.startGesture(at, pointer: 7);
+      final two = await tester.startGesture(
+        at + const Offset(40, 0),
+        pointer: 8,
+      );
+      await tester.pump();
+      await two.moveBy(const Offset(30, 0));
+      await tester.pump();
+      await one.up();
+      await two.up();
+      await rest(tester);
+
+      expect(cell(), greaterThan(before));
+      final kept = await SharedPreferences.getInstance();
+      expect(kept.getInt('library_covers_songs'), 2);
+    });
+
+    testWidgets('finds songs and albums', (tester) async {
+      await pump(tester, material: true);
+      await rest(tester);
+      await tip(tester, 'Search');
+      await tester.enterText(find.byType(TextField), 'sky');
+      await tester.pump(const Duration(milliseconds: 400));
+      await rest(tester);
+      expect(find.text('Skyline'), findsOneWidget);
+      expect(find.text('Two'), findsOneWidget);
+      expect(find.text('Three'), findsNothing);
+
+      // Back closes the search first.
+      await tester.binding.handlePopRoute();
+      await rest(tester);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Three'), findsOneWidget);
+    });
+
+    testWidgets('picks songs from the menu of one', (tester) async {
+      await pump(tester, material: true);
+      await rest(tester);
+      await tester.longPress(find.text('One'));
+      await settle(tester);
+      await tap(tester, 'Select');
+      await tap(tester, 'Two');
+      expect(find.text('2 selected'), findsOneWidget);
+      await tap(tester, 'Play');
+      expect(handler.calls.first, 'play One of 2');
+    });
+
+    testWidgets('follows the order and the pages picked', (tester) async {
+      await pump(tester, material: true);
+      await rest(tester);
+      await tip(tester, 'Add music');
+      await tap(tester, 'Edit sections');
+      await tester.tap(find.text('Genres').last);
+      await settle(tester);
+      await tester.binding.handlePopRoute();
+      await rest(tester);
+      expect(find.text('Genres'), findsNothing);
+      expect((await view())['hidden'], ['genres']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('starts where the listener asked it to', (tester) async {
+      await pump(
+        tester,
+        material: true,
+        saved: {'library_start_section': 'albums'},
+      );
+      await rest(tester);
+      expect(find.text('2 albums'), findsOneWidget);
+    });
+
+    testWidgets('fits a small phone with large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(tester, material: true);
+      tester.view.physicalSize = const Size(320, 568);
+      await rest(tester);
+      expect(tester.takeException(), isNull);
+      await tip(tester, 'Show as list');
+      await rest(tester);
+      expect(tester.takeException(), isNull);
+      for (final name in ['Albums', 'Artists']) {
+        await tester.tap(
+          find.byKey(ValueKey('library-page-pill-${name == 'Albums' ? 1 : 2}')),
+          warnIfMissed: false,
+        );
+        await rest(tester);
+        expect(tester.takeException(), isNull, reason: name);
+      }
     });
   });
 

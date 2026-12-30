@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/tr.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
 import 'extension_channel.dart';
@@ -31,13 +33,13 @@ ParsedVerificationGrant parseVerificationGrant(
   if (trimmed.isEmpty) {
     return (
       grant: null,
-      error: 'Paste the verification link or grant code first.',
+      error: tr('Paste the verification link or grant code first.'),
     );
   }
   if (depth > 3) {
     return (
       grant: null,
-      error: 'Could not read a verification code from that link.',
+      error: tr('Could not read a verification code from that link.'),
     );
   }
 
@@ -74,8 +76,8 @@ ParsedVerificationGrant parseVerificationGrant(
       return (
         grant: null,
         error:
-            'That verification link is from an earlier attempt. '
-            'Open verification again and copy the newest one.',
+            tr('That verification link is from an earlier attempt. '
+            'Open verification again and copy the newest one.'),
       );
     }
     return (grant: grant, error: null);
@@ -89,8 +91,8 @@ ParsedVerificationGrant parseVerificationGrant(
   return (
     grant: null,
     error:
-        'No verification code found. Paste the link or grant=... text from '
-        'the verification page.',
+        tr('No verification code found. Paste the link or grant=... text from '
+        'the verification page.'),
   );
 }
 
@@ -200,7 +202,7 @@ class _VerificationDialogState extends State<_VerificationDialog> {
     }
     setState(() {
       _busy = true;
-      _notice = 'Verifying...';
+      _notice = tr('Verifying...');
       _noticeIsError = false;
     });
     final result = await widget.channel.completeGrantResult(
@@ -214,7 +216,7 @@ class _VerificationDialogState extends State<_VerificationDialog> {
     }
     setState(() {
       _busy = false;
-      _notice = result.error ?? 'Could not complete verification. Try again.';
+      _notice = result.error ?? tr('Could not complete verification. Try again.');
       _noticeIsError = true;
     });
   }
@@ -224,11 +226,11 @@ class _VerificationDialogState extends State<_VerificationDialog> {
     final theme = Theme.of(context);
     final hasText = _controller.text.trim().isNotEmpty;
     return NocDialogCard(
-      title: 'Verify ${widget.providerName}',
+      title: tr('Verify {providerName}', {'providerName': widget.providerName}),
       actions: [
         PillButton(
-          icon: Icons.open_in_browser_rounded,
-          label: 'Open verification',
+          icon: CupertinoIcons.arrow_up_right_square,
+          label: tr('Open verification'),
           filled: true,
           onTap: _busy
               ? null
@@ -240,27 +242,27 @@ class _VerificationDialogState extends State<_VerificationDialog> {
                     );
                     if (!launched) {
                       _setNotice(
-                        'Could not open the browser. Copy the link '
-                        'and open it manually.',
+                        tr('Could not open the browser. Copy the link '
+                        'and open it manually.'),
                         isError: true,
                       );
                     }
                   } on PlatformException {
                     _setNotice(
-                      'Could not open the browser. Copy the link '
-                      'and open it manually.',
+                      tr('Could not open the browser. Copy the link '
+                      'and open it manually.'),
                       isError: true,
                     );
                   }
                 },
         ),
         PillButton(
-          icon: hasText ? Icons.check_rounded : Icons.content_paste_rounded,
+          icon: hasText ? CupertinoIcons.checkmark : CupertinoIcons.doc_on_clipboard,
           label: _busy
-              ? 'Verifying...'
+              ? tr('Verifying...')
               : hasText
-              ? 'Confirm'
-              : 'Paste & verify',
+              ? tr('Confirm')
+              : tr('Paste & verify'),
           onTap: _busy
               ? null
               : () async {
@@ -271,7 +273,7 @@ class _VerificationDialogState extends State<_VerificationDialog> {
                   final data = await Clipboard.getData(Clipboard.kTextPlain);
                   final text = data?.text?.trim() ?? '';
                   if (text.isEmpty) {
-                    _setNotice('Clipboard is empty.', isError: true);
+                    _setNotice(tr('Clipboard is empty.'), isError: true);
                     return;
                   }
                   _controller.text = text;
@@ -279,24 +281,24 @@ class _VerificationDialogState extends State<_VerificationDialog> {
                 },
         ),
         PillButton(
-          icon: Icons.copy_rounded,
-          label: 'Copy link',
+          icon: CupertinoIcons.doc_on_doc,
+          label: tr('Copy link'),
           onTap: _busy
               ? null
               : () async {
                   await Clipboard.setData(
                     ClipboardData(text: widget.uri.toString()),
                   );
-                  _setNotice('Verification link copied.');
+                  _setNotice(tr('Verification link copied.'));
                 },
         ),
-        PillButton(label: 'Cancel', onTap: _busy ? null : () => _closeWith(false)),
+        PillButton(label: tr('Cancel'), onTap: _busy ? null : () => _closeWith(false)),
       ],
       children: [
         Text(
-          'Open the verification page and complete the check. If the '
+          tr('Open the verification page and complete the check. If the '
           'browser does not return automatically, wait a few seconds '
-          'for the Copy button on that page, then tap Paste & verify.',
+          'for the Copy button on that page, then tap Paste & verify.'),
           style: theme.textTheme.bodyMedium,
         ),
         if (_notice != null) ...[
@@ -317,8 +319,8 @@ class _VerificationDialogState extends State<_VerificationDialog> {
           enabled: !_busy,
           autocorrect: false,
           keyboardType: TextInputType.url,
-          decoration: const InputDecoration(
-            hintText: 'Paste the verification link or code',
+          decoration: InputDecoration(
+            hintText: tr('Paste the verification link or code'),
           ),
           onChanged: (_) => setState(() {}),
           onSubmitted: _exchange,

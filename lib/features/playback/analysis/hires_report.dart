@@ -8,6 +8,8 @@
 
 import 'dart:math' as math;
 
+import '../../../core/tr.dart';
+
 /// What reading the whole file found, section by section. The status words
 /// are the Rust checker's; see its `Report`.
 class HiResReport {
@@ -224,7 +226,10 @@ class HiResReportContent {
         _lossy(result, report),
       ],
       footer: result.totalDurationSeconds > 0
-          ? 'Read all ${_time(result.totalDurationSeconds)} of the audio. No analysis can certify the original master.'
+          ? tr(
+              'Read all {time} of the audio. No analysis can certify the original master.',
+              {'time': _time(result.totalDurationSeconds)},
+            )
           : null,
     );
   }
@@ -257,9 +262,9 @@ class HiResReportContent {
   ].join('\n');
 
   static String _codec(HiResReport report) => switch (report.lossyFamily) {
-    'aac' => 'AAC',
-    'vorbis' => 'Vorbis',
-    'mp3' => 'MP3',
+    'aac' => tr('AAC'),
+    'vorbis' => tr('Vorbis'),
+    'mp3' => tr('MP3'),
     _ => '',
   };
 
@@ -270,37 +275,48 @@ class HiResReportContent {
     return switch (report.grade) {
       'corrupt' => (
         HiResLevel.bad,
-        'Damaged file',
-        'The audio in this file is not what was written when it was made. Get a fresh copy.',
+        tr('Damaged file'),
+        tr(
+          'The audio in this file is not what was written when it was made. Get a fresh copy.',
+        ),
       ),
       'lossy' => (
         HiResLevel.bad,
-        'Made from a lossy file',
-        'The audio carries the frame pattern of ${_codec(report)} compression. It was lossy before it was saved as lossless, and that detail does not come back.',
+        tr('Made from a lossy file'),
+        tr(
+          'The audio carries the frame pattern of {codec} compression. It was lossy before it was saved as lossless, and that detail does not come back.',
+          {'codec': _codec(report)},
+        ),
       ),
       'upscaled' => (
         result.isCertain ? HiResLevel.bad : HiResLevel.warning,
-        result.isCertain ? 'Fake Hi-Res' : 'Likely fake Hi-Res',
-        'The file claims more resolution than its audio has.',
+        result.isCertain ? tr('Fake Hi-Res') : tr('Likely fake Hi-Res'),
+        tr('The file claims more resolution than its audio has.'),
       ),
       'suspect' => (
         HiResLevel.warning,
-        'Signs of a lower-quality source',
-        'Some of the evidence points to a lossy or lower-resolution source. It is not enough to be sure.',
+        tr('Signs of a lower-quality source'),
+        tr(
+          'Some of the evidence points to a lossy or lower-resolution source. It is not enough to be sure.',
+        ),
       ),
       'limited' => (
         HiResLevel.info,
-        'Limited bandwidth',
-        'A lower cutoff can come from mastering. It does not, by itself, prove upsampling.',
+        tr('Limited bandwidth'),
+        tr(
+          'A lower cutoff can come from mastering. It does not, by itself, prove upsampling.',
+        ),
       ),
       'clean' => (
         HiResLevel.ok,
-        'No problems found',
-        'Nothing in the audio points to damage, upscaling or lossy compression.',
+        tr('No problems found'),
+        tr(
+          'Nothing in the audio points to damage, upscaling or lossy compression.',
+        ),
       ),
       _ => (
         HiResLevel.info,
-        'Inconclusive: the analyzed segment is too quiet or short',
+        tr('Inconclusive: the analyzed segment is too quiet or short'),
         null,
       ),
     };
@@ -315,32 +331,39 @@ class HiResReportContent {
     final (level, text) = switch (report.integrityStatus) {
       'verified' => (
         HiResLevel.ok,
-        'The audio matches the checksum stored in the file.',
+        tr('The audio matches the checksum stored in the file.'),
       ),
       'checksum_mismatch' => (
         HiResLevel.bad,
-        'The decoded audio does not match the checksum stored in the file.',
+        tr('The decoded audio does not match the checksum stored in the file.'),
       ),
       'length_mismatch' => (
         HiResLevel.bad,
-        'The file holds $decoded of the ${_time(report.declaredFrames / rate)} it declares.',
+        tr('The file holds {decoded} of the {time} it declares.', {
+          'decoded': decoded,
+          'time': _time(report.declaredFrames / rate),
+        }),
       ),
       'decode_error' => (
         HiResLevel.bad,
-        'Decoding stopped at $decoded. The file is cut short or damaged.',
+        tr('Decoding stopped at {decoded}. The file is cut short or damaged.', {
+          'decoded': decoded,
+        }),
       ),
       _ => (
         HiResLevel.info,
-        'The file stores no checksum to compare. All of it decoded without errors.',
+        tr(
+          'The file stores no checksum to compare. All of it decoded without errors.',
+        ),
       ),
     };
     return HiResReportSection(
-      title: 'Integrity',
+      title: tr('Integrity'),
       level: level,
       texts: [text],
       rows: [
         if (report.computedMd5.isNotEmpty)
-          ('Checksum (MD5)', report.computedMd5),
+          (tr('Checksum (MD5)'), report.computedMd5),
       ],
     );
   }
@@ -353,37 +376,49 @@ class HiResReportContent {
     final used = result.effectiveBitDepth;
     final resolution = report.resolutionBits;
     final (level, text) = switch (report.bitDepthStatus) {
-      'full' => (HiResLevel.ok, 'All $declared bits carry audio.'),
+      'full' => (
+        HiResLevel.ok,
+        tr('All {declared} bits carry audio.', {'declared': declared}),
+      ),
       'padded' => (
         declared > 16 && used <= 16 ? HiResLevel.bad : HiResLevel.info,
-        'Declares $declared-bit but only $used bits carry data',
+        tr('Declares {declared}-bit but only {used} bits carry data', {
+          'declared': declared,
+          'used': used,
+        }),
       ),
       'coarse' => (
         resolution <= 17 ? HiResLevel.warning : HiResLevel.info,
-        'Every bit is in use, but quiet samples are spaced like ${_number(resolution)}-bit audio. The file was probably scaled up from a lower resolution.',
+        tr(
+          'Every bit is in use, but quiet samples are spaced like {number}-bit audio. The file was probably scaled up from a lower resolution.',
+          {'number': _number(resolution)},
+        ),
       ),
       'near_16bit' => (
         HiResLevel.warning,
-        'The samples sit on a 16-bit grid with low-level noise on top: a 16-bit source stored as $declared-bit.',
+        tr(
+          'The samples sit on a 16-bit grid with low-level noise on top: a 16-bit source stored as {declared}-bit.',
+          {'declared': declared},
+        ),
       ),
       'float' => (
         HiResLevel.info,
-        'Floating-point audio has no fixed bit depth to check.',
+        tr('Floating-point audio has no fixed bit depth to check.'),
       ),
       _ => (
         HiResLevel.info,
-        'Too few quiet samples to measure the real resolution.',
+        tr('Too few quiet samples to measure the real resolution.'),
       ),
     };
     return HiResReportSection(
-      title: 'Bit depth',
+      title: tr('Bit depth'),
       level: level,
       texts: [text],
       rows: [
         if (declared > 0)
-          ('Active / stored bits', '${used > 0 ? used : '?'} / $declared'),
+          (tr('Active / stored bits'), '${used > 0 ? used : '?'} / $declared'),
         if (declared >= 24 && used == declared && resolution > 0)
-          ('Measured resolution', '${_number(resolution)} bits'),
+          (tr('Measured resolution'), '${_number(resolution)} bits'),
       ],
     );
   }
@@ -395,16 +430,19 @@ class HiResReportContent {
     final lowpass = _kHz(report.lowpassHz);
     final upsampling = <String>[
       if (result.upsamplingArtifact == 'sample_hold')
-        'Every sample is repeated: upsampled by duplication',
+        tr('Every sample is repeated: upsampled by duplication'),
       if (result.upsamplingArtifact == 'linear_interpolation')
-        'In-between samples are linearly interpolated',
+        tr('In-between samples are linearly interpolated'),
       if (result.upsamplingArtifact == 'imaging')
-        'The spectrum contains mirrored bands consistent with upsampling.',
+        tr('The spectrum contains mirrored bands consistent with upsampling.'),
       if (result.isFake &&
           result.confidence == 'likely' &&
           result.upsamplingArtifact.isEmpty &&
           result.brickwallHz > 0)
-        'A sharp roll-off near ${_kHz(result.brickwallHz)} and the measured noise floor suggest a lower-rate source.',
+        tr(
+          'A sharp roll-off near {kHz} and the measured noise floor suggest a lower-rate source.',
+          {'kHz': _kHz(result.brickwallHz)},
+        ),
     ];
     final level = upsampling.isNotEmpty
         ? (result.isCertain ? HiResLevel.bad : HiResLevel.warning)
@@ -414,34 +452,54 @@ class HiResReportContent {
         ? HiResLevel.info
         : HiResLevel.ok;
     return HiResReportSection(
-      title: 'Frequency range',
+      title: tr('Frequency range'),
       level: level,
       texts: [
         ...upsampling,
         switch (report.lowpassClass) {
-          'format' =>
-            "Cut at $lowpass, just below the limit of this sample rate: the format's own filter.",
-          'source_rate' =>
-            'Cut at $lowpass, where a 44.1 or 48 kHz recording ends. The higher sample rate holds no music above it.',
-          'high' =>
-            'Cut at $lowpass. A mastering filter does this, and so do MP3 at 320 kbps and Opus.',
-          'medium' =>
-            'Cut at $lowpass, where lossy encoders near 192 kbps cut. A full-quality master rarely stops this low.',
-          'low' => 'Cut at $lowpass, where lossy encoders near 128 kbps cut.',
-          _ => 'No sharp cut stands out in the spectrum.',
+          'format' => tr(
+            "Cut at {lowpass}, just below the limit of this sample rate: the format's own filter.",
+            {'lowpass': lowpass},
+          ),
+          'source_rate' => tr(
+            'Cut at {lowpass}, where a 44.1 or 48 kHz recording ends. The higher sample rate holds no music above it.',
+            {'lowpass': lowpass},
+          ),
+          'high' => tr(
+            'Cut at {lowpass}. A mastering filter does this, and so do MP3 at 320 kbps and Opus.',
+            {'lowpass': lowpass},
+          ),
+          'medium' => tr(
+            'Cut at {lowpass}, where lossy encoders near 192 kbps cut. A full-quality master rarely stops this low.',
+            {'lowpass': lowpass},
+          ),
+          'low' => tr(
+            'Cut at {lowpass}, where lossy encoders near 128 kbps cut.',
+            {'lowpass': lowpass},
+          ),
+          _ => tr('No sharp cut stands out in the spectrum.'),
         },
         if (result.ultrasonicNoiseOnly)
-          'Energy above ${_kHz(result.musicCutoffHz)} is mostly steady in the analyzed segment and may be noise.',
-        if (result.hasLimitedBandwidth && report.grade != 'limited') 'A lower cutoff can come from mastering. It does not, by itself, prove upsampling.',
+          tr(
+            'Energy above {kHz} is mostly steady in the analyzed segment and may be noise.',
+            {'kHz': _kHz(result.musicCutoffHz)},
+          ),
+        if (result.hasLimitedBandwidth && report.grade != 'limited')
+          tr(
+            'A lower cutoff can come from mastering. It does not, by itself, prove upsampling.',
+          ),
       ],
       rows: [
-        ('Sample Rate', _kHz(result.declaredSampleRate.toDouble())),
-        ('Nyquist', _kHz(result.declaredSampleRate / 2)),
-        ('Estimated cutoff', '~${_kHz(result.cutoffFrequencyHz)}'),
+        (tr('Sample Rate'), _kHz(result.declaredSampleRate.toDouble())),
+        (tr('Nyquist'), _kHz(result.declaredSampleRate / 2)),
+        (tr('Estimated cutoff'), '~${_kHz(result.cutoffFrequencyHz)}'),
         if (report.lowpassHz > 0)
           (
-            'Low-pass',
-            '$lowpass, ${report.lowpassDropDb.toStringAsFixed(0)} dB drop',
+            tr('Low-pass'),
+            tr('{lowpass}, {lowpassDropDb} dB drop', {
+              'lowpass': lowpass,
+              'lowpassDropDb': report.lowpassDropDb.toStringAsFixed(0),
+            }),
           ),
       ],
     );
@@ -454,35 +512,50 @@ class HiResReportContent {
     final (level, text) = switch (report.lossyStatus) {
       'found' => (
         HiResLevel.bad,
-        'Found the frame pattern of ${_codec(report)}: one block every ${report.lossyFrameSamples} samples, in step through the whole file. Audio that was never compressed does not have it.',
+        tr(
+          'Found the frame pattern of {codec}: one block every {lossyFrameSamples} samples, in step through the whole file. Audio that was never compressed does not have it.',
+          {
+            'codec': _codec(report),
+            'lossyFrameSamples': report.lossyFrameSamples,
+          },
+        ),
       ),
       'suspected' when report.lossyFamily.isNotEmpty => (
         HiResLevel.warning,
-        'A faint MP3 frame pattern showed, too weak to be sure.',
+        tr('A faint MP3 frame pattern showed, too weak to be sure.'),
       ),
       'suspected' => (
         HiResLevel.warning,
-        'No frame pattern was found, but the low-pass above is where a lossy encoder would cut.',
+        tr(
+          'No frame pattern was found, but the low-pass above is where a lossy encoder would cut.',
+        ),
       ),
       'not_found' => (
         HiResLevel.ok,
-        'No frame pattern of AAC, Vorbis or MP3 was found. Opus leaves none, and resampling after decoding erases the others, so this does not rule out a lossy source.',
+        tr(
+          'No frame pattern of AAC, Vorbis or MP3 was found. Opus leaves none, and resampling after decoding erases the others, so this does not rule out a lossy source.',
+        ),
       ),
       _ when result.declaredSampleRate > 48000 => (
         HiResLevel.info,
-        'Not checked. Above 48 kHz a lossy source would have been resampled, which hides its frame pattern.',
+        tr(
+          'Not checked. Above 48 kHz a lossy source would have been resampled, which hides its frame pattern.',
+        ),
       ),
-      _ => (HiResLevel.info, 'Not checked: too little audio to measure.'),
+      _ => (HiResLevel.info, tr('Not checked: too little audio to measure.')),
     };
     return HiResReportSection(
-      title: 'Lossy compression',
+      title: tr('Lossy compression'),
       level: level,
       texts: [text],
       rows: [
         if (report.lossyScore > 0)
           (
-            'Pattern strength',
-            '${_number(report.lossyScore)} (found from ${report.lossyFoundScore.round()})',
+            tr('Pattern strength'),
+            tr('{number} (found from {lossyFoundScore})', {
+              'number': _number(report.lossyScore),
+              'lossyFoundScore': report.lossyFoundScore.round(),
+            }),
           ),
       ],
     );

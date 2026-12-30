@@ -73,7 +73,11 @@ void main() {
     );
 
     expect(calls.single.method, 'configure');
-    expect(calls.single.arguments, {'ffmpeg': true, 'outputRate': 48000});
+    expect(calls.single.arguments, {
+      'ffmpeg': true,
+      'outputRate': 48000,
+      'skipSilence': false,
+    });
   });
 
   test('without the Android side the channel does nothing', () async {

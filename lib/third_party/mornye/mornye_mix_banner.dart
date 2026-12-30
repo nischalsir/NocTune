@@ -11,6 +11,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/tr.dart';
 import 'library_mixes.dart' show stableTextHash;
 
 /// The colors of one banner: the two tones of its folds, the light they
@@ -219,9 +220,9 @@ class BannerWordmark extends StatelessWidget {
   Widget build(BuildContext context) => ExcludeSemantics(
     child: SizedBox(
       width: width,
-      child: const FittedBox(
+      child: FittedBox(
         child: Text(
-          'NocTune',
+          tr('NocTune'),
           style: TextStyle(
             color: Colors.white,
             fontSize: 20,

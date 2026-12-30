@@ -3,7 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in the folder above. Changed for NocTune:
-// only the glass look.
+// only its imports.
 
 import 'dart:math' as math;
 
@@ -184,14 +184,21 @@ class RewindDigit {
         blend: BlendMode.srcATop,
         width: width,
       );
-      // A digit must not melt into its page: the dark one swallows the dark
-      // parts of a cover.
-      canvas.drawRect(
-        box,
-        Paint()
-          ..blendMode = BlendMode.srcATop
-          ..color = const Color(0x24FFFFFF),
-      );
+      // A digit must not melt into its page: Mornye's dark one swallows the
+      // dark parts of a cover, Material's the ones in its own colour.
+      final tint = brush.stage.mornye
+          ? const Color(0x24FFFFFF)
+          : brush.stage.covers.looksLike(cover, page)
+          ? empty.withValues(alpha: .62)
+          : null;
+      if (tint != null) {
+        canvas.drawRect(
+          box,
+          Paint()
+            ..blendMode = BlendMode.srcATop
+            ..color = tint,
+        );
+      }
     }
     canvas
       ..restore()

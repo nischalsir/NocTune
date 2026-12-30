@@ -43,6 +43,9 @@ class _Analysis extends AudioAnalysisService {
     required String to,
     required String format,
     required int bitrate,
+    int maxBits = 0,
+    int maxRate = 0,
+    String dither = 'none',
   }) =>
       AnalysisRequest(File(to).writeAsBytes(mp4File(indexFirst: false)), () {});
 }

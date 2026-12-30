@@ -3,7 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in the folder above. Changed for NocTune:
-// only the glass look, in English.
+// only its imports and its texts.
 
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -26,7 +26,10 @@ class SongsPage extends RewindPage with RewindHeading {
   Color get color => const Color(0xFFFFB4CB);
   @override
   Color get onColor => const Color(0xFF2A1A5E);
-  Color get _quiet => const Color(0xB3FFFFFF);
+  Color get _quiet =>
+      stage.mornye ? const Color(0xB3FFFFFF) : const Color(0xFF6B3F7D);
+  @override
+  List<Color> get edges => const [Color(0xFFEAE1FA), Color(0xFF6B52D6)];
   // The first song has the next page.
   @override
   List<ListeningTrack> get music => [
@@ -76,7 +79,7 @@ class SongsPage extends RewindPage with RewindHeading {
     );
   }
 
-  double get _corner => .1;
+  double get _corner => stage.mornye ? .1 : .17;
 
   /// The year of dots swells until its days meet.
   @override
@@ -215,12 +218,19 @@ class TopSongPage extends RewindPage with RewindHeading {
   @override
   Color get color => _hue.at(43, chroma: 58);
   @override
-  Color get onColor => const Color(0xFFFFFFFF);
+  Color get onColor =>
+      stage.mornye ? const Color(0xFFFFFFFF) : _hue.at(19, chroma: 40);
   @override
-  Color get rowInk => const Color(0xFFFFFFFF);
-  Color get _panel => Color.lerp(page, const Color(0xFFFFFFFF), .1)!;
-  Color get _ring => const Color(0x80FFFFFF);
-  Color get _tenth => const Color(0xFFFFFFFF);
+  Color get rowInk =>
+      stage.mornye ? const Color(0xFFFFFFFF) : _hue.at(96, chroma: 8);
+  Color get _panel => stage.mornye
+      ? Color.lerp(page, const Color(0xFFFFFFFF), .1)!
+      : _hue.at(91, chroma: 16);
+  Color get _ring =>
+      stage.mornye ? const Color(0x80FFFFFF) : _hue.at(72, chroma: 46);
+  Color get _tenth => stage.mornye
+      ? const Color(0xFFFFFFFF)
+      : _hue.at(74, chroma: 62, turn: 74);
   @override
   String? get picture => _song.track.artwork;
   @override
@@ -312,6 +322,36 @@ class TopSongPage extends RewindPage with RewindHeading {
 
   /// How much further than the ring inside it a ring is turned.
   static const _twist = .014;
+  static const _leastBend = .012;
+  static const _bendStep = .0006;
+
+  /// Rings a little out of round, each form bent a trace more than the last.
+  static final _outlines = List<Path>.generate(70, (form) {
+    final bend = _leastBend + form * _bendStep;
+    Offset at(double i) {
+      final angle = i / 72 * rewindTurn;
+      final r = 1 + bend * math.cos(9 * angle);
+      return Offset(math.sin(angle) * r, -math.cos(angle) * r);
+    }
+
+    // Curves between the points: a wide ring must not show corners.
+    final start = Offset.lerp(at(-1), at(0), .5)!;
+    final path = Path()..moveTo(start.dx, start.dy);
+    for (var i = 0; i < 72; i++) {
+      final point = at(i.toDouble());
+      final next = Offset.lerp(point, at(i + 1), .5)!;
+      path.quadraticBezierTo(point.dx, point.dy, next.dx, next.dy);
+    }
+    return path..close();
+  });
+
+  /// The form of ring [j] at [r]: rings [step] apart never cross.
+  static Path _outline(int j, double r, double step) {
+    final wanted = _leastBend + j / _most * .042;
+    final bend = math.min(wanted, .6 * step / (9 * _twist) / r);
+    final form = ((bend - _leastBend) / _bendStep).round();
+    return _outlines[form.clamp(0, _outlines.length - 1)];
+  }
 
   @override
   void paint(RewindBrush brush, double t, double entered) {
@@ -355,7 +395,11 @@ class TopSongPage extends RewindPage with RewindHeading {
         ..save()
         ..rotate(j * _twist + stage.now * .05)
         ..scale(r);
-      canvas.drawCircle(Offset.zero, 1, line);
+      if (stage.mornye) {
+        canvas.drawCircle(Offset.zero, 1, line);
+      } else {
+        canvas.drawPath(_outline(j, r, step), line);
+      }
       canvas.restore();
     }
     canvas.restore();
@@ -427,11 +471,16 @@ class ReplayPage extends RewindPage with RewindHeading {
   @override
   Color get onColor => _hue.at(94, chroma: 12);
   Color get _accent => _hue.at(74, chroma: 62);
-  Color get _edge => const Color(0x59FFFFFF);
+  Color get _edge => stage.mornye
+      ? const Color(0x59FFFFFF)
+      : _hue.at(82, chroma: 58, turn: 150);
   @override
   String? get picture => _replay.track.artwork;
   @override
   List<ListeningTrack> get music => [_replay.track];
+  @override
+  List<Color> get edges => [_edge, _accent];
+
   @override
   String get spoken =>
       '${l10n.listeningRewindReplayTitle}: ${_replay.track.title}, '
@@ -490,7 +539,7 @@ class ReplayPage extends RewindPage with RewindHeading {
   Path reveal(double f, RewindPage before) {
     if (before is! TopSongPage) return sunrise(f);
     final at = before.middle;
-    final shape = SoftShape.circle;
+    final shape = stage.mornye ? SoftShape.circle : SoftShape.burst;
     return placePath(
       shape.path,
       at.dx,
@@ -565,7 +614,7 @@ class ReplayPage extends RewindPage with RewindHeading {
     final badge = (stage.wide ? 72.0 : 64.0) * come;
     brush
       ..fill(
-        const Color(0xFFFFFFFF),
+        stage.mornye ? const Color(0xFFFFFFFF) : onColor,
         SoftShape.cookie12,
         center,
         badge * (1 + beat),
@@ -608,6 +657,11 @@ class AlbumPage extends RewindPage with RewindHeading {
   List<ListeningTrack> get music => [
     for (final total in rewind.summary.tracks)
       if (_album.holds(total.track)) total.track,
+  ];
+  @override
+  List<Color> get edges => [
+    _hue.at(66, chroma: 66, turn: _turn + 160),
+    _accent,
   ];
   @override
   double get told => 6;
@@ -704,7 +758,7 @@ class AlbumPage extends RewindPage with RewindHeading {
         at + Offset(stage.rtl ? -x : x, 0),
         side,
         empty: _accent,
-        corner: 20,
+        corner: stage.mornye ? 20 : 34,
         lean: x * .00028 * (stage.rtl ? -1 : 1),
         opacity: opacity * seen,
         width: RewindCovers.large,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../third_party/mornye/material/look_icon.dart';
 import '../theme/noc_palette.dart';
 import 'frosted.dart';
 
@@ -36,7 +37,7 @@ class GlassCircle extends StatelessWidget {
       child: SizedBox.square(
         dimension: size,
         child:
-            glyph ?? Icon(icon, size: size / 2, color: context.noc.textPrimary),
+            glyph ?? LookIcon(icon, size: size / 2, color: context.noc.textPrimary),
       ),
     );
   }

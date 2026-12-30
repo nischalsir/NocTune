@@ -10,11 +10,15 @@ import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler;
 import io.flutter.plugin.common.MethodChannel.Result;
+import java.util.function.Consumer;
 
 /**
  * JustAudioPlugin
  */
 public class JustAudioPlugin implements FlutterPlugin {
+    /** NocTune: told of every engine as it is made, so the app can add its own channels. */
+    public static Consumer<FlutterEngine> onEngine;
+
     private MethodChannel channel;
     private MainMethodCallHandler methodCallHandler;
 
@@ -28,6 +32,7 @@ public class JustAudioPlugin implements FlutterPlugin {
         channel.setMethodCallHandler(methodCallHandler);
         @SuppressWarnings("deprecation")
         FlutterEngine engine = binding.getFlutterEngine();
+        if (onEngine != null) onEngine.accept(engine);
         engine.addEngineLifecycleListener(new EngineLifecycleListener() {
             @Override
             public void onPreEngineRestart() {

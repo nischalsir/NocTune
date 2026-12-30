@@ -5,9 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
+import 'package:noctune/core/tr.dart';
 import 'package:noctune/third_party/mornye/growing_player.dart';
 import 'package:noctune/features/playback/player_cover.dart';
 import 'package:noctune/app/app.dart';
+import 'package:noctune/app/app_shell.dart';
+import 'package:noctune/features/startup/first_run_page.dart';
 import 'package:noctune/app/providers.dart';
 import 'package:noctune/data/models/playlist.dart';
 import 'package:noctune/data/models/track.dart';
@@ -33,7 +36,9 @@ import 'package:noctune/features/startup/startup_prompts.dart';
 import 'package:noctune/features/startup/update_service.dart';
 import 'package:noctune/third_party/mornye/library_mixes.dart';
 import 'package:noctune/third_party/spotiflac/mornye_bottom_bar.dart';
-import 'package:noctune/features/extensions/extensions_screen.dart';
+import 'package:noctune/features/extensions/extension_repositories_page.dart';
+import 'package:noctune/third_party/mornye/material/floating_navigation_bar.dart';
+import 'package:noctune/third_party/spotiflac/mornye_chrome.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Track _track(String title) => Track(
@@ -49,6 +54,15 @@ Track _track(String title) => Track(
 );
 
 class _FakeHandler extends Fake implements NocAudioHandler {
+  @override
+  int queueGeneration = 0;
+
+  @override
+  bool resumesSession = false;
+
+  @override
+  Duration get position => Duration.zero;
+
   final calls = <String>[];
 
   @override
@@ -72,7 +86,7 @@ class _IdleScanController extends ScanController {
   ScanState build() => initial;
 
   @override
-  Future<void> scan({bool full = false}) async => scans++;
+  Future<void> scan({bool full = false, String? folder}) async => scans++;
 
   @override
   Future<void> refreshIfPermitted() async {}
@@ -829,11 +843,11 @@ void main() {
     await _pumpApp(tester, size: phone);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Local library'));
+    await tester.tap(find.text('Local Library'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Find duplicates'));
+    await tester.ensureVisible(find.text('Review duplicates'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Find duplicates'));
+    await tester.tap(find.text('Review duplicates'));
     await tester.pumpAndSettle();
     expect(find.byType(DuplicatesScreen), findsOneWidget);
 
@@ -910,9 +924,9 @@ void main() {
     await tester.tap(find.text('Repo').last);
     await tester.pumpAndSettle();
     expect(find.text('Extension Repo').hitTestable(), findsOneWidget);
-    await tester.tap(find.byTooltip('Manage extensions'));
+    await tester.tap(find.bySemanticsLabel('Repositories'));
     await tester.pumpAndSettle();
-    expect(find.byType(ExtensionsScreen), findsOneWidget);
+    expect(find.byType(ExtensionRepositoriesPage), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Extension Repo').hitTestable(), findsOneWidget);
@@ -990,6 +1004,21 @@ void main() {
     await tester.pump();
     expect(drifting(), isTrue);
 
+    // A page over the whole app, as Settings is: nothing moves behind it.
+    final app = tester.state<NavigatorState>(find.byType(Navigator).first);
+    app.push<void>(
+      PageRouteBuilder(
+        opaque: false,
+        pageBuilder: (_, _, _) => const SizedBox.expand(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(drifting(), isFalse);
+    app.pop();
+    await tester.pump();
+    expect(drifting(), isTrue);
+
     // Another tab hides Home.
     await tester.tap(find.text('Library').last);
     await tester.pump();
@@ -1034,16 +1063,35 @@ void main() {
         '{"version": "1.2.0", "url": "https://example.com/release", '
         '"notes": ["Synchronised lyrics"]}';
 
-    testWidgets('a first launch is welcomed, and only once', (tester) async {
-      await _pumpApp(tester, size: phone, firstLaunch: true);
+    testWidgets('a first launch goes through the first run, and only once', (
+      tester,
+    ) async {
+      await _pumpApp(tester, size: phone, firstLaunch: true, settle: false);
+      // It never stands still.
+      Future<void> wait() async {
+        for (var i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
 
-      expect(find.text('Get started'), findsOneWidget);
-      expect(find.text('Maybe later'), findsOneWidget);
+      Future<void> tap(String label) async {
+        await tester.tap(find.bySemanticsLabel(label).last);
+        await wait();
+      }
 
-      await tester.tap(find.text('Get started'));
+      await wait();
+
+      expect(find.byType(AppShell), findsNothing);
+      await tap('Get Started');
+      // Language, search and library; the rest is for Android.
+      await tap('Next');
+      await tap('Next');
+      await tap('Next');
+      await tap('Open NocTune');
       await tester.pumpAndSettle();
 
-      expect(find.text('Get started'), findsNothing);
+      expect(find.byType(AppShell), findsOneWidget);
+      expect(find.byType(FirstRunPage), findsNothing);
       final preferences = await SharedPreferences.getInstance();
       expect(preferences.getBool('welcome_seen'), isTrue);
     });
@@ -1051,7 +1099,7 @@ void main() {
     testWidgets('an ordinary launch shows no popup', (tester) async {
       await _pumpApp(tester, size: phone);
 
-      expect(find.text('Get started'), findsNothing);
+      expect(find.byType(FirstRunPage), findsNothing);
       expect(find.text('Update available'), findsNothing);
     });
 
@@ -1063,31 +1111,11 @@ void main() {
       expect(find.text('Update available'), findsOneWidget);
       expect(find.text('1.0.0'), findsOneWidget);
       expect(find.text('1.2.0'), findsOneWidget);
-      expect(find.text('Synchronised lyrics'), findsOneWidget);
+      expect(find.textContaining('Synchronised lyrics'), findsOneWidget);
 
       await tester.tap(find.text('Later'));
       await tester.pumpAndSettle();
       expect(find.text('Update available'), findsNothing);
-    });
-
-    testWidgets('the update waits for the welcome to be dismissed', (
-      tester,
-    ) async {
-      await _pumpApp(
-        tester,
-        size: phone,
-        firstLaunch: true,
-        updateManifest: manifest,
-      );
-
-      expect(find.text('Get started'), findsOneWidget);
-      expect(find.text('Update available'), findsNothing);
-
-      await tester.tap(find.text('Maybe later'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Get started'), findsNothing);
-      expect(find.text('Update available'), findsOneWidget);
     });
 
     testWidgets('a required update offers only the update', (tester) async {
@@ -1100,7 +1128,7 @@ void main() {
       );
 
       expect(find.text('Update required'), findsOneWidget);
-      expect(find.text('Update now'), findsOneWidget);
+      expect(find.text('View Release'), findsOneWidget);
       expect(find.text('Later'), findsNothing);
 
       // Tapping outside must not dismiss it.
@@ -1199,4 +1227,61 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('home-title')), findsOneWidget);
   });
+
+  testWidgets(
+    'in Arabic the bar runs from the right and opens what is tapped',
+    (tester) async {
+      addTearDown(() => appLanguage = 'en');
+      await _pumpApp(
+        tester,
+        size: phone,
+        preferences: const {'app_language': 'ar'},
+      );
+      String of(String english) => trIn('ar', english);
+      final home = tester.getCenter(find.text(of('Home')).last);
+      final search = tester.getCenter(find.text(of('Search')).last);
+      expect(home.dx, greaterThan(search.dx));
+
+      await tester.tapAt(tester.getCenter(find.text(of('Library')).last));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('library-title')), findsOneWidget);
+
+      // A second tap on the open tab reaches it too.
+      await tester.tapAt(search);
+      await tester.pumpAndSettle();
+      await tester.tapAt(search);
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+    },
+  );
+
+  testWidgets('the Material look has its own bar, and every tab opens', (
+    tester,
+  ) async {
+    final song = _track('Alpha');
+    await _pumpApp(
+      tester,
+      size: const Size(393, 852),
+      tracks: [song],
+      currentTrack: song,
+      preferences: {'theme_style': 'material'},
+    );
+    final bar = find.byType(FloatingNavigationBar);
+    expect(bar, findsOneWidget);
+    expect(find.byType(MornyeTabBar), findsNothing);
+    expect(find.byType(MiniPlayer), findsOneWidget);
+    for (final tab in ['Library', 'Repo', 'Search', 'Home']) {
+      await tester.tap(
+        find.descendant(of: bar, matching: find.byTooltip(tab)),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: tab);
+      expect(
+        find.descendant(of: bar, matching: find.text(tab)),
+        findsOneWidget,
+        reason: 'only the open tab shows its name',
+      );
+    }
+  });
+
 }

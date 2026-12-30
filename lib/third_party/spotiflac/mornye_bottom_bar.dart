@@ -16,6 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 
 import '../../app/providers.dart';
+import '../../core/theme/app_look.dart';
+import '../mornye/material/floating_navigation_bar.dart';
 import 'runtime_profile_provider.dart';
 import 'mornye_theme.dart';
 import '../../features/playback/mini_player.dart';
@@ -145,8 +147,33 @@ class _MornyeBottomBarState extends ConsumerState<MornyeBottomBar>
     super.dispose();
   }
 
+  /// NocTune: the Material look's bar and mini-player, which don't fold.
+  Widget _materialBar() => BackdropGroup(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      // Bottom-up, so the mini-player is painted over the tabs it opens from.
+      verticalDirection: VerticalDirection.up,
+      children: [
+        _PushedByPlayer(
+          child: FloatingNavigationBar(
+            destinations: widget.destinations,
+            selectedIndex: widget.selectedIndex,
+            onDestinationSelected: (index) =>
+                index == widget.destinations.length - 1
+                ? widget.onSearch()
+                : widget.onSelected(index),
+            blur: widget.blurEnabled,
+          ),
+        ),
+        const MiniPlayer(),
+        const SizedBox(height: 8),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    if (context.isMaterialLook) return _materialBar();
     final collapsed = widget.collapsed;
     final destinations = widget.destinations;
     final selectedIndex = widget.selectedIndex;
@@ -157,7 +184,12 @@ class _MornyeBottomBarState extends ConsumerState<MornyeBottomBar>
     final hasPlayer = ref.watch(
       currentMediaItemProvider.select((item) => item.value != null),
     );
-    final liquidGlass = ref.watch(mornyeLiquidGlassProvider);
+    final liquidGlass =
+        ref.watch(mornyeLiquidGlassProvider) &&
+        !ref.watch(
+          mornyeGlassContrastBlockedProvider(MediaQuery.highContrastOf(context)),
+        );
+    final refracts = ref.watch(mornyeFullLiquidGlassProvider);
     // Animated glass tabs already reserve 8px above their visible capsule.
     final glassTabs = MornyeTabBar.usesLiquidGlass(
       context,
@@ -176,6 +208,7 @@ class _MornyeBottomBarState extends ConsumerState<MornyeBottomBar>
         strongTint: true,
         tintOpacity: MornyeTheme.navigationOpacity(context),
         radius: 26,
+        refracts: refracts,
         child: const SizedBox.expand(),
       ),
     );
@@ -196,6 +229,7 @@ class _MornyeBottomBarState extends ConsumerState<MornyeBottomBar>
               index == destinations.length - 1 ? onSearch() : onSelected(index),
           blurEnabled: blurEnabled,
           liquidGlass: liquidGlass,
+          refracts: refracts,
           contentOpacity: _tabOpacity,
           hiddenIconIndices: hideMovingIcons
               ? {leadingIndex, destinations.length - 1}

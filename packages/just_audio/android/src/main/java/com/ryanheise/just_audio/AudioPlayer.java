@@ -66,6 +66,7 @@ import io.flutter.plugin.common.MethodChannel;
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler;
 import io.flutter.plugin.common.MethodChannel.Result;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -842,6 +843,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     private DefaultRenderersFactory createNocTuneRenderersFactory() {
         final boolean ffmpeg = NocTuneAudioConfig.ffmpeg;
         final int outputRate = NocTuneAudioConfig.outputSampleRateHz;
+        final boolean floatOutput = ffmpeg && outputRate <= 0 && !NocTuneAudioConfig.skipSilence;
         DefaultRenderersFactory factory = outputRate <= 0
             ? new DefaultRenderersFactory(context)
             : new DefaultRenderersFactory(context) {
@@ -860,10 +862,10 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             .setExtensionRendererMode(ffmpeg
                 ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
                 : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
-            .setEnableAudioFloatOutput(ffmpeg && outputRate <= 0)
+            .setEnableAudioFloatOutput(floatOutput)
             // ExoPlayer's own speed and pitch change works on 16-bit audio
             // only and is left out for float output, where Android's does it.
-            .setEnableAudioTrackPlaybackParams(ffmpeg && outputRate <= 0);
+            .setEnableAudioTrackPlaybackParams(floatOutput);
     }
 
     private void ensurePlayerInitialized() {
@@ -894,14 +896,28 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             setAudioSessionId(player.getAudioSessionId());
             player.setPauseAtEndOfMediaItems(pauseAtEndOfMediaItems);
             player.addListener(this);
+            NocTuneAudioConfig.latest = new WeakReference<>(this);
         }
     }
 
+    // NocTune: what the attributes were last set from, for setting them again
+    // when spatial audio is turned on or off.
+    private int[] audioAttributeParts;
+
+    void renewAudioAttributes() {
+        if (player == null || audioAttributeParts == null) return;
+        setAudioAttributes(audioAttributeParts[0], audioAttributeParts[1], audioAttributeParts[2]);
+    }
+
     private void setAudioAttributes(int contentType, int flags, int usage) {
+        audioAttributeParts = new int[] {contentType, flags, usage};
         AudioAttributes.Builder builder = new AudioAttributes.Builder();
         builder.setContentType(contentType);
         builder.setFlags(flags);
         builder.setUsage(usage);
+        builder.setSpatializationBehavior(NocTuneAudioConfig.spatialAudio
+            ? C.SPATIALIZATION_BEHAVIOR_AUTO
+            : C.SPATIALIZATION_BEHAVIOR_NEVER);
         //builder.setAllowedCapturePolicy((Integer)json.get("allowedCapturePolicy"));
         AudioAttributes audioAttributes = builder.build();
         if (processingState == ProcessingState.loading) {

@@ -22,10 +22,14 @@ class MornyePageSheetHeader extends StatelessWidget {
     super.key,
     required this.title,
     this.actions = const [],
+    this.closes = false,
   });
 
   final String title;
   final List<Widget> actions;
+
+  /// The way back is a cross, while it ends a selection rather than the page.
+  final bool closes;
 
   static const double _button = 44;
   static const double _top = 16;
@@ -75,9 +79,14 @@ class MornyePageSheetHeader extends StatelessWidget {
     } else {
       row = NavigationToolbar(
         leading: GlassTap(
-          label: MaterialLocalizations.of(context).backButtonTooltip,
+          label: closes
+              ? MaterialLocalizations.of(context).closeButtonTooltip
+              : MaterialLocalizations.of(context).backButtonTooltip,
           onTap: () => Navigator.maybePop(context),
-          child: const GlassCircle(CupertinoIcons.back, blurBackdrop: true),
+          child: GlassCircle(
+            closes ? CupertinoIcons.xmark : CupertinoIcons.back,
+            blurBackdrop: true,
+          ),
         ),
         middle: text,
         trailing: actions.isEmpty

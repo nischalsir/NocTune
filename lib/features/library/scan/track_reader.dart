@@ -67,6 +67,7 @@ Track readTrack(DiscoveredFile file, String artworkDir) {
         _text(file.title) ??
         p.basenameWithoutExtension(file.path),
     artist:
+        _allArtists(tags?.artist, sidecarMeta?['artist']) ??
         _text(tags?.artist) ??
         _text(sidecarMeta?['artist']?.toString()) ??
         _text(file.artist),
@@ -128,6 +129,15 @@ Map<String, Object?>? _readSidecarMeta(String audioPath) {
     // Ignore malformed or inaccessible sidecar metadata.
   }
   return null;
+}
+
+/// The tag library only gives the first of a song's artist tags. Where the
+/// note beside the song names more of them, that is the whole list.
+String? _allArtists(String? first, Object? noted) {
+  final one = _text(first);
+  final all = _text(noted?.toString());
+  if (one == null || all == null) return null;
+  return all.startsWith('$one,') || all.startsWith('$one;') ? all : null;
 }
 
 int? _parseYear(String? raw) {

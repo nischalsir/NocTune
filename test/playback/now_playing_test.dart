@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:noctune/core/screen_surface.dart';
 import 'package:noctune/app/providers.dart';
 import 'package:noctune/core/theme/noc_palette.dart';
 import 'package:noctune/core/theme/noc_theme.dart';
@@ -17,6 +19,7 @@ import 'package:noctune/features/lyrics/lyrics_view.dart';
 import 'package:noctune/features/settings/settings_controller.dart';
 import 'package:noctune/features/playback/analysis/audio_analysis.dart';
 import 'package:noctune/features/playback/audio_capabilities.dart';
+import 'package:noctune/features/playback/material_now_playing_screen.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
 import 'package:noctune/features/playback/now_playing_screen.dart';
 import 'package:noctune/features/playback/playback_mapping.dart';
@@ -26,16 +29,28 @@ import 'package:noctune/features/playback/player_seek_bar.dart';
 import 'package:noctune/features/playback/sleep_timer.dart';
 import 'package:noctune/features/playback/tempo_sheet.dart';
 import 'package:noctune/third_party/mornye/lyric_gaps.dart';
+import 'package:noctune/third_party/mornye/material/material_look_theme.dart';
+import 'package:noctune/third_party/mornye/material/up_next_page.dart';
 import 'package:noctune/third_party/mornye/playback_time.dart';
 import 'package:noctune/third_party/mornye/lossless_mark.dart';
 import 'package:noctune/third_party/mornye/player_lyric_preview.dart';
 import 'package:noctune/third_party/mornye/player_queue.dart';
 import 'package:noctune/third_party/mornye/player_slider.dart';
+import 'package:noctune/third_party/mornye/slider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_analysis.dart';
 
 class _FakeHandler extends Fake implements NocAudioHandler {
+  @override
+  int queueGeneration = 0;
+
+  @override
+  bool resumesSession = false;
+
+  @override
+  Duration get position => Duration.zero;
+
   final calls = <String>[];
 
   @override
@@ -75,6 +90,16 @@ class _FakeHandler extends Fake implements NocAudioHandler {
   @override
   Future<void> moveQueueItem(int from, int to) async =>
       calls.add('move $from $to');
+
+  @override
+  Future<void> moveInPlayOrder(int from, int to) async =>
+      calls.add('move $from $to');
+
+  @override
+  Future<void> Function() takeOutOfPlayOrder(int at) {
+    calls.add('take out $at');
+    return () async => calls.add('put back $at');
+  }
 
   @override
   Future<void> applyOptions(PlaybackOptions options) async {
@@ -154,6 +179,7 @@ Future<_FakeHandler> _pump(
   List<MediaItem>? queue,
   Map<String, Object> preferences = const {},
   PlayingFormat? format,
+  bool material = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -190,7 +216,16 @@ Future<_FakeHandler> _pump(
         queueProvider.overrideWith((ref) => Stream.value(queue ?? [item])),
       ],
       child: MaterialApp(
-        theme: buildNocTheme(Brightness.dark, NocAccent.red),
+        theme: material
+            ? MaterialLookTheme.build(
+                Brightness.dark,
+                wallpaper: null,
+                seed: const Color(0xFFB3261E),
+                pureBlack: false,
+                softLight: false,
+                fontFamily: null,
+              )
+            : buildNocTheme(Brightness.dark, NocAccent.red),
         home: Scaffold(body: child),
       ),
     ),
@@ -282,7 +317,7 @@ void main() {
       'Add to queue',
       'Go to album',
       'Go to artist',
-      'Equaliser',
+      'Equalizer',
       'Speed and pitch',
       'Volume',
       'Sleep timer',
@@ -558,7 +593,7 @@ void main() {
       );
 
       expect(find.text('Dolby Atmos'), findsOneWidget);
-      expect(find.byIcon(Icons.surround_sound), findsOneWidget);
+      expect(find.byIcon(CupertinoIcons.hifispeaker), findsOneWidget);
       expect(lossless(), findsNothing);
     });
 
@@ -568,7 +603,7 @@ void main() {
       await _pump(tester, track: _trackWith(codec: 'eac3-joc'));
 
       expect(find.text('Dolby Atmos'), findsNothing);
-      expect(find.byIcon(Icons.surround_sound), findsNothing);
+      expect(find.byIcon(CupertinoIcons.hifispeaker), findsNothing);
       expect(find.textContaining('Dolby Digital+'), findsOneWidget);
     });
 
@@ -902,6 +937,34 @@ void main() {
       expect(find.byTooltip('Play'), findsOneWidget);
     });
 
+    for (final material in [false, true]) {
+      final look = material ? 'Material' : 'Glass';
+      testWidgets('left alone, only lyrics hide the controls: $look', (
+        tester,
+      ) async {
+        for (final lyrics in [_syncedLyrics, null]) {
+          await _pump(
+            tester,
+            lyrics: lyrics,
+            material: material,
+            child: material
+                ? const MaterialNowPlayingScreen()
+                : const NowPlayingScreen(),
+            state: PlaybackState(playing: true),
+          );
+          await tester.tap(find.byTooltip('Show lyrics'));
+          for (var i = 0; i < 14; i++) {
+            await tester.pump(const Duration(milliseconds: 500));
+          }
+          expect(
+            find.byTooltip('Pause').hitTestable(),
+            lyrics == null ? findsOneWidget : findsNothing,
+          );
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+    }
+
     testWidgets('close from the button that opened them', (tester) async {
       await open(tester, _syncedLyrics);
 
@@ -1066,6 +1129,25 @@ void main() {
           ),
           findsOneWidget,
         );
+
+        // A picture made without a screen to draw on would end the app.
+        bool kept() => tester
+            .widget<SnapshotWidget>(
+              find.ancestor(
+                of: find.text('Line 9'),
+                matching: find.byType(SnapshotWidget),
+              ),
+            )
+            .controller
+            .allowSnapshotting;
+        expect(kept(), isTrue);
+        addTearDown(() => drawsOnScreen.value = true);
+        drawsOnScreen.value = false;
+        await tester.pump();
+        expect(kept(), isFalse);
+        drawsOnScreen.value = true;
+        await tester.pump();
+        expect(kept(), isTrue);
 
         // Moving the list by hand brings the lines into focus to be read.
         final finger = await tester.startGesture(
@@ -1373,11 +1455,16 @@ void main() {
       );
       expect(alpha(tester, 'Early'), greaterThan(alpha(tester, 'Late')));
 
-      await choose(tester, 'Lyrics timing…');
-      await tester.tap(find.text('+1s'));
+      await choose(tester, 'Lyrics timing');
+      expect(find.text('In sync'), findsNWidgets(2));
+      // The song's own slider is the first; its middle is no change.
+      await tester.tapAt(
+        tester.getRect(find.byType(MornyeSlider).first).center -
+            const Offset(60, 0),
+      );
       await tester.pumpAndSettle();
-      expect(find.text('+1000 ms'), findsOneWidget);
-      await tester.tap(find.text('Done'));
+      expect(find.textContaining('s earlier'), findsOneWidget);
+      await tester.tapAt(const Offset(20, 20));
       await tester.pumpAndSettle();
 
       expect(alpha(tester, 'Late'), greaterThan(alpha(tester, 'Early')));
@@ -1397,7 +1484,7 @@ void main() {
 
       await tester.tap(find.byTooltip('Lyrics options'));
       await tester.pumpAndSettle();
-      expect(find.text('Lyrics timing…'), findsNothing);
+      expect(find.text('Lyrics timing'), findsNothing);
 
       expect(find.text('Import lyrics file…'), findsOneWidget);
       expect(find.text('Remove imported lyrics'), findsOneWidget);
@@ -1552,6 +1639,144 @@ void main() {
       await open(tester, state: PlaybackState(queueIndex: 2));
 
       expect(find.text('Nothing is queued after this track.'), findsOneWidget);
+    });
+  });
+
+  group('the Material look', () {
+    // Its wave and loaders keep moving, so it is never waited for.
+    Future<void> wait(WidgetTester tester) async {
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    MediaItem song(String title) =>
+        MediaItem(id: 'file:///$title.flac', title: title, artist: 'Artist');
+
+    bool queueOpen(WidgetTester tester) => tester
+        .state<UpNextHostState>(find.byType(UpNextHost))
+        .stage
+        .awake
+        .value;
+
+    testWidgets('has the song, and its buttons drive the player', (
+      tester,
+    ) async {
+      final handler = await _pump(tester, material: true);
+      expect(find.text('Aashish'), findsOneWidget);
+      expect(find.text('Bipul Chettri'), findsOneWidget);
+      await tester.tap(find.byTooltip('Play'));
+      await tester.tap(find.byTooltip('Next track'));
+      await tester.tap(find.byTooltip('Previous track'));
+      await wait(tester);
+      expect(handler.calls, ['play', 'next', 'previous']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a swipe up folds it into the queue, and Back unfolds it', (
+      tester,
+    ) async {
+      final handler = await _pump(
+        tester,
+        material: true,
+        queue: [song('One'), song('Two'), song('Three')],
+        state: PlaybackState(queueIndex: 0),
+      );
+      expect(queueOpen(tester), isFalse);
+      await tester.flingFrom(
+        const Offset(195, 800),
+        const Offset(0, -300),
+        1500,
+      );
+      await wait(tester);
+      expect(queueOpen(tester), isTrue);
+      // Its rows are painted, so they are found by place.
+      await tester.tapAt(const Offset(150, 394));
+      await wait(tester);
+      expect(handler.calls, ['jump ${handler.playOrder[2]}']);
+
+      await tester.binding.handlePopRoute();
+      await wait(tester);
+      expect(queueOpen(tester), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('lyrics left alone take the whole page until a tap', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        material: true,
+        lyrics: _syncedLyrics,
+        state: PlaybackState(playing: true),
+      );
+      await tester.tap(find.byTooltip('Show lyrics'));
+      await wait(tester);
+      expect(find.byType(LyricsPanel), findsOneWidget);
+      expect(find.byTooltip('Pause').hitTestable(), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 5));
+      await wait(tester);
+      expect(find.byTooltip('Pause').hitTestable(), findsNothing);
+
+      await tester.tapAt(const Offset(195, 700));
+      await wait(tester);
+      expect(find.byTooltip('Pause').hitTestable(), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Hide lyrics'));
+      await wait(tester);
+      expect(find.byType(LyricsPanel), findsNothing);
+    });
+
+    testWidgets('the menu shows the volume and opens the queue', (
+      tester,
+    ) async {
+      await _pump(tester, material: true, queue: [song('One'), song('Two')]);
+      await tester.tap(find.byTooltip('More for this track'));
+      await wait(tester);
+      expect(find.text('Add to favourites'), findsOneWidget);
+      await tester.tap(find.text('Queue'));
+      await wait(tester);
+      expect(queueOpen(tester), isTrue);
+    });
+
+    for (final (name, size) in const [
+      ('on its side', Size(844, 390)),
+      ('in a short window', Size(390, 420)),
+      ('on a small phone', Size(320, 568)),
+      ('on a tablet', Size(1280, 800)),
+    ]) {
+      testWidgets('fits $name, and the queue opens', (tester) async {
+        await _pump(
+          tester,
+          size: size,
+          material: true,
+          lyrics: _syncedLyrics,
+          queue: [song('One'), song('Two')],
+        );
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byTooltip('More for this track'));
+        await wait(tester);
+        await tester.dragUntilVisible(
+          find.text('Queue').hitTestable(),
+          find.byType(Scrollable).last,
+          const Offset(0, -60),
+        );
+        await wait(tester);
+        await tester.tap(find.text('Queue'));
+        await wait(tester);
+        // Folded into the queue, or with its sheet up where there is no room.
+        expect(
+          queueOpen(tester) || find.text('Two').evaluate().isNotEmpty,
+          isTrue,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('says so when nothing plays', (tester) async {
+      await _pump(tester, material: true, nothingLoaded: true);
+      expect(find.text('Nothing is playing'), findsOneWidget);
     });
   });
 }

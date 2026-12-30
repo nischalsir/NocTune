@@ -77,6 +77,9 @@ class MornyePlayerBackground extends StatelessWidget {
     super.key,
     required this.sourceColor,
     this.artwork,
+    this.artworkHeight,
+    this.fadeStart = defaultFadeStart,
+    this.backdrop,
   });
 
   /// The cover's average colour; null for a missing or unreadable cover,
@@ -86,8 +89,16 @@ class MornyePlayerBackground extends StatelessWidget {
   /// A cover drawn over the full width of the screen's top.
   final Widget? artwork;
 
+  /// How far down [artwork] reaches; as far as it is wide when null.
+  final double? artworkHeight;
+
   /// Fraction of the artwork's height that stays sharp before fading out.
-  static const _fadeStart = 0.72;
+  final double fadeStart;
+
+  static const defaultFadeStart = 0.72;
+
+  /// Drawn over the gradient and under the artwork.
+  final Widget? backdrop;
 
   @override
   Widget build(BuildContext context) {
@@ -96,7 +107,8 @@ class MornyePlayerBackground extends StatelessWidget {
       sourceColor,
       fullBleed: artwork != null,
     );
-    final artworkHeight = MediaQuery.sizeOf(context).width;
+    final artworkHeight =
+        this.artworkHeight ?? MediaQuery.sizeOf(context).width;
     return TweenAnimationBuilder<LinearGradient>(
       tween: _GradientTween(end: background),
       duration: motion.duration,
@@ -106,6 +118,7 @@ class MornyePlayerBackground extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
+            ?backdrop,
             artworkLayer!,
             // An outgoing cover fades out while the gradient leaves the
             // full-bleed layout.
@@ -113,7 +126,7 @@ class MornyePlayerBackground extends StatelessWidget {
               CustomPaint(
                 painter: _ArtworkFade(
                   gradient,
-                  artworkHeight * _fadeStart,
+                  artworkHeight * fadeStart,
                   artworkHeight,
                 ),
               ),

@@ -10,7 +10,9 @@ import 'package:flutter/cupertino.dart'
     show CupertinoActivityIndicator, CupertinoIcons;
 import 'package:flutter/material.dart';
 
+import '../../core/tr.dart';
 import '../spotiflac/mornye_theme.dart';
+import 'material/look_icon.dart';
 
 /// How large an extension's icon is in a row.
 const extensionAvatarSize = 44.0;
@@ -132,7 +134,7 @@ class ExtensionStoreAction extends StatelessWidget {
   static double width(BuildContext context) {
     final painter = TextPainter(
       text: TextSpan(
-        text: 'Installed',
+        text: tr('Installed'),
         style: Theme.of(context).textTheme.labelLarge,
       ),
       textDirection: Directionality.of(context),
@@ -154,7 +156,7 @@ class ExtensionStoreAction extends StatelessWidget {
         child: CupertinoActivityIndicator(),
       );
     }
-    final label = hasUpdate ? 'Update' : 'Install';
+    final label = hasUpdate ? tr('Update') : tr('Install');
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -162,7 +164,7 @@ class ExtensionStoreAction extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
+              LookIcon(
                 CupertinoIcons.check_mark,
                 size: 13,
                 color: colors.onSurfaceVariant,
@@ -170,7 +172,7 @@ class ExtensionStoreAction extends StatelessWidget {
               const SizedBox(width: 4),
               Flexible(
                 child: Text(
-                  'Installed',
+                  tr('Installed'),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colors.onSurfaceVariant,
                   ),

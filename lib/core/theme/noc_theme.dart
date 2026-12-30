@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../third_party/mornye/page_slide.dart';
@@ -7,9 +8,33 @@ import 'noc_palette.dart';
 /// The app's typeface, or the device's own.
 String nocFontFamily = 'Inter';
 
-/// Uses the device's typeface from the next theme built on.
+/// The family of a font file the user chose, once it is loaded.
+String? customFontFamily;
+
+/// Uses the device's typeface from the next theme built on. A font of the
+/// user's own goes before both.
 void useSystemFont(bool system) =>
-    nocFontFamily = system ? 'sans-serif' : 'Inter';
+    nocFontFamily = customFontFamily ?? (system ? 'sans-serif' : 'Inter');
+
+final _appThemes =
+    <Brightness, ((NocAccent, Color?, String, TargetPlatform), ThemeData)>{};
+
+/// The app's theme as [buildNocTheme] makes it. The same object as long as
+/// nothing it is made of changes: a new one has the whole app rebuilt.
+ThemeData appNocTheme(
+  Brightness brightness,
+  NocAccent accent, {
+  Color? coverAccent,
+}) {
+  final from = (accent, coverAccent, nocFontFamily, defaultTargetPlatform);
+  if (_appThemes[brightness] case (final before, final theme)
+      when before == from) {
+    return theme;
+  }
+  final theme = buildNocTheme(brightness, accent, coverAccent: coverAccent);
+  _appThemes[brightness] = (from, theme);
+  return theme;
+}
 
 /// Builds the Material theme for one brightness and accent. A [coverAccent],
 /// taken from the playing track's artwork, replaces the chosen accent. The

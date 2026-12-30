@@ -9,6 +9,47 @@ Release channels:
 - **Pre-release**: passes the automated checks, not yet confirmed on a device.
 - **Stable**: also confirmed on a real device.
 
+## 2.5.0 (build 37) - 2026-12-30
+
+Passes the automated checks and was installed on a phone before publishing.
+Both APKs carry version code `2037`.
+
+### Added
+
+- A second look: Material, in the colours of your wallpaper, with its own
+  pages, player, Home and opening animation. Choose Glass or Material in
+  Settings, Appearance
+- Updates download and install inside the app, with progress in a notification
+  and in the HyperIsland of Xiaomi phones
+- New first-run pages, and the app in English, Spanish, Portuguese, Russian,
+  Nepali, Hindi and Arabic
+- All Settings pages are new: playback, lyrics, local library, downloads,
+  files and folders, metadata, lock screen, notifications and widgets, storage
+  and logs
+- A new profile with listening tags, statistics and a yearly Rewind
+- Search shows moving covers to discover, and can show results as a stack of
+  covers
+- New lyrics engine: more sources, translation, romanization, and lyrics on
+  the lock screen
+- Scrobbling to ListenBrainz and Libre.fm
+
+### Changed
+
+- Material is the look of new installs. An updated app keeps the look it had.
+- The prompt for a new version downloads it inside the app instead of opening
+  the release page. Updating to this version still goes through the browser.
+
+### Fixed
+
+- Shuffle on an album or playlist played in order until the music paused.
+- Reading a FLAC file for analysis, loudness or conversion never ended.
+- FLAC files with short frame headers were read as silence by FFmpeg.
+- The app closed itself when the screen came on with the lyrics open.
+- A backup lost eight switches when it was restored.
+- A deleted download could not be downloaded again.
+- The covers in Search were rebuilt on every frame while the keyboard closed.
+- More, with causes and checks, in `QA_REPORT.md`.
+
 ## 2.4.1 (build 36) - 2026-12-29
 
 Passes the automated checks and was installed on a phone before publishing.

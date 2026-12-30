@@ -1,7 +1,6 @@
 // From Mornye (lib/services/player_widget_service.dart). Copyright 2026
 // zarzet, LGPL-3.0-only. See lib/third_party/mornye/LICENSE. Changed for
-// NocTune: covers are read by the widget itself, lyric lines are left out,
-// and favourites come from the library.
+// NocTune: covers are read by the widget itself, and favourites come from the library.
 
 import 'dart:async';
 import 'dart:convert';
@@ -12,6 +11,7 @@ import 'package:flutter/services.dart';
 import '../../core/app_log.dart';
 import '../../core/audio_format.dart';
 import '../../data/repositories/library_repository.dart';
+import '../../third_party/mornye/lyrics/lock_screen_lyrics.dart';
 import 'noc_audio_handler.dart';
 import 'playback_mapping.dart';
 
@@ -58,6 +58,7 @@ class PlayerWidget {
     repository.changes.listen((_) => _readFavourite());
     handler.queue.listen((_) => _publish());
     handler.playbackState.listen(_stateChanged);
+    widgetLyricLine.addListener(_publish);
     await _channel.invokeMethod<void>('ready');
   }
 
@@ -116,9 +117,15 @@ class PlayerWidget {
           if (index < songs.length) songs[index],
     ];
     final timeline = item == null ? null : _timeline;
+    // The line being sung takes the place of the title or of the artist.
+    final line = item == null ? null : widgetLyricLine.value;
     final payload = <String, Object?>{
-      'title': item?.title ?? '',
-      'artist': item?.artist ?? '',
+      'title': line != null && !line.keepTitle
+          ? line.text
+          : item?.title ?? '',
+      'artist': line != null && line.keepTitle
+          ? line.text
+          : item?.artist ?? '',
       'playing': item != null && state.playing,
       'canPlay': item != null,
       'canPrevious': item != null,

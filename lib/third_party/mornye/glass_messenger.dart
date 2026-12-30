@@ -8,7 +8,9 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_look.dart';
 import '../spotiflac/mornye_chrome.dart';
+import 'material/look_icon.dart';
 import 'motion.dart';
 
 /// Shows every message on the glass of the menus and dialogs. A new message
@@ -28,6 +30,19 @@ class _GlassMessengerState extends ScaffoldMessengerState {
   }) {
     final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     removeCurrentSnackBar();
+    if (context.isMaterialLook) {
+      return super.showSnackBar(
+        SnackBar(
+          content: snackBar.content,
+          action: snackBar.action,
+          duration: snackBar.duration,
+          persist: false,
+          showCloseIcon: true,
+          margin: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        ),
+        snackBarAnimationStyle: snackBarAnimationStyle,
+      );
+    }
     return super.showSnackBar(
       _GlassSnackBar(
         duration: snackBar.duration,
@@ -103,7 +118,7 @@ class _GlassMessage extends StatelessWidget {
                         .closeButtonTooltip,
                     color: theme.colorScheme.onSurface,
                     onPressed: onClose,
-                    icon: const Icon(CupertinoIcons.xmark, size: 16),
+                    icon: const LookIcon(CupertinoIcons.xmark, size: 16),
                   ),
                 ],
               );

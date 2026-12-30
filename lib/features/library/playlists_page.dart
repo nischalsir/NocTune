@@ -4,11 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/first_entrance.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../data/models/playlist.dart';
 import '../../data/repositories/library_repository.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
+import '../../third_party/mornye/selection_panel.dart' show SelectionAction;
 import '../../third_party/mornye/settings_rows.dart';
 import '../../third_party/mornye/smart_playlist.dart';
 import 'collection_actions.dart';
@@ -35,32 +38,32 @@ Future<void> createPlaylist(BuildContext context, WidgetRef ref) async {
   if (!context.mounted) return;
   final start = await showSettingsChoices<_PlaylistStart>(
     context,
-    title: 'New playlist',
+    title: tr('New playlist'),
     choices: [
-      const (
+      (
         value: _PlaylistStart.empty,
         icon: CupertinoIcons.music_note_list,
-        title: 'Empty playlist',
-        subtitle: 'Name it, then pick its songs',
+        title: tr('Empty playlist'),
+        subtitle: tr('Name it, then pick its songs'),
       ),
       if (folders.isNotEmpty)
-        const (
+        (
           value: _PlaylistStart.folder,
           icon: CupertinoIcons.folder,
-          title: 'From a folder',
-          subtitle: 'Starts with every song in the folder',
+          title: tr('From a folder'),
+          subtitle: tr('Starts with every song in the folder'),
         ),
-      const (
+      (
         value: _PlaylistStart.smart,
         icon: CupertinoIcons.wand_stars,
-        title: 'Smart playlist',
-        subtitle: 'Songs that match your rules, kept up to date',
+        title: tr('Smart playlist'),
+        subtitle: tr('Songs that match your rules, kept up to date'),
       ),
-      const (
+      (
         value: _PlaylistStart.file,
         icon: CupertinoIcons.doc_text,
-        title: 'From a playlist file',
-        subtitle: 'M3U, M3U8 or CSV',
+        title: tr('From a playlist file'),
+        subtitle: tr('M3U, M3U8 or CSV'),
       ),
     ],
   );
@@ -69,7 +72,7 @@ Future<void> createPlaylist(BuildContext context, WidgetRef ref) async {
     final saved = await openSmartPlaylistEditor(context);
     if (saved == null || !navigator.mounted) return;
     await navigator.push(
-      MaterialPageRoute<void>(
+      SteadyPageRoute<void>(
         builder: (_) => SmartPlaylistScreen(playlist: saved),
       ),
     );
@@ -79,7 +82,7 @@ Future<void> createPlaylist(BuildContext context, WidgetRef ref) async {
     final made = await importPlaylistFile(context, ref);
     if (made == null || !navigator.mounted) return;
     await navigator.push(
-      MaterialPageRoute<void>(builder: (_) => PlaylistScreen(playlist: made)),
+      SteadyPageRoute<void>(builder: (_) => PlaylistScreen(playlist: made)),
     );
     return;
   }
@@ -87,7 +90,7 @@ Future<void> createPlaylist(BuildContext context, WidgetRef ref) async {
   if (start == _PlaylistStart.folder) {
     folder = await showSettingsChoices<String>(
       context,
-      title: 'Choose a folder',
+      title: tr('Choose a folder'),
       choices: [
         for (final folder in folders)
           (
@@ -118,7 +121,7 @@ Future<void> createPlaylist(BuildContext context, WidgetRef ref) async {
   );
   if (!navigator.mounted) return;
   await navigator.push(
-    MaterialPageRoute<void>(builder: (_) => PlaylistScreen(playlist: created)),
+    SteadyPageRoute<void>(builder: (_) => PlaylistScreen(playlist: created)),
   );
 }
 
@@ -145,7 +148,7 @@ class PlaylistRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     void open() => Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      SteadyPageRoute<void>(
         builder: (_) => PlaylistScreen(playlist: playlist),
       ),
     );
@@ -162,45 +165,55 @@ class PlaylistRow extends ConsumerWidget {
       divider: true,
       selected: selected,
       onTap: selected == null ? open : onToggle!,
-      onMenu: (row) => showLibraryMenu(
+      onMenu: (row) => showPlaylistMenu(
         row,
-        card: (
-          artPath: playlist.cover,
-          title: playlist.name,
-          subtitle: 'Playlist',
-          caption: songCount(playlist.trackCount),
-        ),
-        groups: [
-          [
-            libraryAction(CupertinoIcons.arrow_up_right_square, 'Open', open),
-            if (onSelect case final onSelect?)
-              libraryAction(
-                CupertinoIcons.checkmark_circle,
-                'Select',
-                onSelect,
-              ),
-          ],
-          if (playlist.trackCount > 0)
-            ...collectionActions(
-              row,
-              ref,
-              tracks: () => ref
-                  .read(libraryRepositoryProvider)
-                  .playlistTracks(playlist.id),
-            ),
-          [
-            libraryAction(
-              CupertinoIcons.add,
-              'Add songs',
-              () => addSongsTo(row, ref, playlist),
-            ),
-          ],
-          ...playlistActions(row, ref, playlist),
-        ],
+        ref,
+        playlist,
+        onOpen: open,
+        onSelect: onSelect,
       ),
     );
   }
 }
+
+/// The menu of a playlist held in a list.
+Future<void> showPlaylistMenu(
+  BuildContext context,
+  WidgetRef ref,
+  Playlist playlist, {
+  required VoidCallback onOpen,
+  VoidCallback? onSelect,
+}) => showLibraryMenu(
+  context,
+  card: (
+    artPath: playlist.cover,
+    title: playlist.name,
+    subtitle: tr('Playlist'),
+    caption: songCount(playlist.trackCount),
+  ),
+  groups: [
+    [
+      libraryAction(CupertinoIcons.arrow_up_right_square, tr('Open'), onOpen),
+      if (onSelect != null)
+        libraryAction(CupertinoIcons.list_bullet, tr('Select'), onSelect),
+    ],
+    if (playlist.trackCount > 0)
+      ...collectionActions(
+        context,
+        ref,
+        tracks: () =>
+            ref.read(libraryRepositoryProvider).playlistTracks(playlist.id),
+      ),
+    [
+      libraryAction(
+        CupertinoIcons.add,
+        tr('Add songs'),
+        () => addSongsTo(context, ref, playlist),
+      ),
+    ],
+    ...playlistActions(context, ref, playlist),
+  ],
+);
 
 /// A smart playlist as a row, which opens it.
 class SmartPlaylistRow extends ConsumerWidget {
@@ -213,7 +226,7 @@ class SmartPlaylistRow extends ConsumerWidget {
     final tracks = ref.watch(smartTracksProvider(playlist.rules)).value;
     final count = tracks == null ? null : songCount(tracks.length);
     void open() => Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      SteadyPageRoute<void>(
         builder: (_) => SmartPlaylistScreen(playlist: playlist),
       ),
     );
@@ -223,23 +236,140 @@ class SmartPlaylistRow extends ConsumerWidget {
       subtitle: count ?? '',
       divider: true,
       onTap: open,
-      onMenu: (row) => showLibraryMenu(
-        row,
-        card: (
-          artPath: null,
-          title: playlist.name,
-          subtitle: 'Smart playlist',
-          caption: count ?? '',
-        ),
-        groups: [
-          [libraryAction(CupertinoIcons.arrow_up_right_square, 'Open', open)],
-          if (tracks != null && tracks.isNotEmpty)
-            ...collectionActions(row, ref, tracks: () async => tracks),
-          ...smartPlaylistActions(row, ref, playlist),
-        ],
-      ),
+      onMenu: (row) =>
+          showSmartPlaylistMenu(row, ref, playlist, onOpen: open),
     );
   }
+}
+
+/// The menu of a smart playlist held in a list.
+Future<void> showSmartPlaylistMenu(
+  BuildContext context,
+  WidgetRef ref,
+  SmartPlaylist playlist, {
+  required VoidCallback onOpen,
+}) {
+  final tracks = ref.read(smartTracksProvider(playlist.rules)).value;
+  return showLibraryMenu(
+    context,
+    card: (
+      artPath: null,
+      title: playlist.name,
+      subtitle: tr('Smart playlist'),
+      caption: tracks == null ? '' : songCount(tracks.length),
+    ),
+    groups: [
+      [libraryAction(CupertinoIcons.arrow_up_right_square, tr('Open'), onOpen)],
+      if (tracks != null && tracks.isNotEmpty)
+        ...collectionActions(context, ref, tracks: () async => tracks),
+      ...smartPlaylistActions(context, ref, playlist),
+    ],
+  );
+}
+
+/// Asks how the playlists are ordered.
+Future<void> choosePlaylistSort(BuildContext context, WidgetRef ref) async {
+  final chosen = await showSettingsChoices<PlaylistSort>(
+    context,
+    title: tr('Sort playlists'),
+    selected: ref.read(libraryViewProvider).playlistSort,
+    choices: [
+      for (final sort in PlaylistSort.values)
+        (value: sort, icon: sort.icon, title: sort.label, subtitle: null),
+    ],
+  );
+  if (chosen == null) return;
+  ref
+      .read(libraryViewProvider.notifier)
+      .change((view) => view.copyWith(playlistSort: chosen));
+}
+
+/// Opens the page that puts [playlists] in the listener's own order.
+Future<void> editPlaylistOrder(
+  BuildContext context,
+  WidgetRef ref,
+  List<Playlist> playlists,
+) => Navigator.of(context).push(
+  SteadyPageRoute<void>(
+    builder: (_) => ReorderPage(
+      items: [
+        for (final playlist in PlaylistSort.custom.apply(
+          playlists,
+          ref.read(libraryViewProvider).playlistOrder,
+        ))
+          (
+            id: playlist.id,
+            artPath: playlist.cover,
+            title: playlist.name,
+            subtitle: songCount(playlist.trackCount),
+          ),
+      ],
+      onSave: (order) async => ref
+          .read(libraryViewProvider.notifier)
+          .change(
+            (view) => view.copyWith(
+              playlistOrder: order,
+              playlistSort: PlaylistSort.custom,
+            ),
+          ),
+    ),
+  ),
+);
+
+/// Plays, shuffles or deletes the picked ones of [playlists].
+List<SelectionAction> playlistSelectionActions(
+  BuildContext context,
+  WidgetRef ref, {
+  required LibrarySelection selection,
+  required List<Playlist> playlists,
+  required Set<int> ids,
+}) {
+  final chosen = [
+    for (final playlist in playlists)
+      if (ids.contains(playlist.id)) playlist,
+  ];
+  final repository = ref.read(libraryRepositoryProvider);
+  Future<void> play({required bool shuffled}) async {
+    selection.stop();
+    final tracks = [
+      for (final playlist in chosen)
+        ...await repository.playlistTracks(playlist.id),
+    ];
+    if (context.mounted) await playCollection(ref, tracks, shuffled: shuffled);
+  }
+
+  return [
+    (
+      icon: CupertinoIcons.play_fill,
+      label: tr('Play'),
+      destructive: false,
+      onPressed: () => play(shuffled: false),
+    ),
+    (
+      icon: CupertinoIcons.shuffle,
+      label: tr('Shuffle'),
+      destructive: false,
+      onPressed: () => play(shuffled: true),
+    ),
+    (
+      icon: CupertinoIcons.delete,
+      label: chosen.length == 1 ? tr('Delete playlist') : tr('Delete playlists'),
+      destructive: true,
+      onPressed: () async {
+        if (!await confirmPlaylistDeletion(context, [
+          for (final playlist in chosen) playlist.name,
+        ])) {
+          return;
+        }
+        final covers = ref.read(coverStoreProvider);
+        selection.stop();
+        for (final playlist in chosen) {
+          await repository.deletePlaylist(playlist.id);
+          await covers.discard(playlist.coverPath);
+        }
+      },
+    ),
+  ];
 }
 
 /// The listener's playlists, with a way to start another.
@@ -260,76 +390,29 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
     super.dispose();
   }
 
-  void _setOrder(List<int> order) => ref
-      .read(libraryViewProvider.notifier)
-      .change(
-        (view) => view.copyWith(
-          playlistOrder: order,
-          playlistSort: PlaylistSort.custom,
-        ),
-      );
-
   Future<void> _menu(BuildContext button, List<Playlist> playlists) {
-    final view = ref.read(libraryViewProvider);
-    final sort = view.playlistSort;
+    final sort = ref.read(libraryViewProvider).playlistSort;
     return showLibraryMenu(
       button,
       groups: [
         [
           libraryAction(
-            CupertinoIcons.checkmark_circle,
-            'Select',
+            CupertinoIcons.list_bullet,
+            tr('Select'),
             () => _selection.start(),
           ),
         ],
         [
           libraryAction(
             CupertinoIcons.arrow_up_arrow_down,
-            'Sort by',
+            tr('Sort by'),
             detail: sort.label,
-            () async {
-              final chosen = await showSettingsChoices<PlaylistSort>(
-                button,
-                title: 'Sort playlists',
-                selected: sort,
-                choices: [
-                  for (final sort in PlaylistSort.values)
-                    (
-                      value: sort,
-                      icon: sort.icon,
-                      title: sort.label,
-                      subtitle: null,
-                    ),
-                ],
-              );
-              if (chosen == null) return;
-              ref
-                  .read(libraryViewProvider.notifier)
-                  .change((view) => view.copyWith(playlistSort: chosen));
-            },
+            () => choosePlaylistSort(button, ref),
           ),
           libraryAction(
             CupertinoIcons.line_horizontal_3,
-            'Edit order',
-            () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ReorderPage(
-                  items: [
-                    for (final playlist in PlaylistSort.custom.apply(
-                      playlists,
-                      view.playlistOrder,
-                    ))
-                      (
-                        id: playlist.id,
-                        artPath: playlist.cover,
-                        title: playlist.name,
-                        subtitle: songCount(playlist.trackCount),
-                      ),
-                  ],
-                  onSave: (order) async => _setOrder(order),
-                ),
-              ),
-            ),
+            tr('Edit order'),
+            () => editPlaylistOrder(context, ref, playlists),
           ),
         ],
       ],
@@ -353,72 +436,31 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
     return SelectionHost(
       selection: _selection,
       all: [for (final playlist in playlists) playlist.id],
-      hint: 'Tap playlists to select',
-      actions: (ids) {
-        final chosen = [
-          for (final playlist in playlists)
-            if (ids.contains(playlist.id)) playlist,
-        ];
-        final repository = ref.read(libraryRepositoryProvider);
-        Future<void> play({required bool shuffled}) async {
-          _selection.stop();
-          final tracks = [
-            for (final playlist in chosen)
-              ...await repository.playlistTracks(playlist.id),
-          ];
-          if (mounted) await playCollection(ref, tracks, shuffled: shuffled);
-        }
-
-        return [
-          (
-            icon: CupertinoIcons.play_fill,
-            label: 'Play',
-            destructive: false,
-            onPressed: () => play(shuffled: false),
-          ),
-          (
-            icon: CupertinoIcons.shuffle,
-            label: 'Shuffle',
-            destructive: false,
-            onPressed: () => play(shuffled: true),
-          ),
-          (
-            icon: CupertinoIcons.delete,
-            label: chosen.length == 1 ? 'Delete playlist' : 'Delete playlists',
-            destructive: true,
-            onPressed: () async {
-              if (!await confirmPlaylistDeletion(context, [
-                for (final playlist in chosen) playlist.name,
-              ])) {
-                return;
-              }
-              final covers = ref.read(coverStoreProvider);
-              _selection.stop();
-              for (final playlist in chosen) {
-                await repository.deletePlaylist(playlist.id);
-                await covers.discard(playlist.coverPath);
-              }
-            },
-          ),
-        ];
-      },
+      hint: tr('Tap playlists to select'),
+      actions: (ids) => playlistSelectionActions(
+        context,
+        ref,
+        selection: _selection,
+        playlists: playlists,
+        ids: ids,
+      ),
       child: EntranceScope(
         id: 'library-playlists',
         child: LibraryPage(
-          title: 'Playlists',
-          searchHint: none ? null : 'Search playlists',
+          title: tr('Playlists'),
+          searchHint: none ? null : tr('Search playlists'),
           onSearch: (query) => setState(() => _query = query.toLowerCase()),
           actions: [
             if (!none)
               (
                 icon: CupertinoIcons.add,
-                label: 'New playlist',
+                label: tr('New playlist'),
                 onPressed: (_) => createPlaylist(context, ref),
               ),
             if (all.isNotEmpty)
               (
                 icon: CupertinoIcons.ellipsis,
-                label: 'Playlists options',
+                label: tr('Playlists options'),
                 onPressed: (button) => _menu(button, all),
               ),
           ],
@@ -428,22 +470,22 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
               if (none)
                 LibraryEmpty(
                   icon: CupertinoIcons.music_note_list,
-                  title: 'No playlists yet',
+                  title: tr('No playlists yet'),
                   message:
-                      'Make an album of your own: name it, pick its songs '
-                      'and give it a cover.',
+                      tr('Make an album of your own: name it, pick its songs '
+                      'and give it a cover.'),
                   action: PillButton(
                     icon: CupertinoIcons.add,
-                    label: 'New playlist',
+                    label: tr('New playlist'),
                     filled: true,
                     onTap: () => createPlaylist(this.context, ref),
                   ),
                 )
               else if (playlists.isEmpty && smart.isEmpty)
-                const LibraryEmpty(
+                LibraryEmpty(
                   icon: CupertinoIcons.search,
-                  title: 'No matches',
-                  message: 'No playlist has that in its name.',
+                  title: tr('No matches'),
+                  message: tr('No playlist has that in its name.'),
                 )
               else ...[
                 ListenableBuilder(
@@ -467,8 +509,8 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
                   ),
                 ),
                 if (smart.isNotEmpty) ...[
-                  const SliverToBoxAdapter(
-                    child: LibraryHeading('Smart playlists'),
+                  SliverToBoxAdapter(
+                    child: LibraryHeading(tr('Smart playlists')),
                   ),
                   SliverList.list(
                     children: [

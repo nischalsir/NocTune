@@ -1,15 +1,24 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/theme/app_look.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/pill_button.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/mornye/motion.dart';
+import '../../third_party/mornye/search_rows.dart';
 import '../extensions/extension_controller.dart';
 import '../extensions/extension_models.dart';
+import '../search/online_results.dart';
 import 'home_shelf_page.dart';
 import 'home_shelves.dart';
+import 'material_home_sections.dart';
+import 'material_recommended.dart';
+import 'suggested_rows.dart';
 import 'taste_artists_shelf.dart';
 
 /// Whether there is anything online to recommend songs from.
@@ -56,11 +65,11 @@ List<Recommendations> recommendationCards(
   final trending = fresh(feed.trending);
 
   final reason = !personal
-      ? 'Play or like some songs, and these follow your taste'
+      ? tr('Play or like some songs, and these follow your taste')
       : feed.becauseArtist.isEmpty
-      ? 'From what you play and like'
-      : 'Because you listen to ${feed.becauseArtist}';
-  final title = personal ? 'Based on what you play' : 'Popular picks';
+      ? tr('From what you play and like')
+      : tr('Because you listen to {becauseArtist}', {'becauseArtist': feed.becauseArtist});
+  final title = personal ? tr('Based on what you play') : tr('Popular picks');
   final picked = [...forYou, ...because, ...finds];
 
   if (trending.isEmpty && picked.length > 1) {
@@ -70,8 +79,8 @@ List<Recommendations> recommendationCards(
     return [
       (title: title, reason: reason, tracks: picked.sublist(0, split)),
       (
-        title: 'More to discover',
-        reason: 'A few more in the same spirit',
+        title: tr('More to discover'),
+        reason: tr('A few more in the same spirit'),
         tracks: picked.sublist(split),
       ),
     ];
@@ -80,11 +89,139 @@ List<Recommendations> recommendationCards(
     if (picked.isNotEmpty) (title: title, reason: reason, tracks: picked),
     if (trending.isNotEmpty)
       (
-        title: 'Trending now',
-        reason: 'What people are listening to today',
+        title: tr('Trending now'),
+        reason: tr('What people are listening to today'),
         tracks: trending,
       ),
   ];
+}
+
+/// The day's songs from the internet, as many as Mornye's shelf has.
+({List<ExtensionTrackResult> songs, bool loading}) watchRecommendedSongs(
+  WidgetRef ref,
+) {
+  final loaded = ref.watch(homeDiscoveryFeedProvider);
+  return (
+    songs: [
+      for (final card in recommendationCards(
+        loaded.value ?? const ExtensionHomeFeed(),
+        personal: true,
+      ))
+        ...card.tracks,
+    ].take(20).toList(),
+    loading: loaded.isLoading,
+  );
+}
+
+/// Songs from the internet on Home, as covers to slide through: the ones
+/// picked for the listener first. A tap plays them from there, a long press
+/// opens the song's menu, and the heading opens [RecommendedPage]. Where
+/// nothing could be looked up only the way to that page is left.
+class RecommendedShelf extends ConsumerWidget {
+  const RecommendedShelf({super.key, required this.onShowAll});
+
+  final VoidCallback onShowAll;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (songs: tracks, :loading) = watchRecommendedSongs(ref);
+    if (tracks.isEmpty && !loading) {
+      return RecommendedEntry(onTap: onShowAll);
+    }
+    if (context.isMaterialLook) {
+      return MaterialHomeSection(
+        title: tr('Recommended for You'),
+        onShowAll: onShowAll,
+        child: SuggestedRows(tracks: tracks),
+      );
+    }
+    return HomeSection(
+      title: tr('Recommended for You'),
+      onShowAll: onShowAll,
+      child: tracks.isEmpty
+          ? SizedBox(
+              height: HomeShelf.heightOf(context),
+              child: MornyeShelfSkeleton(
+                label: tr('Finding songs for you'),
+                coverSize: homeCoverSize,
+                gap: homeCoverGap,
+                inset: homeInset,
+                radius: homeCoverRadius,
+              ),
+            )
+          : HomeShelf(
+              itemCount: tracks.length,
+              itemBuilder: (context, index) {
+                final track = tracks[index];
+                return HomeShelfTile(
+                  key: ValueKey(track.uniqueKey),
+                  artPath: track.coverUrl.isNotEmpty ? track.coverUrl : null,
+                  title: track.title,
+                  subtitle: _by(track),
+                  coverAction: _DownloadOnCover(track: track),
+                  onTap: () => playOnlineExtensionTrack(
+                    context,
+                    ref,
+                    track,
+                    queue: tracks,
+                  ),
+                  onLongPress: (tile) => showOnlineSongMenu(tile, ref, track),
+                );
+              },
+            ),
+    );
+  }
+}
+
+/// The button on a cover that downloads its song.
+class _DownloadOnCover extends ConsumerWidget {
+  const _DownloadOnCover({required this.track});
+
+  final ExtensionTrackResult track;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (downloading, downloaded) = ref.watch(
+      extensionControllerProvider.select(
+        (state) => (
+          state.downloadingKeys.contains(track.uniqueKey),
+          state.downloadedPaths.containsKey(track.uniqueKey),
+        ),
+      ),
+    );
+    return IconButton(
+      tooltip: downloaded
+          ? tr('Downloaded')
+          : tr('Download {track}', {'track': track.title}),
+      onPressed: downloading || downloaded
+          ? null
+          : () => downloadSuggestedTrack(context, ref, track),
+      icon: DecoratedBox(
+        decoration: const BoxDecoration(
+          color: Color(0x80000000),
+          shape: BoxShape.circle,
+        ),
+        child: SizedBox.square(
+          dimension: 28,
+          child: downloading
+              ? const Padding(
+                  padding: EdgeInsets.all(7),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : LookIcon(
+                  downloaded
+                      ? CupertinoIcons.checkmark
+                      : CupertinoIcons.arrow_down,
+                  size: 16,
+                  color: Colors.white,
+                ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Home's way to [RecommendedPage]. It looks nothing up by itself.
@@ -116,8 +253,8 @@ class RecommendedEntry extends StatelessWidget {
                   ),
                   child: SizedBox.square(
                     dimension: 48,
-                    child: Icon(
-                      Icons.auto_awesome_rounded,
+                    child: LookIcon(
+                      CupertinoIcons.wand_stars,
                       size: 22,
                       color: colors.onPrimary,
                     ),
@@ -129,7 +266,7 @@ class RecommendedEntry extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Recommended for You',
+                        tr('Recommended for You'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: text.titleMedium?.copyWith(
@@ -137,7 +274,7 @@ class RecommendedEntry extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        "New songs from what you play, and what's trending",
+                        tr("New songs from what you play, and what's trending"),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: text.bodySmall?.copyWith(
@@ -148,8 +285,8 @@ class RecommendedEntry extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Icon(
-                  Icons.chevron_right_rounded,
+                LookIcon(
+                  CupertinoIcons.forward,
                   color: colors.onSurfaceVariant,
                 ),
               ],
@@ -165,7 +302,7 @@ class RecommendedEntry extends StatelessWidget {
 class RecommendedPage extends ConsumerWidget {
   const RecommendedPage({super.key});
 
-  static const _title = 'Recommended for You';
+  static String get _title => tr('Recommended for You');
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -175,10 +312,19 @@ class RecommendedPage extends ConsumerWidget {
         (stats) => (stats.value?.trackCount ?? 0) > 0,
       ),
     );
+    final personal =
+        hasLibrary || ref.watch(tasteArtistsProvider).isNotEmpty;
     final cards = recommendationCards(
       loaded.value ?? const ExtensionHomeFeed(),
-      personal: hasLibrary || ref.watch(tasteArtistsProvider).isNotEmpty,
+      personal: personal,
     );
+    if (context.isMaterialLook && cards.isNotEmpty) {
+      return MaterialRecommendedPage(
+        feed: loaded.value!,
+        songs: watchRecommendedSongs(ref).songs,
+        personal: personal,
+      );
+    }
     void refresh() => ref.read(discoveryRefreshProvider.notifier).bump();
 
     if (cards.isEmpty && !loaded.isLoading) {
@@ -188,11 +334,11 @@ class RecommendedPage extends ConsumerWidget {
           SliverFillRemaining(
             hasScrollBody: false,
             child: EmptyState(
-              icon: Icons.cloud_off_rounded,
-              title: 'No recommendations right now',
-              message: 'Check your connection and try again.',
+              icon: CupertinoIcons.wifi_slash,
+              title: tr('No recommendations right now'),
+              message: tr('Check your connection and try again.'),
               action: PillButton(
-                label: 'Try again',
+                label: tr('Try again'),
                 filled: true,
                 onTap: refresh,
               ),
@@ -207,14 +353,14 @@ class RecommendedPage extends ConsumerWidget {
       title: _title,
       actions: [
         HomeRoundButton(
-          Icons.tune_rounded,
-          label: 'Tune taste & artists',
+          CupertinoIcons.slider_horizontal_3,
+          label: tr('Tune taste & artists'),
           onTap: () => showTasteArtistPickerDialog(context, ref),
           blurBackdrop: true,
         ),
         HomeRoundButton(
-          Icons.refresh_rounded,
-          label: 'Refresh suggestions',
+          CupertinoIcons.arrow_clockwise,
+          label: tr('Refresh suggestions'),
           onTap: loaded.isLoading ? () {} : refresh,
           blurBackdrop: true,
         ),
@@ -375,7 +521,7 @@ class _CardState extends ConsumerState<_Card> {
                 ),
                 const SizedBox(width: 12),
                 Tooltip(
-                  message: 'Play $title',
+                  message: tr('Play {title}', {'title': title}),
                   child: Material(
                     color: colors.primary,
                     shape: const CircleBorder(),
@@ -384,8 +530,8 @@ class _CardState extends ConsumerState<_Card> {
                       onTap: () => play(tracks.first),
                       child: SizedBox.square(
                         dimension: 56,
-                        child: Icon(
-                          Icons.play_arrow_rounded,
+                        child: LookIcon(
+                          CupertinoIcons.play_fill,
                           size: 28,
                           color: colors.onPrimary,
                         ),
@@ -408,7 +554,7 @@ class _CardState extends ConsumerState<_Card> {
           if (tracks.length > _few)
             Align(
               child: PillButton(
-                label: _all ? 'Show less' : 'Show all ${tracks.length}',
+                label: _all ? tr('Show less') : tr('Show all {tracks}', {'tracks': tracks.length}),
                 onTap: () => setState(() => _all = !_all),
               ),
             ),
@@ -502,7 +648,7 @@ class _SongRow extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: IconButton(
-            tooltip: downloaded ? 'Downloaded' : 'Download ${track.title}',
+            tooltip: downloaded ? tr('Downloaded') : tr('Download {track}', {'track': track.title}),
             onPressed: downloading || downloaded
                 ? null
                 : () => downloadSuggestedTrack(context, ref, track),
@@ -511,8 +657,8 @@ class _SongRow extends ConsumerWidget {
                     dimension: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : Icon(
-                    downloaded ? Icons.check_rounded : Icons.download_rounded,
+                : LookIcon(
+                    downloaded ? CupertinoIcons.checkmark : CupertinoIcons.arrow_down,
                     size: 22,
                     color: downloaded
                         ? colors.primary
@@ -541,7 +687,7 @@ class _LoadingCard extends StatelessWidget {
       child: SizedBox(width: width, height: height),
     );
     return Semantics(
-      label: 'Finding songs for you',
+      label: tr('Finding songs for you'),
       child: _Plate(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),

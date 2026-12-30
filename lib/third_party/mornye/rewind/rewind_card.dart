@@ -3,7 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in the folder above. Changed for NocTune:
-// only the glass look, without a pointer.
+// without a pointer.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -12,9 +12,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_look.dart';
 import '../../../core/widgets/light_effects.dart';
 import '../../../core/widgets/pressable.dart';
 import '../../../features/rewind/rewind.dart';
+import '../material/expressive_pressable.dart';
 import '../motion.dart';
 import 'rewind_words.dart';
 import 'rewind_page.dart';
@@ -342,6 +344,7 @@ class _RewindCardState extends ConsumerState<RewindCard>
     super.didChangeDependencies();
     final theme = Theme.of(context).textTheme;
     _stage
+      ..mornye = !context.isMaterialLook
       ..still = MediaQuery.disableAnimationsOf(context)
       ..rtl = Directionality.of(context) == TextDirection.rtl
       ..textScale = (MediaQuery.textScalerOf(context).scale(16) / 16).clamp(
@@ -560,13 +563,20 @@ class _RewindCardState extends ConsumerState<RewindCard>
   void _paint(Canvas canvas, Size size) {
     final brush = RewindBrush(canvas, _stage..size = size);
     final l10n = rewindTexts;
-    final ink = const Color(0xFFFFFFFF);
+    final mornye = _stage.mornye;
+    final ink = mornye ? const Color(0xFFFFFFFF) : _look.ink;
     final layout = _layout;
     final digits = _number.digits;
     canvas.save();
-    canvas.clipRRect(widget.corners.toRRect(Offset.zero & size));
-    brush.backdrop(_covers?.firstOrNull, RewindLook.dark);
-    final empty = Color.lerp(RewindLook.dark, _look.color, .75)!;
+    if (mornye) {
+      canvas.clipRRect(widget.corners.toRRect(Offset.zero & size));
+      brush.backdrop(_covers?.firstOrNull, RewindLook.dark);
+    }
+    final empty = Color.lerp(
+      mornye ? RewindLook.dark : _look.color,
+      mornye ? _look.color : ink,
+      mornye ? .75 : .28,
+    )!;
     for (final (i, digit) in digits.indexed) {
       var at = _placeOf(i, size.width);
       for (final (j, other) in digits.indexed) {
@@ -658,8 +668,12 @@ class _RewindCardState extends ConsumerState<RewindCard>
           width: play.width,
           height: play.height,
         );
-        final on = const Color(0xFFFFFFFF);
-        brush.box(body, play.height / 2, const Color(0x33FFFFFF));
+        final on = mornye ? const Color(0xFFFFFFFF) : _look.color;
+        brush.box(
+          body,
+          play.height / 2,
+          mornye ? const Color(0x33FFFFFF) : ink,
+        );
         final label = layout.playLabel && play.width > play.height * 1.6
             ? _stage.text(
                 l10n.tooltipPlay,
@@ -752,18 +766,32 @@ class _RewindCardState extends ConsumerState<RewindCard>
             _fold.value,
           ),
         };
+        final picture = CustomPaint(
+          painter: RewindPainter(_stage, _paint),
+          size: Size(width, _layout.height),
+        );
         return Listener(
           onPointerDown: (event) => _point(event.localPosition, width),
           onPointerUp: (event) => _leave(),
           onPointerCancel: (event) => _leave(),
-          child: Pressable(
-            onTap: _open,
-            semanticLabel: _spoken(rewindTexts),
-            child: CustomPaint(
-              painter: RewindPainter(_stage, _paint),
-              size: Size(width, _layout.height),
-            ),
-          ),
+          child: context.isMaterialLook
+              ? Semantics(
+                  button: true,
+                  label: _spoken(rewindTexts),
+                  onTap: _open,
+                  excludeSemantics: true,
+                  child: ExpressivePressable(
+                    onTap: _open,
+                    color: _look.color,
+                    shape: RoundedRectangleBorder(borderRadius: widget.corners),
+                    child: picture,
+                  ),
+                )
+              : Pressable(
+                  onTap: _open,
+                  semanticLabel: _spoken(rewindTexts),
+                  child: picture,
+                ),
         );
       },
     );
@@ -784,7 +812,13 @@ class ListeningRewindBanner extends ConsumerWidget {
     final watched = ref.watch(listeningRewindWatchedProvider);
     final yearly = spotlight == ListeningRewindSpotlight.yearly;
     final shown = spotlight != null;
-    final corners = BorderRadius.circular(22);
+    final corners = BorderRadius.circular(
+      !context.isMaterialLook
+          ? 22
+          : yearly
+          ? 30
+          : 28,
+    );
     final Widget card = shown
         ? Padding(
             padding: margin ?? EdgeInsets.zero,
@@ -863,6 +897,7 @@ class ListeningRewindStrip extends ConsumerWidget {
   }
 
   Widget _cards(BuildContext context, List<ListeningRewindPeriod> periods) {
+    final material = context.isMaterialLook;
     final Widget cards;
     if (periods.length == 1) {
       cards = RewindCard(
@@ -870,7 +905,7 @@ class ListeningRewindStrip extends ConsumerWidget {
         form: periods.single == ListeningRewindPeriod.year
             ? RewindCardForm.slim
             : RewindCardForm.low,
-        corners: BorderRadius.circular(18),
+        corners: BorderRadius.circular(material ? 28 : 18),
       );
     } else {
       cards = LayoutBuilder(
@@ -893,6 +928,8 @@ class ListeningRewindStrip extends ConsumerWidget {
           final small = year
               ? math.min(most, (room - least) / others)
               : room / periods.length;
+          const outer = Radius.circular(28);
+          const inner = Radius.circular(9);
           return Row(
             children: [
               for (final (i, period) in periods.indexed) ...[
@@ -905,7 +942,12 @@ class ListeningRewindStrip extends ConsumerWidget {
                     form: RewindCardForm.tile,
                     strip: width,
                     late: i * .16,
-                    corners: BorderRadius.circular(18),
+                    corners: material
+                        ? BorderRadiusDirectional.horizontal(
+                            start: i == 0 ? outer : inner,
+                            end: i == others ? outer : inner,
+                          ).resolve(Directionality.of(context))
+                        : BorderRadius.circular(18),
                   ),
                 ),
               ],

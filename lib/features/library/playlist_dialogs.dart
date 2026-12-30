@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
@@ -31,21 +32,21 @@ Future<String?> askPlaylistName(
   return showNocDialog<String>(
     context,
     builder: (context) => NocDialogCard(
-      title: renaming ? 'Rename playlist' : 'New playlist',
+      title: renaming ? tr('Rename playlist') : tr('New playlist'),
       actions: [
         PillButton(
-          label: renaming ? 'Rename' : 'Create',
+          label: renaming ? tr('Rename') : tr('Create'),
           filled: true,
           onTap: () => submit(context),
         ),
-        PillButton(label: 'Cancel', onTap: () => Navigator.of(context).pop()),
+        PillButton(label: tr('Cancel'), onTap: () => Navigator.of(context).pop()),
       ],
       children: [
         TextField(
           controller: controller,
           autofocus: true,
           textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(labelText: 'Name'),
+          decoration: InputDecoration(labelText: tr('Name')),
           onSubmitted: (_) => submit(context),
         ),
       ],
@@ -86,7 +87,7 @@ Future<void> showAddTracksToPlaylist(
   ]);
   messenger
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text('Added to $name')));
+    ..showSnackBar(SnackBar(content: Text(tr('Added to {name}', {'name': name}))));
 }
 
 /// The playlists with their covers, under a way to start a new one.
@@ -100,17 +101,17 @@ class _PlaylistPicker extends ConsumerWidget {
     final playlists = ref.watch(sortedPlaylistsProvider).value ?? const [];
     final colors = Theme.of(context).colorScheme;
     return MornyeSheetFrame(
-      title: 'Add to playlist',
+      title: tr('Add to playlist'),
       subtitle: tracks.length == 1
           ? tracks.single.title
-          : '${tracks.length} songs',
+          : songCount(tracks.length),
       child: ListView(
         shrinkWrap: true,
         padding: const EdgeInsets.only(bottom: 16),
         children: [
           CollectionRow(
             cover: CollectionIcon(CupertinoIcons.add, color: colors.primary),
-            title: 'New playlist',
+            title: tr('New playlist'),
             chevron: false,
             onTap: () async {
               final name = await askPlaylistName(context);

@@ -3,7 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in the folder above. Changed for NocTune:
-// only the glass look, and it plays and saves the library's own songs.
+// it plays and saves the library's own songs.
 
 import 'dart:async';
 import 'dart:io' show File;
@@ -17,6 +17,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../core/theme/app_look.dart';
+import '../../../core/tr.dart';
 import '../../../core/widgets/light_effects.dart';
 import '../../../data/models/track.dart';
 import '../../../data/repositories/library_repository.dart';
@@ -29,6 +31,8 @@ import '../../../features/settings/settings_page_frame.dart';
 import '../action_button.dart';
 import '../decorative_phase.dart';
 import '../glass_sheet.dart';
+import '../material/expressive_button.dart';
+import '../material/look_icon.dart';
 import 'rewind_words.dart';
 import 'artist_pages.dart';
 import 'calendar_pages.dart';
@@ -128,7 +132,7 @@ class _ListeningRewindScreenState extends ConsumerState<ListeningRewindScreen>
   var _pages = <RewindPage>[];
   var _times = <double>[];
   ListeningRewind? _rewind;
-  TextDirection? _made;
+  (bool, TextDirection)? _made;
 
   Animation<double>? _entrance;
 
@@ -180,6 +184,7 @@ class _ListeningRewindScreenState extends ConsumerState<ListeningRewindScreen>
     _bySelf = !still && !MediaQuery.accessibleNavigationOf(context);
     final theme = Theme.of(context).textTheme;
     _stage
+      ..mornye = !context.isMaterialLook
       ..still = still
       ..rtl = Directionality.of(context) == TextDirection.rtl
       ..textScale = (MediaQuery.textScalerOf(context).scale(16) / 16).clamp(
@@ -193,7 +198,7 @@ class _ListeningRewindScreenState extends ConsumerState<ListeningRewindScreen>
       _entrance = entrance?..addStatusListener(_entranceChanged);
     }
     _coming = entrance;
-    final made = Directionality.of(context);
+    final made = (context.isMaterialLook, Directionality.of(context));
     if (made != _made) {
       _made = made;
       _makePages();
@@ -564,6 +569,15 @@ class _ListeningRewindScreenState extends ConsumerState<ListeningRewindScreen>
     _paintPage(brush, under, 1);
     if (along > .0004 && under < last) {
       final page = _pages[under + 1];
+      if (!_stage.mornye) {
+        for (final (i, color) in page.edges.indexed) {
+          final ahead = (i == 0 ? .12 : .06) * math.sin(along * math.pi);
+          canvas.drawPath(
+            page.reveal((along + ahead).clamp(0.0, 1.0), _pages[under]),
+            Paint()..color = color,
+          );
+        }
+      }
       canvas
         ..save()
         ..clipPath(page.reveal(along, _pages[under]));
@@ -580,7 +594,12 @@ class _ListeningRewindScreenState extends ConsumerState<ListeningRewindScreen>
 
   void _paintPage(RewindBrush brush, int index, double entered) {
     final page = _pages[index];
-    brush.backdrop(page.picture, page.page);
+    _stage.mornye
+        ? brush.backdrop(page.picture, page.page)
+        : brush.canvas.drawRect(
+            Offset.zero & _stage.size,
+            Paint()..color = page.page,
+          );
     final frame = _stage.frame;
     if (page == _settling) {
       _stage.frame = double.infinity;
@@ -825,7 +844,8 @@ class _ListeningRewindScreenState extends ConsumerState<ListeningRewindScreen>
     await repository.addTracksToPlaylist(id, [
       for (final song in songs) song.id,
     ]);
-    if (mounted) showSettingsMessage(context, 'Saved as $name');
+    if (mounted)
+      showSettingsMessage(context, tr('Saved as {name}', {'name': name}));
   }
 
   /// Play, Save and Share under the last page's numbers.
@@ -857,11 +877,28 @@ class _ListeningRewindScreenState extends ConsumerState<ListeningRewindScreen>
           const SizedBox(width: 10),
         ],
         Expanded(
-          child: MornyeActionButton(
-            onPressed: _sharing ? null : _chooseShare,
-            icon: CupertinoIcons.share,
-            label: l10n.listeningRewindShare,
-          ),
+          child: context.isMaterialLook
+              ? ExpressiveButton(
+                  onPressed: _sharing ? null : _chooseShare,
+                  icon: const LookIcon(CupertinoIcons.share),
+                  style: ButtonStyle(
+                    backgroundColor: WidgetStatePropertyAll(ink),
+                    foregroundColor: WidgetStatePropertyAll(closing.page),
+                    iconColor: WidgetStatePropertyAll(closing.page),
+                    minimumSize: const WidgetStatePropertyAll(
+                      Size.fromHeight(56),
+                    ),
+                    textStyle: WidgetStatePropertyAll(
+                      Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  child: Text(l10n.listeningRewindShare),
+                )
+              : MornyeActionButton(
+                  onPressed: _sharing ? null : _chooseShare,
+                  icon: CupertinoIcons.share,
+                  label: l10n.listeningRewindShare,
+                ),
         ),
       ],
     );
@@ -937,7 +974,7 @@ class _RewindSongsButton extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
     tooltip: tooltip,
     onPressed: onPressed,
-    icon: Icon(icon, color: color),
+    icon: LookIcon(icon, color: color),
     style: IconButton.styleFrom(
       foregroundColor: color,
       backgroundColor: color.withValues(alpha: .16),

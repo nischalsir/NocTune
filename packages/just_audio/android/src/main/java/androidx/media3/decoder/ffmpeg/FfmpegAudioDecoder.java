@@ -190,6 +190,11 @@ import java.util.List;
         return getAlacExtraData(initializationData);
       case MimeTypes.AUDIO_VORBIS:
         return getVorbisExtraData(initializationData);
+      case MimeTypes.AUDIO_FLAC:
+        // The file's header: frames may leave their sample rate and depth to it.
+        return initializationData.isEmpty() || initializationData.get(0).length < 34
+            ? null
+            : initializationData.get(0);
       default:
         // Other codecs do not require extra data.
         return null;

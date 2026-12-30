@@ -3,7 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in the folder above. Changed for NocTune:
-// only the glass look, in English.
+// only its imports and its texts.
 
 import 'dart:math' as math;
 
@@ -41,7 +41,10 @@ class ClosingPage extends RewindPage with RewindHeading {
   Color get color => const Color(0xFFFBF1DC);
   @override
   Color get onColor => const Color(0xFF2A1F12);
-  Color get _quiet => const Color(0xB3FFFFFF);
+  Color get _quiet =>
+      stage.mornye ? const Color(0xB3FFFFFF) : const Color(0xFF6B5A41);
+  @override
+  List<Color> get edges => const [Color(0xFFFFB0A5), Color(0xFFFF6A3D)];
   @override
   double get seconds => double.infinity;
   @override
@@ -307,8 +310,10 @@ class ClosingPage extends RewindPage with RewindHeading {
     final line = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
-    final ring = const Color(0x4DFFFFFF);
-    final accent = ring;
+    final ring = stage.mornye
+        ? const Color(0x4DFFFFFF)
+        : hue.at(72, chroma: 46);
+    final accent = stage.mornye ? ring : hue.at(74, chroma: 62, turn: 74);
     for (var j = 0; j < 18; j++) {
       canvas.drawCircle(
         at,
@@ -432,12 +437,19 @@ class ClosingPage extends RewindPage with RewindHeading {
           width: box.width,
           height: box.height,
         ),
-        Radius.circular(20),
+        Radius.circular(stage.mornye ? 20 : 28),
       );
       canvas
         ..clipRRect(shape)
-        ..drawRRect(shape, Paint()..color = const Color(0x29FFFFFF));
-      tile.draw(brush, box.size, const Color(0xFFFFFFFF));
+        ..drawRRect(
+          shape,
+          Paint()..color = stage.mornye ? const Color(0x29FFFFFF) : tile.color,
+        );
+      tile.draw(
+        brush,
+        box.size,
+        stage.mornye ? const Color(0xFFFFFFFF) : tile.ink,
+      );
       canvas.restore();
     }
     if (_showsTotals) {

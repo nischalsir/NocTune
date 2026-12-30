@@ -10,9 +10,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../data/models/playlist.dart';
 import '../../data/models/track.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
 import '../../third_party/mornye/smart_playlist.dart';
 import '../../third_party/mornye/zoom_route.dart';
 import '../library/collection_actions.dart';
@@ -21,6 +23,7 @@ import '../library/covers.dart';
 import '../library/library_tiles.dart';
 import '../library/smart_playlists.dart';
 import 'home_pins.dart';
+import 'home_shortcuts.dart';
 import 'home_shelves.dart';
 
 /// What the listener pinned: covers that each open their page.
@@ -37,10 +40,26 @@ class HomePinsShelf extends ConsumerWidget {
   );
 }
 
-class _PinTile extends ConsumerWidget {
-  const _PinTile({super.key, required this.pin});
+/// A pin among the Material look's shortcuts.
+class HomePinPill extends StatelessWidget {
+  const HomePinPill({super.key, required this.pin, required this.more});
 
   final HomePin pin;
+
+  /// Menu rows beyond the pin's own, read when the menu opens.
+  final List<LibraryAction> Function(BuildContext pill) more;
+
+  @override
+  Widget build(BuildContext context) => _PinTile(pin: pin, more: more);
+}
+
+class _PinTile extends ConsumerWidget {
+  const _PinTile({super.key, required this.pin, this.more});
+
+  final HomePin pin;
+
+  /// Set for a pill.
+  final List<LibraryAction> Function(BuildContext pill)? more;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -48,25 +67,25 @@ class _PinTile extends ConsumerWidget {
     final (title, about, icon, artPath) = switch (pin.kind) {
       HomePinKind.album => (
         pin.title,
-        'Album',
+        tr('Album'),
         CupertinoIcons.square_stack,
         pin.artPath,
       ),
       HomePinKind.artist => (
         pin.title,
-        'Artist',
+        tr('Artist'),
         CupertinoIcons.music_mic,
         pin.artPath,
       ),
       HomePinKind.genre => (
         pin.title,
-        'Genre',
+        tr('Genre'),
         CupertinoIcons.tag,
         pin.artPath,
       ),
       HomePinKind.folder => (
         pin.title,
-        'Folder',
+        tr('Folder'),
         CupertinoIcons.folder,
         pin.artPath,
       ),
@@ -74,7 +93,7 @@ class _PinTile extends ConsumerWidget {
         final playlist = _playlist(ref.watch(playlistsProvider).value);
         return (
           playlist?.name ?? pin.title,
-          'Playlist',
+          tr('Playlist'),
           CupertinoIcons.music_note_list,
           playlist?.cover,
         );
@@ -83,7 +102,7 @@ class _PinTile extends ConsumerWidget {
         final playlist = _smart(ref.watch(smartPlaylistsProvider));
         return (
           playlist?.name ?? pin.title,
-          'Smart playlist',
+          tr('Smart playlist'),
           CupertinoIcons.wand_stars,
           playlist == null
               ? null
@@ -92,12 +111,52 @@ class _PinTile extends ConsumerWidget {
       }(),
       HomePinKind.favourites => (
         pin.title,
-        'Playlist',
+        tr('Playlist'),
         CupertinoIcons.heart,
         ref.watch(favouritesCoverProvider) ??
             _firstCover(ref.watch(favoritesProvider)),
       ),
     };
+    void menu(BuildContext tile) {
+      final pins = ref.read(homePinsProvider.notifier);
+      showLibraryMenu(
+        tile,
+        card: (artPath: artPath, title: title, subtitle: about, caption: null),
+        groups: [
+          [
+            if (ref.read(homePinsProvider).first != pin)
+              libraryAction(
+                CupertinoIcons.arrow_left_to_line,
+                tr('Move to front'),
+                () => pins.moveToFront(pin),
+              ),
+            libraryAction(
+              CupertinoIcons.pin_slash,
+              tr('Unpin'),
+              () => pins.remove(pin),
+            ),
+          ],
+          [...?more?.call(tile)],
+        ],
+      );
+    }
+
+    if (more != null) {
+      const size = HomePill.thumbnailSize;
+      return HomePill(
+        label: title,
+        icon: icon,
+        leading: artPath == null
+            ? null
+            : Artwork(
+                path: artPath,
+                size: size,
+                radius: pin.kind == HomePinKind.artist ? size / 2 : 8,
+              ),
+        onTap: () => _open(context, ref),
+        onMenu: menu,
+      );
+    }
     return HomeShelfTile(
       artPath: artPath,
       cover: artPath == null
@@ -112,33 +171,7 @@ class _PinTile extends ConsumerWidget {
       title: title,
       subtitle: about,
       onTap: () => _open(context, ref),
-      onLongPress: (tile) {
-        final pins = ref.read(homePinsProvider.notifier);
-        showLibraryMenu(
-          tile,
-          card: (
-            artPath: artPath,
-            title: title,
-            subtitle: about,
-            caption: null,
-          ),
-          groups: [
-            [
-              if (ref.read(homePinsProvider).first != pin)
-                libraryAction(
-                  CupertinoIcons.arrow_left_to_line,
-                  'Move to front',
-                  () => pins.moveToFront(pin),
-                ),
-              libraryAction(
-                CupertinoIcons.pin_slash,
-                'Unpin',
-                () => pins.remove(pin),
-              ),
-            ],
-          ],
-        );
-      },
+      onLongPress: menu,
     );
   }
 
@@ -158,7 +191,11 @@ class _PinTile extends ConsumerWidget {
     final pins = ref.read(homePinsProvider.notifier);
     final Widget? page;
     if (pin.group case final group?) {
-      final tracks = await repository.groupTracks(group, pin.id);
+      final tracks = await repository.groupTracks(
+        group,
+        pin.id,
+        artists: ref.read(artistGroupingProvider),
+      );
       page = tracks.isEmpty
           ? null
           : GroupScreen(group: group, name: pin.id, artPath: pin.artPath);
@@ -177,9 +214,11 @@ class _PinTile extends ConsumerWidget {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text('${pin.title} is no longer in your Library'),
+            content: Text(
+              tr('{pin} is no longer in your Library', {'pin': pin.title}),
+            ),
             action: SnackBarAction(
-              label: 'Unpin',
+              label: tr('Unpin'),
               onPressed: () => pins.remove(pin),
             ),
           ),
@@ -195,7 +234,7 @@ class _PinTile extends ConsumerWidget {
       );
     } else {
       await Navigator.of(context)
-          .push(MaterialPageRoute<void>(builder: (_) => page!));
+          .push(SteadyPageRoute<void>(builder: (_) => page!));
     }
   }
 }

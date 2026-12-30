@@ -7,7 +7,7 @@ import '../third_party/spotiflac/runtime_profile_provider.dart';
 import '../features/settings/settings_controller.dart';
 import 'providers.dart';
 
-const _channel = MethodChannel('noctune/device_profile');
+const deviceProfileChannel = MethodChannel('noctune/device_profile');
 // v2: the low tier now reaches 4 GB phones, so every device measures again.
 const _tierKey = 'device_tier_v2';
 
@@ -40,7 +40,9 @@ class DeviceTierController extends Notifier<DeviceTier> {
 
   Future<void> _measure() async {
     try {
-      final info = await _channel.invokeMapMethod<String, Object?>('memory');
+      final info = await deviceProfileChannel.invokeMapMethod<String, Object?>(
+        'memory',
+      );
       if (info == null || !ref.mounted) return;
       final tier = tierFor(
         lowRam: info['lowRam'] as bool? ?? false,
@@ -73,6 +75,15 @@ final lightEffectsProvider = Provider<bool>((ref) {
 /// Android devices, and the full refracting glass on high-tier Android
 /// devices and everywhere else.
 final deviceProfileOverrides = [
+  forceBackdropBlurProvider.overrideWith(
+    (ref) => ref.watch(settingsProvider.select((s) => s.forceBlur)),
+  ),
+  mornyeGlassOutlinesProvider.overrideWith(
+    (ref) => ref.watch(settingsProvider.select((s) => s.glassOutlines)),
+  ),
+  mornyeFullLiquidGlassProvider.overrideWith(
+    (ref) => ref.watch(settingsProvider.select((s) => s.fullLiquidGlass)),
+  ),
   lowEndDeviceProvider.overrideWith((ref) => ref.watch(lightEffectsProvider)),
   deviceSupportsBackdropBlurProvider.overrideWith(
     (ref) =>

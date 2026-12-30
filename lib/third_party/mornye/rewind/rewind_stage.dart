@@ -3,7 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in the folder above. Changed for NocTune:
-// only the glass look.
+// only its imports.
 
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -37,6 +37,8 @@ class RewindStage extends ChangeNotifier {
   /// Reduced motion: springs land at once and nothing drifts.
   bool still = false;
 
+  /// Mornye keeps circles and square covers, on dark, soft pictures.
+  bool mornye = false;
   bool rtl = false;
   double textScale = 1;
 
@@ -294,7 +296,9 @@ class RewindBrush {
 
   /// Mornye has no shapes but the circle.
   SoftOutline _shape(SoftOutline shape) =>
-      shape is SoftShape && shape != SoftShape.arch ? SoftShape.circle : shape;
+      stage.mornye && shape is SoftShape && shape != SoftShape.arch
+      ? SoftShape.circle
+      : shape;
 
   void fill(
     Color color,
@@ -535,7 +539,7 @@ class RewindBrush {
       );
     }
     final line = Path()..moveTo(rect.left, middle);
-    final height = 0.0;
+    final height = stage.mornye ? 0.0 : 5.0;
     for (var x = rect.left; x <= end; x += 1.6) {
       final ends = math.min(1, math.min((x - rect.left) / 9, (end - x) / 9));
       line.lineTo(

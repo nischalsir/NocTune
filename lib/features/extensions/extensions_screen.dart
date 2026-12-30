@@ -12,6 +12,7 @@ import 'package:flutter/cupertino.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/tr.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../third_party/mornye/extension_row.dart';
@@ -102,11 +103,11 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
     if (paths.length < picked.length) {
       showSettingsMessage(
         context,
-        'Please select .mornye-ext, .spotiflac-ext or .sflx files',
+        tr('Please select .mornye-ext, .spotiflac-ext or .sflx files'),
       );
       return;
     }
-    await _run(context, _Task.file, 'Failed to install extension', (
+    await _run(context, _Task.file, tr('Failed to install extension'), (
       controller,
     ) async {
       var installed = 0;
@@ -121,11 +122,16 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
       }
       if (installed == 0) throw failure!;
       if (failure != null) {
-        return 'Installed $installed of ${paths.length} extensions';
+        return tr('Installed {installed} of {paths} extensions', {
+          'installed': installed,
+          'paths': paths.length,
+        });
       }
       return installed == 1
-          ? 'Extension installed successfully'
-          : '$installed extensions installed successfully';
+          ? tr('Extension installed successfully')
+          : tr('{installed} extensions installed successfully', {
+              'installed': installed,
+            });
     });
   }
 
@@ -135,15 +141,15 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
       builder: (_) => const _AddressDialog(),
     );
     if (url == null || !context.mounted) return;
-    await _run(context, _Task.address, "Couldn't install from there", (
+    await _run(context, _Task.address, tr("Couldn't install from there"), (
       controller,
     ) async {
       final before = _count;
       await controller.installFromUrl(url);
       final added = _count - before;
       return added > 1
-          ? '$added extensions installed successfully'
-          : 'Extension installed successfully';
+          ? tr('{added} extensions installed successfully', {'added': added})
+          : tr('Extension installed successfully');
     });
   }
 
@@ -152,13 +158,15 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
   Future<void> _scan(BuildContext context) => _run(
     context,
     _Task.scan,
-    "Couldn't search this device",
+    tr("Couldn't search this device"),
     (controller) async {
       final added = await controller.discoverOnDevice();
       return switch (added) {
-        > 1 => '$added extensions installed successfully',
-        1 => 'Extension installed successfully',
-        _ => 'No new extension files found on this device',
+        > 1 => tr('{added} extensions installed successfully', {
+          'added': added,
+        }),
+        1 => tr('Extension installed successfully'),
+        _ => tr('No new extension files found on this device'),
       };
     },
   );
@@ -166,7 +174,7 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
   Future<void> _updateAll(BuildContext context) => _run(
     context,
     _Task.update,
-    "Couldn't update extensions",
+    tr("Couldn't update extensions"),
     (controller) async {
       final available = await controller.checkForUpdates();
       await controller.updateFromRegistry();
@@ -177,11 +185,17 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
           .length;
       final updated = available - left;
       return available == 0
-          ? 'No updates found'
+          ? tr('No updates found')
           : left == 0
-          ? '$updated extension${updated == 1 ? '' : 's'} updated'
-          : 'Updated $updated of $available extensions. Check your '
-                'connection and try again.';
+          ? tr(
+              '{count, plural, =1{1 extension updated} other{{count} extensions updated}}',
+              {'count': updated},
+            )
+          : tr(
+              'Updated {updated} of {available} extensions. Check your '
+              'connection and try again.',
+              {'updated': updated, 'available': available},
+            );
     },
   );
 
@@ -193,9 +207,9 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
     final repositories = ref.watch(extensionRepositoriesProvider).length;
 
     return SettingsPageFrame(
-      title: 'Extensions',
+      title: tr('Extensions'),
       children: [
-        const SettingsSectionHeader('Provider Priority'),
+        SettingsSectionHeader(tr('Provider Priority')),
         SettingsGroup(
           dividerIndent: 52,
           children: [
@@ -204,10 +218,10 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
                 opacity: extensions.length > 1 ? 1 : .5,
                 child: SettingsItem(
                   icon: CupertinoIcons.arrow_up_arrow_down,
-                  title: 'Provider Priority',
+                  title: tr('Provider Priority'),
                   subtitle: extensions.length > 1
-                      ? 'Set the order extensions are asked in'
-                      : 'Needs two extensions or more',
+                      ? tr('Set the order extensions are asked in')
+                      : tr('Needs two extensions or more'),
                   onTap: extensions.length > 1
                       ? () => openSettingsPage(
                           context,
@@ -220,18 +234,19 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
             const _SearchProviderItem(),
           ],
         ),
-        const SettingsSectionHeader('Installed Extensions'),
+        SettingsSectionHeader(tr('Installed Extensions')),
         if (extensions.isEmpty)
           state.loading
               ? const Padding(
                   padding: EdgeInsets.all(32),
                   child: CupertinoActivityIndicator(),
                 )
-              : const SettingsInfoCard(
-                  icon: Icons.extension_outlined,
-                  title: 'No extensions installed',
-                  message:
-                      'Install one from the Extension Repo, or from a file.',
+              : SettingsInfoCard(
+                  icon: CupertinoIcons.square_grid_2x2,
+                  title: tr('No extensions installed'),
+                  message: tr(
+                    'Install one from the Extension Repo, or from a file.',
+                  ),
                 )
         else
           SettingsGroup(
@@ -244,13 +259,13 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
           child: SettingsSearchTarget(
-            label: 'Install Extension',
+            label: tr('Install Extension'),
             child: Builder(
               builder: (context) => PillButton(
                 icon: CupertinoIcons.add,
                 label: _task == _Task.file
-                    ? 'Installing...'
-                    : 'Install Extension',
+                    ? tr('Installing...')
+                    : tr('Install Extension'),
                 onTap: _task == null ? () => _installFiles(context) : null,
               ),
             ),
@@ -261,18 +276,20 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
             dividerIndent: 52,
             children: [
               SettingsItem(
-                icon: Icons.extension_outlined,
-                title: 'Extension Repo',
-                subtitle: 'Browse every extension and what it brings',
+                icon: CupertinoIcons.square_grid_2x2,
+                title: tr('Extension Repo'),
+                subtitle: tr('Browse every extension and what it brings'),
                 onTap: () =>
                     openSettingsPage(context, const ExtensionRepoScreen()),
               ),
               SettingsItem(
                 icon: CupertinoIcons.square_stack_3d_up,
-                title: 'Repositories',
+                title: tr('Repositories'),
                 subtitle: repositories == 0
-                    ? 'Where extensions come from'
-                    : 'The built-in one and $repositories more',
+                    ? tr('Where extensions come from')
+                    : tr('The built-in one and {repositories} more', {
+                        'repositories': repositories,
+                      }),
                 onTap: () => openSettingsPage(
                   context,
                   const ExtensionRepositoriesPage(),
@@ -280,29 +297,30 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
               ),
               SettingsItem(
                 icon: CupertinoIcons.link,
-                title: 'Install from an address',
-                subtitle: 'A repository or a link to an extension file',
+                title: tr('Install from an address'),
+                subtitle: tr('A repository or a link to an extension file'),
                 showChevron: false,
                 busy: _task == _Task.address,
                 onTap: () => _installFromAddress(context),
               ),
               SettingsItem(
                 icon: CupertinoIcons.folder,
-                title: 'Search this device',
-                subtitle:
-                    'Finds extension files in Download, Documents and '
-                    'Music',
+                title: tr('Search this device'),
+                subtitle: tr(
+                  'Finds extension files in Download, Documents and '
+                  'Music',
+                ),
                 showChevron: false,
                 busy: _task == _Task.scan,
                 onTap: () => _scan(context),
               ),
               SettingsItem(
                 icon: CupertinoIcons.arrow_2_circlepath,
-                title: 'Update extensions',
+                title: tr('Update extensions'),
                 subtitle: switch (updates) {
-                  0 => 'Looks for newer versions and gets them',
-                  1 => '1 update available',
-                  _ => '$updates updates available',
+                  0 => tr('Looks for newer versions and gets them'),
+                  1 => tr('1 update available'),
+                  _ => tr('{updates} updates available', {'updates': updates}),
                 },
                 showChevron: false,
                 busy: _task == _Task.update,
@@ -312,11 +330,12 @@ class _ExtensionsScreenState extends ConsumerState<ExtensionsScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        const SettingsInfoCard(
+        SettingsInfoCard(
           tone: SettingsInfoTone.warning,
-          message:
-              'Extensions can add new metadata and download providers. Only '
-              'install extensions from trusted sources.',
+          message: tr(
+            'Extensions can add new metadata and download providers. Only '
+            'install extensions from trusted sources.',
+          ),
         ),
       ],
     );
@@ -347,14 +366,14 @@ class _InstalledRow extends ConsumerWidget {
       subtitle: Text.rich(
         failed
             ? TextSpan(
-                text: extension.errorMessage ?? 'Error loading extension',
+                text: extension.errorMessage ?? tr('Error loading extension'),
               )
             : TextSpan(
                 text: 'v${extension.version}',
                 children: [
                   if (extension.hasUpdate)
                     TextSpan(
-                      text: ' · Update available',
+                      text: tr(' · Update available'),
                       style: TextStyle(color: colors.primary),
                     ),
                   if (health != null)
@@ -389,20 +408,7 @@ class ExtensionSwitch extends ConsumerWidget {
       value: extension.enabled,
       onChanged: extension.status == 'error'
           ? null
-          : (enabled) async {
-              try {
-                await ref
-                    .read(extensionControllerProvider.notifier)
-                    .setEnabled(extension.id, enabled);
-              } on Exception catch (error) {
-                if (!context.mounted) return;
-                showSettingsMessage(
-                  context,
-                  "Couldn't change ${extension.displayName}: "
-                  '${extensionError(error)}',
-                );
-              }
-            },
+          : (enabled) => setExtensionEnabled(context, extension, enabled),
     ),
   );
 }
@@ -423,8 +429,8 @@ class _SearchProviderItem extends ConsumerWidget {
       for (final extension in extensions) extension.id: extension.displayName,
       if (!extensions.any((e) => e.id == 'ytmusic-spotiflac') ||
           saved == kSearchYtMusicOnline)
-        kSearchYtMusicOnline: 'YouTube Music (Online)',
-      kSearchLibraryOnly: 'Library only',
+        kSearchYtMusicOnline: tr('YouTube Music (Online)'),
+      kSearchLibraryOnly: tr('Library only'),
     };
     final automatic =
         names[automaticSearchSource(
@@ -435,19 +441,20 @@ class _SearchProviderItem extends ConsumerWidget {
     final selected = names.containsKey(saved) ? saved! : _automatic;
     return SettingsItem(
       icon: CupertinoIcons.search,
-      title: 'Search Provider',
-      subtitle: names[selected] ?? 'Auto ($automatic)',
+      title: tr('Search Provider'),
+      subtitle:
+          names[selected] ?? tr('Auto ({automatic})', {'automatic': automatic}),
       onTap: () async {
         final search = ref.read(selectedSearchProviderIdProvider.notifier);
         final chosen = await showSettingsChoices<String>(
           context,
-          title: 'Search Provider',
+          title: tr('Search Provider'),
           selected: selected,
           choices: [
             (
               value: _automatic,
               icon: CupertinoIcons.sparkles,
-              title: 'Auto',
+              title: tr('Auto'),
               subtitle: automatic,
             ),
             for (final MapEntry(key: id, value: name) in names.entries)
@@ -455,10 +462,10 @@ class _SearchProviderItem extends ConsumerWidget {
                 value: id,
                 icon: id == kSearchLibraryOnly
                     ? CupertinoIcons.music_albums
-                    : Icons.extension_outlined,
+                    : CupertinoIcons.square_grid_2x2,
                 title: name,
                 subtitle: id == kSearchLibraryOnly
-                    ? 'Songs on this device, nothing online'
+                    ? tr('Songs on this device, nothing online')
                     : null,
               ),
           ],
@@ -498,8 +505,8 @@ class _AddressDialogState extends State<_AddressDialog> {
         uri.host.isEmpty) {
       setState(
         () => _error = text.isEmpty
-            ? 'Enter the address first'
-            : 'Paste the full link, starting with https://',
+            ? tr('Enter the address first')
+            : tr('Paste the full link, starting with https://'),
       );
       return;
     }
@@ -508,15 +515,17 @@ class _AddressDialogState extends State<_AddressDialog> {
 
   @override
   Widget build(BuildContext context) => NocDialogCard(
-    title: 'Install from an address',
+    title: tr('Install from an address'),
     actions: [
-      PillButton(label: 'Install', filled: true, onTap: _submit),
-      PillButton(label: 'Cancel', onTap: () => Navigator.of(context).pop()),
+      PillButton(label: tr('Install'), filled: true, onTap: _submit),
+      PillButton(label: tr('Cancel'), onTap: () => Navigator.of(context).pop()),
     ],
     children: [
       Text(
-        'Enter the address of an extension repository, or a direct link to an '
-        'extension file.',
+        tr(
+          'Enter the address of an extension repository, or a direct link to an '
+          'extension file.',
+        ),
         style: Theme.of(context).textTheme.bodyMedium,
       ),
       const SizedBox(height: 12),

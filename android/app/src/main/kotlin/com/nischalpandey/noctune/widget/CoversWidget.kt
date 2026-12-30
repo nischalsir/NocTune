@@ -3,8 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See lib/third_party/mornye/LICENSE and COPYING. Changed for NocTune:
-// covers come from OutsideCovers, favourites have a heart, and the downloads
-// widget's part is left out.
+// covers come from OutsideCovers and favourites have a heart.
 
 package com.nischalpandey.noctune.widget
 
@@ -24,21 +23,11 @@ import android.view.Gravity
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.graphics.ColorUtils
+import com.nischalpandey.noctune.words
 import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-
-/** How covers are cut. */
-internal enum class CoverShape {
-    SHAPES, ROUNDED, CIRCLE;
-
-    val id: String get() = name.lowercase()
-
-    companion object {
-        fun parse(id: String?): CoverShape? = entries.firstOrNull { it.id == id }
-    }
-}
 
 /** A picture under real words and buttons. */
 internal object DrawnWidget {
@@ -173,8 +162,8 @@ internal object CoversWidget {
         return CoversPlan(width.toFloat(), height.toFloat(), songs, style.artist)
     }
 
-    fun shape(style: PlayerWidgetStyle): CoverShape =
-        CoverShape.parse(style.shape) ?: CoverShape.SHAPES
+    fun shape(context: Context, style: PlayerWidgetStyle): CoverShape =
+        CoverShape.parse(style.shape) ?: OutsideLook.read(context).shape
 
     /** [loaded] runs when a cover of the next songs, which this lacks, is there. */
     fun render(
@@ -183,7 +172,7 @@ internal object CoversWidget {
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_covers)
         val plan = plan(state, style, width, height)
-        val shape = shape(style)
+        val shape = shape(context, style)
         val seed = PlayerWidgetProvider.seed(context, state)
         val tones = DrawnWidget.tones(context, style.theme, seed)
         val songs = next(state)
@@ -237,7 +226,7 @@ internal object CoversWidget {
             views.setBoolean(button, "setEnabled", enabled(state, command))
             views.setOnClickPendingIntent(button, PlayerWidgetProvider.commandIntent(context, command))
         }
-        fun describe(id: Int, text: Int) = views.setContentDescription(id, context.getString(text))
+        fun describe(id: Int, text: Int) = views.setContentDescription(id, context.words(text))
         describe(R.id.player_widget_play, if (playing(state)) R.string.player_widget_pause else R.string.player_widget_play)
         describe(
             R.id.player_widget_shuffle,

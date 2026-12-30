@@ -11,8 +11,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/theme/app_look.dart';
+import '../../core/tr.dart';
+import '../../third_party/mornye/material/sleep_timer_sheet.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../settings/settings_page_frame.dart';
+import 'player_host.dart';
 import 'sleep_timer.dart';
 
 /// When the sleep timer pauses the music, if it does.
@@ -25,29 +29,45 @@ final sleepStateProvider = Provider<SleepState>((ref) {
 
 /// When a running sleep timer stops the music, or null without one.
 String? sleepTimerSummary(BuildContext context, SleepState state) {
-  if (state.endOfSong) return 'Ends after this song';
+  if (state.endOfSong) return tr('Ends after this song');
   final endsAt = state.endsAt;
   if (endsAt == null) return null;
-  return 'Ends at ${TimeOfDay.fromDateTime(endsAt).format(context)}';
+  return tr('Ends at {fromDateTime}', {
+    'fromDateTime': TimeOfDay.fromDateTime(endsAt).format(context),
+  });
 }
 
 const _endOfSong = -1;
 const _off = 0;
 
 /// Offers timed stops, the end of the song, and turning a running timer off.
-Future<void> showSleepTimerSheet(BuildContext context, WidgetRef ref) async {
+/// The Material look shows them around a flower.
+Future<void> showSleepTimerSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  ColorScheme? colorScheme,
+}) async {
+  if (context.isMaterialLook) {
+    final controller = ref.read(musicPlayerControllerProvider);
+    return showSleepFlowerSheet(
+      context,
+      controller,
+      colorScheme ?? Theme.of(context).colorScheme,
+      offersItemEnd: controller.canSleepAtItemEnd,
+    );
+  }
   final timer = ref.read(audioHandlerProvider).sleepTimer;
   final state = timer.state.value;
   final chosen = await showSettingsChoices<int>(
     context,
-    title: 'Sleep timer',
+    title: tr('Sleep timer'),
     selected: state.endOfSong ? _endOfSong : null,
     choices: [
       for (final minutes in const [15, 30, 45, 60])
         (
           value: minutes,
           icon: CupertinoIcons.timer,
-          title: '$minutes minutes',
+          title: tr('{minutes} minutes', {'minutes': minutes}),
           subtitle: null,
         ),
       // Only Android's player can stop exactly where a song ends.
@@ -55,14 +75,14 @@ Future<void> showSleepTimerSheet(BuildContext context, WidgetRef ref) async {
         (
           value: _endOfSong,
           icon: CupertinoIcons.music_note,
-          title: 'End of song',
+          title: tr('End of song'),
           subtitle: null,
         ),
       if (state.active)
         (
           value: _off,
           icon: CupertinoIcons.clear_circled,
-          title: 'Turn off sleep timer',
+          title: tr('Turn off sleep timer'),
           subtitle: sleepTimerSummary(context, state),
         ),
     ],
@@ -78,8 +98,8 @@ Future<void> showSleepTimerSheet(BuildContext context, WidgetRef ref) async {
   }
   if (!context.mounted) return;
   showSettingsMessage(context, switch (chosen) {
-    _off => 'Sleep timer turned off',
-    _endOfSong => 'Playback pauses when this song ends',
-    _ => 'Sleep timer set for $chosen minutes',
+    _off => tr('Sleep timer turned off'),
+    _endOfSong => tr('Playback pauses when this song ends'),
+    _ => tr('Sleep timer set for {chosen} minutes', {'chosen': chosen}),
   });
 }

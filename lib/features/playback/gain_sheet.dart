@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../third_party/mornye/action_button.dart';
 import '../../third_party/mornye/glass_sheet.dart';
 import '../../third_party/mornye/settings_rows.dart';
@@ -47,8 +48,8 @@ Future<void> showGainSheet(BuildContext context) {
     context,
     builder: (_) => Theme(
       data: theme,
-      child: const MornyeSheetFrame(
-        title: 'Volume',
+      child: MornyeSheetFrame(
+        title: tr('Volume'),
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
           child: _GainControls(),
@@ -87,8 +88,8 @@ class _GainControls extends ConsumerWidget {
             margin: EdgeInsets.zero,
             children: [
               SettingsSwitchItem(
-                title: 'Remember for this song',
-                subtitle: 'Off uses the same volume for every song',
+                title: tr('Remember for this song'),
+                subtitle: tr('Off uses the same volume for every song'),
                 value: own,
                 onChanged: (value) => ref
                     .read(songGainsProvider.notifier)
@@ -100,7 +101,7 @@ class _GainControls extends ConsumerWidget {
           margin: EdgeInsets.zero,
           children: [
             SettingsSliderRow(
-              title: 'Gain',
+              title: tr('Gain'),
               value: gain,
               valueLabel: gainLabel,
               min: -PlaybackOptions.maxGain,
@@ -108,16 +109,18 @@ class _GainControls extends ConsumerWidget {
               max: android ? PlaybackOptions.maxGain : 0,
               divisions: android ? 24 : 12,
               description: android
-                  ? 'Above 0 dB, the loudest moments may sound squeezed or '
-                        'clip.'
-                  : 'On this device the gain can only make songs quieter.',
+                  ? tr(
+                      'Above 0 dB, the loudest moments may sound squeezed or '
+                      'clip.',
+                    )
+                  : tr('On this device the gain can only make songs quieter.'),
               onChanged: (value) => change(value.roundToDouble()),
             ),
           ],
         ),
         MornyeActionButton(
           icon: CupertinoIcons.arrow_counterclockwise,
-          label: 'Reset',
+          label: tr('Reset'),
           onPressed: gain == 0 ? null : () => change(0),
         ),
       ],

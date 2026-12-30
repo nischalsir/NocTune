@@ -1,3 +1,6 @@
+
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -5,27 +8,50 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_log.dart';
+import '../core/theme/app_look.dart';
 import '../core/theme/mornye_text_theme.dart';
 import '../core/theme/noc_palette.dart';
+import '../core/theme/theme_glide.dart';
+import '../core/tr.dart';
 import '../core/widgets/noc_backdrop.dart';
+import '../core/widgets/page_in_front.dart';
 import '../core/widgets/still_when_covered.dart';
+import '../features/extensions/extension_auto_update.dart';
 import '../features/extensions/extension_controller.dart';
+import '../features/extensions/extension_downloads_screen.dart';
 import '../features/extensions/extension_repo_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/library/collection_screen.dart';
 import '../features/library/library_screen.dart';
 import '../features/library/scan/scan_controller.dart';
+import '../features/lock_player/lock_player_service.dart';
+import '../features/lyrics/lock_screen_lyrics_feed.dart';
+import '../features/notices/outside_notices.dart';
 import '../features/playback/mini_player.dart';
 import '../features/search/search_screen.dart';
 import '../features/settings/auto_backup_controller.dart';
 import '../features/settings/settings_controller.dart';
+import '../features/settings/places/settings_places_root.dart';
+import '../features/settings/settings_page_frame.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/startup/startup_prompts.dart';
 import '../features/startup/update_dialog.dart';
-import '../features/startup/welcome_dialog.dart';
+import '../third_party/mornye/apk_downloader.dart';
+import '../features/startup/first_run_page.dart';
 import '../features/startup/whats_new.dart';
 import '../features/startup/whats_new_dialog.dart';
+import '../third_party/mornye/material/material_layer.dart'
+    show MaterialMotionScope, MaterialMotionTier;
+import '../third_party/mornye/material/page_recede.dart';
+import '../third_party/mornye/material/floating_chrome.dart';
+import '../third_party/mornye/material/look_icon.dart';
+import '../third_party/mornye/material/phone_page_transition.dart';
+import '../third_party/mornye/material/steady_page_route.dart';
+import '../third_party/mornye/material/tab_transition.dart';
+import '../third_party/mornye/opening/opening_places.dart';
+import '../third_party/mornye/opening/app_opening.dart';
 import '../third_party/mornye/page_sheet.dart';
+import '../third_party/mornye/track_artwork_folder.dart';
 import '../third_party/spotiflac/lazy_tab_view.dart';
 import '../third_party/spotiflac/mornye_bottom_bar.dart';
 import '../third_party/spotiflac/mornye_chrome.dart';
@@ -80,6 +106,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     whatsNew: WhatsNewStore(ref.read(sharedPreferencesProvider)),
     installedVersion: () => ref.read(installedVersionProvider.future),
     showWhatsNew: (version) async {
+      // The file it was installed from has done its work.
+      unawaited(ApkDownloader.clean());
       // A build with no notes written has nothing to say.
       if (mounted && kWhatsNew.isNotEmpty) {
         await showWhatsNewDialog(context, version);
@@ -88,9 +116,13 @@ class _AppShellState extends ConsumerState<AppShell> {
     checkForUpdate: () async => ref.read(settingsProvider).checkForUpdates
         ? (await ref.read(updateServiceProvider.future)).check()
         : null,
-    showWelcome: () => showWelcomeDialog(context),
-    showUpdate: (prompt) async =>
-        mounted ? showUpdateDialog(context, prompt) : null,
+    showUpdate: (prompt) async {
+      if (!mounted) return null;
+      ref
+          .read(outsideNoticesProvider)
+          .versionTold(prompt.release.version.label);
+      return showUpdateDialog(context, prompt);
+    },
     canInterrupt: () => mounted && (ModalRoute.of(context)?.isCurrent ?? false),
     onUpdateChoice: (prompt, choice) async => applyUpdateChoice(
       await ref.read(updateServiceProvider.future),
@@ -101,11 +133,38 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   late final AppLifecycleListener _lifecycle;
 
+  /// Android's back swipe moves the Material look's pages with the finger:
+  /// one over the whole app first, then the tab's.
+  late final _backSwipe = PageBackSwipe(() {
+    final root = Navigator.of(context, rootNavigator: true);
+    return [
+      if (root.canPop())
+        root
+      else
+        switch (_current) {
+          _Tab.home => _homeNavigator,
+          _Tab.library => _libraryNavigator,
+          _Tab.repo => _repoNavigator,
+          _Tab.search => _searchNavigator,
+        }.currentState,
+    ];
+  });
+  Timer? _updateExtensions;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(_backSwipe);
+    AppLog.instance.detailed = ref.read(settingsProvider).detailedLogging;
     _lifecycle = AppLifecycleListener(
-      onResume: () => ref.read(autoBackupProvider.notifier).check(),
+      onResume: () {
+        ref.read(autoBackupProvider.notifier).check();
+        ref.read(extensionAutoUpdateProvider.notifier).check();
+        unawaited(TrackArtworkFolder.instance.refresh(quietly: true));
+        if (ref.read(materialLookProvider)?.wallpaper ?? false) {
+          unawaited(ref.read(wallpaperColorsProvider.notifier).refresh());
+        }
+      },
     );
     // Everything here waits for the first frame, so the home screen is on
     // screen before any of it starts.
@@ -113,14 +172,30 @@ class _AppShellState extends ConsumerState<AppShell> {
       // Pick up files added or removed since the last launch.
       ref.read(scanControllerProvider.notifier).refreshIfPermitted();
       ref.read(extensionControllerProvider);
-      _startupPrompts.run();
+      ref.read(outsideNoticesProvider).onOpened(_openNotice);
+      ref.read(lockPlayerProvider);
+      // Followed for as long as the app runs, whatever covers this page.
+      ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).listen(lockScreenLyricsFeedProvider, (_, _) {});
+      AppOpening.ended.then((_) {
+        if (mounted) _startupPrompts.run();
+      });
       ref.read(autoBackupProvider.notifier).check();
+      // Once the start has settled.
+      _updateExtensions = Timer(
+        const Duration(seconds: 8),
+        () => ref.read(extensionAutoUpdateProvider.notifier).check(),
+      );
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(_backSwipe);
     _lifecycle.dispose();
+    _updateExtensions?.cancel();
     _mornyeChrome.dispose();
     _homeHeroes.dispose();
     _libraryHeroes.dispose();
@@ -146,10 +221,64 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   void _openSettings() {
     FocusManager.instance.primaryFocus?.unfocus();
+    if (context.isMaterialLook) {
+      openSettingsPage(
+        context,
+        const SettingsPageGround(child: SettingsPlacesRoot()),
+      );
+      return;
+    }
     showMornyePageSheet<void>(
       context: context,
       builder: (_) => const SettingsScreen(),
     );
+  }
+
+  /// Goes where a notice or the downloads widget leads.
+  Future<void> _openNotice(NoticeTap tap) async {
+    if (!mounted) return;
+    final player = ref.read(audioHandlerProvider);
+    final repository = ref.read(libraryRepositoryProvider);
+    switch ((tap.page, tap.button)) {
+      case ('downloads', 'play'):
+        final songs = await ref
+            .read(extensionControllerProvider.notifier)
+            .downloadedTracks(tap.count);
+        if (songs.isNotEmpty) await player.playTracks(songs);
+      case ('downloads', final button):
+        if (button == 'retry') {
+          ref.read(extensionControllerProvider.notifier).retryFailed();
+        }
+        _onNavTap(_Tab.library);
+        // The library may be opening for the first time.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _libraryNavigator.currentState
+            ?..popUntil((page) => page.isFirst)
+            ..push(
+              SteadyPageRoute<void>(
+                builder: (_) => const ExtensionDownloadsScreen(),
+              ),
+            );
+        });
+      case ('library', 'play'):
+        final songs = await repository.recentlyAdded(limit: tap.count);
+        if (songs.isNotEmpty) await player.playTracks(songs);
+      case ('library', _):
+        _onNavTap(_Tab.library);
+      case ('update', final button):
+        final service = await ref.read(updateServiceProvider.future);
+        final update = (await service.checkNow()).update;
+        if (update == null || !mounted) return;
+        await applyUpdateChoice(
+          service,
+          update,
+          await showUpdateDialog(
+            context,
+            update,
+            startNow: button == 'download' || button == 'install',
+          ),
+        );
+    }
   }
 
   /// Opens the album or artist asked for from the player: in Home or Search
@@ -164,7 +293,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     // The library may be opening for the first time.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       pages.currentState?.push(
-        MaterialPageRoute<void>(
+        SteadyPageRoute<void>(
           builder: (_) => GroupScreen(
             group: request.group,
             name: request.name,
@@ -202,7 +331,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       return;
     }
     _lastBackPress = now;
-    _showMessage('Press back again to exit', seconds: 2);
+    _showMessage(tr('Press back again to exit'), seconds: 2);
   }
 
   void _showMessage(String message, {int seconds = 4}) {
@@ -224,8 +353,23 @@ class _AppShellState extends ConsumerState<AppShell> {
       AppLog.instance.error('Playback', message);
       _showMessage(message);
     });
+    ref.listen(extensionAutoUpdateProvider, (_, count) {
+      _showMessage(
+        count == 1
+            ? tr('1 extension updated.')
+            : tr('{count} extensions updated.', {'count': count}),
+      );
+    });
+    ref.listen(
+      settingsProvider.select((s) => s.detailedLogging),
+      (_, on) => AppLog.instance.detailed = on,
+    );
     ref.listen(openGroupProvider, (_, request) {
       if (request != null) _openGroup(request);
+    });
+    ref.listen(libraryRequestProvider, (_, _) {
+      if (_current != _Tab.library) _onNavTap(_Tab.library);
+      _libraryNavigator.currentState?.popUntil((page) => page.isFirst);
     });
     ref.listen(searchRequestProvider, (_, query) {
       if (query == null) return;
@@ -240,14 +384,21 @@ class _AppShellState extends ConsumerState<AppShell> {
       final summary = next is ScanIdle ? next.lastScan : null;
       if (previous is! ScanRunning || summary == null) return;
       if (summary.cancelled) {
-        _showMessage('Scan cancelled. ${summary.scanned} tracks were read.');
+        _showMessage(
+          tr('Scan cancelled. {scanned} tracks were read.', {
+            'scanned': summary.scanned,
+          }),
+        );
       } else if (summary.scanned > 0 || summary.removed > 0) {
         _showMessage(
-          'Library updated: ${summary.scanned} added or changed, '
-          '${summary.removed} removed.',
+          tr(
+            'Library updated: {scanned} added or changed, '
+            '{removed} removed.',
+            {'scanned': summary.scanned, 'removed': summary.removed},
+          ),
         );
       } else if (summary.total == 0) {
-        _showMessage('No music was found on this device.');
+        _showMessage(tr('No music was found on this device.'));
       }
     });
 
@@ -276,30 +427,56 @@ class _AppShellState extends ConsumerState<AppShell> {
         (state) => state.extensions.where((e) => e.hasUpdate).length,
       ),
     );
+    final material = context.isMaterialLook;
     final destinations = [
       for (final tab in _tabs)
         switch (tab) {
-          _Tab.home => const NavigationDestination(
-            icon: Icon(CupertinoIcons.house_fill),
-            label: 'Home',
+          _Tab.home => NavigationDestination(
+            icon: LookIcon(
+              material ? Icons.home_outlined : CupertinoIcons.house_fill,
+            ),
+            selectedIcon: material ? const LookIcon(Icons.home_rounded) : null,
+            label: tr('Home'),
           ),
-          _Tab.library => const NavigationDestination(
-            icon: Icon(CupertinoIcons.square_stack_fill),
-            label: 'Library',
+          _Tab.library => NavigationDestination(
+            icon: LookIcon(
+              material
+                  ? Icons.library_music_outlined
+                  : CupertinoIcons.square_stack_fill,
+            ),
+            selectedIcon: material
+                ? const LookIcon(Icons.library_music_rounded)
+                : null,
+            label: tr('Library'),
           ),
           _Tab.repo => NavigationDestination(
             icon: MornyeNavigationIcon(
-              icon: CupertinoIcons.square_grid_2x2,
+              icon: material
+                  ? Icons.extension_outlined
+                  : CupertinoIcons.square_grid_2x2,
               badgeCount: extensionUpdates,
             ),
-            label: 'Repo',
+            label: tr('Repo'),
           ),
-          _Tab.search => const NavigationDestination(
-            icon: Icon(CupertinoIcons.search),
-            label: 'Search',
+          _Tab.search => NavigationDestination(
+            icon: LookIcon(CupertinoIcons.search),
+            label: tr('Search'),
           ),
         },
     ];
+    if (material) {
+      // The app's mark lands on the chosen one as the app opens.
+      for (final (index, tab) in destinations.indexed) {
+        destinations[index] = NavigationDestination(
+          icon: tab.icon,
+          selectedIcon: OpeningSpot(
+            place: OpeningPlace.tab,
+            child: tab.selectedIcon ?? tab.icon,
+          ),
+          label: tab.label,
+        );
+      }
+    }
     final selectedIndex = _tabs.indexOf(_current);
 
     final screenSize = MediaQuery.sizeOf(context);
@@ -346,7 +523,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       _Tab.repo => Navigator(
         key: _repoNavigator,
         onGenerateRoute: (_) => MaterialPageRoute<void>(
-          builder: (_) => const ExtensionRepoScreen(),
+          builder: (_) => ExtensionRepoScreen(onOpenSettings: _openSettings),
         ),
       ),
       _Tab.search => Navigator(
@@ -365,15 +542,19 @@ class _AppShellState extends ConsumerState<AppShell> {
     // idle, but it does that with a scheduler task that is retried without
     // pause for as long as any animation runs, and Home has one whenever
     // music plays.
-    final pageView = LazyTabView(
+    final pages = [
+      for (final (index, tab) in _tabs.indexed)
+        KeyedSubtree(
+          key: ValueKey('tab-${tab.name}'),
+          child: RestingTheme(child: observeScroll(page(tab), index)),
+        ),
+    ];
+    final pageView = MaterialTabs(
       index: selectedIndex,
-      children: [
-        for (final (index, tab) in _tabs.indexed)
-          KeyedSubtree(
-            key: ValueKey('tab-${tab.name}'),
-            child: observeScroll(page(tab), index),
-          ),
-      ],
+      count: pages.length,
+      animated: material,
+      builder: (shown) =>
+          LazyTabView(index: shown, next: selectedIndex, children: pages),
     );
 
     final scaffold = Scaffold(
@@ -422,15 +603,19 @@ class _AppShellState extends ConsumerState<AppShell> {
       ),
       bottomNavigationBar: Theme(
         data: barTheme,
-        child: SafeArea(
-          top: false,
-          minimum: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+        child: _BarGround(
+          minimum: material
+              ? const EdgeInsets.symmetric(horizontal: 12)
+              : const EdgeInsets.fromLTRB(20, 0, 20, 8),
           child: useNavigationRail
               ? const MiniPlayer()
               : ValueListenableBuilder<bool>(
                   valueListenable: _mornyeChrome,
                   builder: (context, collapsed, _) => MornyeBottomBar(
-                    collapsed: canMinimizeChrome && collapsed,
+                    collapsed:
+                        canMinimizeChrome &&
+                        collapsed &&
+                        !context.isMaterialLook,
                     destinations: destinations,
                     selectedIndex: selectedIndex,
                     onSelected: (index) => _onNavTap(_tabs[index]),
@@ -465,7 +650,46 @@ class _AppShellState extends ConsumerState<AppShell> {
         ),
         // The pages, the bar and the mini-player hold still under the
         // notification shade.
-        child: StillWhenCovered(child: scaffold),
+        child: StillWhenCovered(
+          child: ShellInFront(
+            // In Material the pages step back while the player opens. It is
+            // here in both looks, so changing the look keeps the pages.
+            child: PageRecede(
+              followsPlayer:
+                  context.isMaterialLook &&
+                  MaterialMotionScope.allows(context, MaterialMotionTier.high),
+              fill: Theme.of(context).colorScheme.surface,
+              child: scaffold,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the bar and the mini-player stand on. In the Material look the page
+/// fades into its own colour there.
+class _BarGround extends ConsumerWidget {
+  const _BarGround({required this.minimum, required this.child});
+
+  final EdgeInsets minimum;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!context.isMaterialLook) {
+      return SafeArea(top: false, minimum: minimum, child: child);
+    }
+    return FloatingChrome(
+      blur: ref.watch(mornyeBlurEnabledProvider),
+      child: SafeArea(
+        top: false,
+        minimum: minimum,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: FloatingChrome.bottomMargin),
+          child: child,
+        ),
       ),
     );
   }

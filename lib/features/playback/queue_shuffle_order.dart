@@ -10,6 +10,10 @@ class QueueShuffleOrder extends DefaultShuffleOrder {
   /// wherever that is in this order.
   int? follow;
 
+  /// Where in this order the next song put in the queue is to play, ahead of
+  /// [follow].
+  int? place;
+
   @override
   void insert(int index, int count) {
     for (final (at, other) in indices.indexed) {
@@ -17,10 +21,13 @@ class QueueShuffleOrder extends DefaultShuffleOrder {
     }
     final after = follow != null && follow == index - 1;
     if (after) follow = null;
-    final place = after
-        ? indices.indexOf(index - 1) + 1
-        : indices.indexOf(index + count);
-    indices.insertAll(place < 0 ? indices.length : place, [
+    final at =
+        place ??
+        (after
+            ? indices.indexOf(index - 1) + 1
+            : indices.indexOf(index + count));
+    place = null;
+    indices.insertAll(at < 0 || at > indices.length ? indices.length : at, [
       for (var i = 0; i < count; i++) index + i,
     ]);
   }

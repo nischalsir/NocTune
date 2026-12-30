@@ -10,10 +10,12 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_look.dart';
 import '../spotiflac/mornye_chrome.dart';
 import '../spotiflac/mornye_theme.dart';
 import '../spotiflac/runtime_profile_provider.dart';
 import 'glass_press.dart';
+import 'material/look_icon.dart';
 
 /// How a [MornyeActionButton] is filled.
 enum MornyeActionKind {
@@ -45,9 +47,42 @@ class MornyeActionButton extends ConsumerWidget {
   final IconData? icon;
   final MornyeActionKind kind;
 
+  Widget _material(ColorScheme scheme) {
+    final child = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(label, maxLines: 1),
+    );
+    final icon = this.icon == null ? null : LookIcon(this.icon, size: 20);
+    return switch (kind) {
+      MornyeActionKind.prominent || MornyeActionKind.destructive =>
+        FilledButton.icon(
+          onPressed: onPressed,
+          icon: icon,
+          label: child,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            backgroundColor: kind == MornyeActionKind.destructive
+                ? scheme.error
+                : null,
+            foregroundColor: kind == MornyeActionKind.destructive
+                ? scheme.onError
+                : null,
+          ),
+        ),
+      MornyeActionKind.tonal || MornyeActionKind.glass =>
+        FilledButton.tonalIcon(
+          onPressed: onPressed,
+          icon: icon,
+          label: child,
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+        ),
+    };
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    if (context.isMaterialLook) return _material(scheme);
     final fill = switch (kind) {
       MornyeActionKind.prominent => scheme.primary,
       MornyeActionKind.destructive =>
@@ -81,7 +116,7 @@ class MornyeActionButton extends ConsumerWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (icon != null) ...[Icon(icon), const SizedBox(width: 8)],
+              if (icon != null) ...[LookIcon(icon), const SizedBox(width: 8)],
               Text(
                 label,
                 maxLines: 1,
@@ -131,6 +166,17 @@ class MornyeChoiceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (context.isMaterialLook) {
+      return Semantics(
+        inMutuallyExclusiveGroup: exclusive,
+        child: FilterChip(
+          avatar: leading,
+          label: Text(label),
+          selected: selected,
+          onSelected: onSelected == null ? null : (_) => onSelected!(),
+        ),
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
       selected: selected,

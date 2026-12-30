@@ -10,6 +10,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
+import 'motion.dart';
+
 /// The liquid response of a glass control: it swells under the pointer, leans
 /// towards a drag, carries a soft light at the pointer and springs back with a
 /// small wobble.
@@ -47,11 +49,6 @@ class _MornyeGlassPressState extends State<MornyeGlassPress>
   Size _size = Size.zero;
   int? _activePointer;
 
-  static final _spring = SpringDescription.withDurationAndBounce(
-    duration: const Duration(milliseconds: 300),
-    bounce: 0.25,
-  );
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -80,7 +77,7 @@ class _MornyeGlassPressState extends State<MornyeGlassPress>
     }
     _press.animateWith(
       SpringSimulation(
-        _spring,
+        MornyeMotion.glassPressSpring,
         _press.value,
         target,
         _press.velocity,

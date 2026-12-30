@@ -1,0 +1,4 @@
+<!-- From Mornye, https://github.com/zarzet/Mornye. Copyright 2026 zarzet. LGPL-3.0-only: see lib/third_party/mornye/LICENSE. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M11,4h2v8.17l2.59,-2.58L17,11l-5,5 -5,-5 1.41,-1.41L11,12.17V4zM5,18h14v2H5z" />
+</vector>

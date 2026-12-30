@@ -10,10 +10,33 @@ class LyricWord {
   final Duration time;
 }
 
+/// What stands under a lyric line: how it sounds in Latin letters, or what it
+/// means.
+@immutable
+class LyricSupplement {
+  const LyricSupplement(
+    this.text, {
+    this.words = const [],
+    this.isTranslation = false,
+  });
+
+  final String text;
+
+  /// Its words with their own times, when they are known.
+  final List<LyricWord> words;
+  final bool isTranslation;
+}
+
 /// One line of lyrics. [time] is when it starts being sung, for synced lyrics.
 @immutable
 class LyricLine {
-  const LyricLine(this.text, [this.time, this.words = const [], this.end]);
+  const LyricLine(
+    this.text, [
+    this.time,
+    this.words = const [],
+    this.end,
+    this.supplements = const [],
+  ]);
 
   /// Empty for an instrumental gap in synced lyrics. May hold more than one
   /// line of text when the file gives several for the same moment.
@@ -26,6 +49,9 @@ class LyricLine {
 
   /// When the last word ends, if the file says.
   final Duration? end;
+
+  /// Shown smaller under the line, in this order.
+  final List<LyricSupplement> supplements;
 }
 
 /// A track's lyrics, either time-synced or plain text.

@@ -20,10 +20,14 @@ class ListeningTrack {
     required this.artist,
     required this.album,
     this.artwork,
+    this.online,
   });
 
-  /// The song's id in the library.
+  /// The song's id in the library; below zero for a song from the internet.
   final int key;
+
+  /// Where a song from the internet is: its source and its id there.
+  final String? online;
   final String title;
   final String artist;
   final String album;
@@ -443,7 +447,8 @@ class ListeningRewind {
 }
 
 /// The rows of [range], which [rows] may go beyond on both sides.
-Iterable<ListeningDayRow> _within(
+/// The days from [start] to the one before [end].
+Iterable<ListeningDayRow> listeningRowsWithin(
   List<ListeningDayRow> rows,
   DateTime start,
   DateTime end,
@@ -521,7 +526,7 @@ bool listeningRewindHasStory(
   List<ListeningDayRow> rows,
   ListeningRewindRange range,
 ) =>
-    _within(
+    listeningRowsWithin(
       rows,
       range.start,
       range.end,
@@ -535,7 +540,7 @@ List<String> listeningRewindCovers(
   int limit = 16,
 }) => {
   for (final total in ListeningSummary.of(
-    _within(rows, range.start, range.end),
+    listeningRowsWithin(rows, range.start, range.end),
   ).tracks)
     ?total.track.artwork,
 }.take(limit).toList();
@@ -548,7 +553,7 @@ ListeningRewind listeningRewindOf(
   bool yearly = false,
 }) {
   final start = listeningDay(range.start);
-  final window = _within(rows, range.start, range.end).toList();
+  final window = listeningRowsWithin(rows, range.start, range.end).toList();
   // Without any earlier listening every artist would be new.
   Set<String>? newArtistNames;
   if (rows.isNotEmpty && rows.first.day.compareTo(start) < 0) {
@@ -569,7 +574,7 @@ ListeningRewind listeningRewindOf(
   return ListeningRewind.compute(
     range: range,
     summary: ListeningSummary.of(window),
-    previousMilliseconds: _within(
+    previousMilliseconds: listeningRowsWithin(
       rows,
       range.previousStart,
       range.previousEnd,

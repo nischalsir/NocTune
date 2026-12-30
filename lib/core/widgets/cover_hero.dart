@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../features/settings/settings_controller.dart';
 import 'artwork.dart';
 
 /// A cover that grows into the page it opens, and shrinks back into its row
 /// on the way back. The page's cover takes the same [tag].
 ///
 /// On the way its corners round from the row's to the page's, so a round
-/// artist picture turns into the page's square cover. Without a [tag] it is
-/// just the cover.
-class CoverHero extends StatelessWidget {
+/// artist picture turns into the page's square cover. Without a [tag], or with
+/// hero animations off, it is just the cover.
+class CoverHero extends ConsumerWidget {
   const CoverHero({super.key, required this.tag, required this.child});
 
   /// Must be unique on its page: rows that can show the same collection
@@ -17,9 +19,12 @@ class CoverHero extends StatelessWidget {
   final Artwork child;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final tag = this.tag;
-    if (tag == null) return child;
+    if (tag == null ||
+        !ref.watch(settingsProvider.select((s) => s.heroAnimations))) {
+      return child;
+    }
     return Hero(tag: tag, flightShuttleBuilder: _flight, child: child);
   }
 

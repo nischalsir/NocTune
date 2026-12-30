@@ -66,13 +66,21 @@ class Id3Tags {
     TagField.trackNumber: 'TRCK',
     TagField.discNumber: 'TPOS',
     TagField.composer: 'TCOM',
+    TagField.label: 'TPUB',
+    TagField.copyright: 'TCOP',
+    TagField.isrc: 'TSRC',
+    TagField.mood: 'TMOO',
+    TagField.bpm: 'TBPM',
   };
   static const _years = ['TDRC', 'TYER'];
+
+  /// The tags that have no place of their own, by the names they go by.
   static const _gains = {
     TagField.trackGain: 'REPLAYGAIN_TRACK_GAIN',
     TagField.trackPeak: 'REPLAYGAIN_TRACK_PEAK',
     TagField.albumGain: 'REPLAYGAIN_ALBUM_GAIN',
     TagField.albumPeak: 'REPLAYGAIN_ALBUM_PEAK',
+    TagField.upc: 'BARCODE',
   };
 
   final RandomAccessFile _file;
@@ -222,6 +230,9 @@ class Id3Tags {
         for (final frame in _frames)
           if (_isNamed(frame, name)) key: _texts(frame.data).skip(1).join(),
       for (final frame in _frames)
+        if (frame.id == 'COMM' && frame.readable)
+          TagField.comment: _lyrics(frame.data).skip(1).join('\n'),
+      for (final frame in _frames)
         if (frame.id != 'USLT' && _isLyrics(frame))
           TagField.lyrics: _texts(frame.data).skip(1).join('\n'),
       for (final frame in _frames)
@@ -246,10 +257,11 @@ class Id3Tags {
           'TXXX',
           value.isEmpty ? null : _text('$name\x00$value', _version),
         );
-      } else if (field == TagField.lyrics) {
+      } else if (field == TagField.lyrics || field == TagField.comment) {
+        final lyrics = field == TagField.lyrics;
         replace(
-          _isLyrics,
-          'USLT',
+          lyrics ? _isLyrics : (frame) => frame.id == 'COMM',
+          lyrics ? 'USLT' : 'COMM',
           value.isEmpty
               ? null
               : Uint8List.fromList(

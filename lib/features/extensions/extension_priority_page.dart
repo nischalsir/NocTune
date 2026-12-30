@@ -12,6 +12,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/tr.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../home/home_shelves.dart';
 import '../settings/settings_actions.dart';
@@ -43,10 +45,12 @@ class _ExtensionPriorityPageState extends ConsumerState<ExtensionPriorityPage> {
       await ref.read(extensionControllerProvider.notifier).setPriority([
         for (final extension in order) extension.id,
       ]);
-      message = 'Provider priority saved';
+      message = tr('Provider priority saved');
       if (mounted) setState(() => _saved = order);
     } on Exception catch (error) {
-      message = "Couldn't save the order: ${extensionError(error)}";
+      message = tr("Couldn't save the order: {extensionError}", {
+        'extensionError': extensionError(error),
+      });
     }
     if (context.mounted) showSettingsMessage(context, message);
   }
@@ -61,22 +65,22 @@ class _ExtensionPriorityPageState extends ConsumerState<ExtensionPriorityPage> {
         final navigator = Navigator.of(context);
         final discard = await confirmSetting(
           context,
-          title: 'Discard Changes?',
-          message: const [
-            'You have unsaved changes. Do you want to discard them?',
+          title: tr('Discard Changes?'),
+          message: [
+            tr('You have unsaved changes. Do you want to discard them?'),
           ],
-          confirm: 'Discard',
+          confirm: tr('Discard'),
         );
         if (discard && mounted) navigator.pop();
       },
       child: SettingsPageFrame(
-        title: 'Provider Priority',
+        title: tr('Provider Priority'),
         actions: [
           if (changed)
             Builder(
               builder: (context) => HomeRoundButton(
                 CupertinoIcons.check_mark,
-                label: 'Save',
+                label: tr('Save'),
                 onTap: () => _save(context),
                 blurBackdrop: true,
               ),
@@ -89,8 +93,10 @@ class _ExtensionPriorityPageState extends ConsumerState<ExtensionPriorityPage> {
               // In the page's own type scale, which starts below it.
               child: Builder(
                 builder: (context) => Text(
-                  'Drag to reorder. Search, downloads and lyrics ask the '
-                  'extensions from top to bottom.',
+                  tr(
+                    'Drag to reorder. Search, downloads and lyrics ask the '
+                    'extensions from top to bottom.',
+                  ),
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -123,11 +129,11 @@ class _ExtensionPriorityPageState extends ConsumerState<ExtensionPriorityPage> {
               ),
             ),
           ),
-          const SliverToBoxAdapter(
+          SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.only(top: 8),
               child: SettingsInfoCard(
-                message: 'Extensions that are turned off are passed over.',
+                message: tr('Extensions that are turned off are passed over.'),
               ),
             ),
           ),
@@ -197,7 +203,9 @@ class _PriorityRow extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        extension.enabled ? 'Extension' : 'Extension · Off',
+                        extension.enabled
+                            ? tr('Extension')
+                            : tr('Extension · Off'),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
@@ -209,8 +217,8 @@ class _PriorityRow extends StatelessWidget {
                   index: index,
                   child: SizedBox.square(
                     dimension: 48,
-                    child: Icon(
-                      Icons.drag_handle,
+                    child: LookIcon(
+                      CupertinoIcons.line_horizontal_3,
                       color: colors.onSurfaceVariant,
                     ),
                   ),

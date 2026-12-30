@@ -10,6 +10,10 @@ void registerBundledLicenses() {
       ('SpotiFLAC-Mobile', 'assets/licenses/SpotiFLAC-Mobile-MIT.txt'),
       ('Mornye', 'assets/licenses/Mornye-LGPL-3.0.txt'),
       ('Inter (typeface)', 'assets/licenses/Inter-OFL.txt'),
+      ('Google Sans Flex (typeface)', 'assets/licenses/GoogleSansFlex-OFL.txt'),
+      ('Material Symbols (icons)', 'assets/licenses/MaterialSymbols-Apache-2.0.txt'),
+      ('Lyrics romanization data', 'assets/licenses/romanization.txt'),
+      ('Service logos', 'assets/licenses/logos.txt'),
       ('FFmpeg', 'assets/licenses/FFmpeg-LGPL-2.1.txt'),
       (
         'AndroidX Media (media3)',

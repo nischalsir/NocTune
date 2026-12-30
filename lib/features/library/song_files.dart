@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import '../../app/providers.dart';
 import '../../core/tags/tag_editor.dart';
+import '../../core/tr.dart';
 import '../../data/models/track.dart';
 import '../playback/analysis/audio_analysis.dart';
 import '../playback/noc_audio_handler.dart';
@@ -89,15 +90,15 @@ class SongFiles {
     ];
     if (shared.isEmpty) return true;
     if (!_android) {
-      throw const SongFileException(
-        'On this device NocTune can only change files it imported.',
+      throw SongFileException(
+        tr('On this device NocTune can only change files it imported.'),
       );
     }
     try {
       return await _channel.invokeMethod<bool>('ask', {'paths': shared}) ??
           false;
     } on PlatformException catch (error) {
-      throw SongFileException(error.message ?? 'The phone refused.');
+      throw SongFileException(error.message ?? tr('The phone refused.'));
     }
   }
 
@@ -159,7 +160,7 @@ class SongFiles {
       final number =
           field == TagField.trackNumber || field == TagField.discNumber;
       if ((number ? found.split('/').first : found) != wanted) {
-        throw const TagException("The new song info can't be saved as it is.");
+        throw TagException(tr("The new song info can't be saved as it is."));
       }
     });
   }
@@ -185,11 +186,13 @@ class SongFiles {
       if (!untouched) {
         await _keep(paths, staged, p.basename(path));
         throw SongFileException(
-          "The song couldn't be written whole. A complete copy is kept: scan "
-          'your music to see it.',
+          tr(
+            "The song couldn't be written whole. A complete copy is kept: scan "
+            'your music to see it.',
+          ),
         );
       }
-      throw SongFileException(error.message ?? 'The phone refused.');
+      throw SongFileException(error.message ?? tr('The phone refused.'));
     } finally {
       await mark.delete();
     }
@@ -274,11 +277,11 @@ class SongFiles {
         final path = await _add(tagged, track, format);
         final made = await scanner.readAgain(path, shared: !_isOwn(path));
         if (made == null) {
-          throw const SongFileException("The new song can't be read.");
+          throw SongFileException(tr("The new song can't be read."));
         }
         return made;
       } on UnsupportedAudioException {
-        throw const SongFileException("NocTune can't decode this song.");
+        throw SongFileException(tr("NocTune can't decode this song."));
       } on AudioAnalysisException catch (error) {
         throw SongFileException(error.message);
       } on TagException catch (error) {

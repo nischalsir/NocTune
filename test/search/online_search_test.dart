@@ -141,6 +141,14 @@ const _youtube = InstalledExtension(
 class _Library extends Fake implements LibraryRepository {}
 
 class _FakeHandler extends Fake implements NocAudioHandler {
+  int _asked = 0;
+
+  @override
+  int ask() => ++_asked;
+
+  @override
+  bool isLatest(int ask) => ask == _asked;
+
   final calls = <String>[];
 
   @override
@@ -357,6 +365,25 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(handler.calls, ['play Moon from 0']);
+  });
+
+  testWidgets('a slow song does not replace one picked after it', (
+    tester,
+  ) async {
+    final slow = Completer<void>();
+    final source = _Source([_online('Moon'), _online('Sun')])..loading = slow;
+    final handler = await pump(tester, source);
+    await search(tester, 'o');
+    await tester.tap(find.text('Moon'));
+    await tester.pumpAndSettle();
+
+    source.loading = null;
+    await tester.tap(find.text('Sun'));
+    await tester.pumpAndSettle();
+    slow.complete();
+    await tester.pumpAndSettle();
+
+    expect(handler.calls, ['play Moon, Sun from 1']);
   });
 
   testWidgets('a tap on the song that plays pauses it', (tester) async {

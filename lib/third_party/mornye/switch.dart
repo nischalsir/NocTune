@@ -15,15 +15,15 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart' show LiquidGlassBatch;
 
+import '../../core/theme/app_look.dart';
 import '../spotiflac/mornye_liquid_backdrop.dart';
-import '../spotiflac/mornye_theme.dart';
 import '../spotiflac/runtime_profile_provider.dart';
 import 'motion.dart';
 import 'slide_transition.dart';
 
 /// The iOS 27 switch: a wide oval thumb that can be dragged across, and that
 /// turns into a clear lens under a finger that rests on it.
-class MornyeSwitch extends StatefulWidget {
+class MornyeSwitch extends StatelessWidget {
   const MornyeSwitch({
     super.key,
     required this.value,
@@ -36,10 +36,34 @@ class MornyeSwitch extends StatefulWidget {
   final String? semanticLabel;
 
   @override
-  State<MornyeSwitch> createState() => _SwitchState();
+  Widget build(BuildContext context) => context.isMaterialLook
+      ? Semantics(
+          label: semanticLabel,
+          child: Switch(value: value, onChanged: onChanged),
+        )
+      : _GlassSwitch(
+          value: value,
+          onChanged: onChanged,
+          semanticLabel: semanticLabel,
+        );
 }
 
-class _SwitchState extends State<MornyeSwitch> with TickerProviderStateMixin {
+class _GlassSwitch extends StatefulWidget {
+  const _GlassSwitch({
+    required this.value,
+    required this.onChanged,
+    required this.semanticLabel,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final String? semanticLabel;
+
+  @override
+  State<_GlassSwitch> createState() => _SwitchState();
+}
+
+class _SwitchState extends State<_GlassSwitch> with TickerProviderStateMixin {
   /// How far the thumb travels, from off to on.
   static const double _travel = 22;
   static const double _thumbWidth = 37;
@@ -76,7 +100,7 @@ class _SwitchState extends State<MornyeSwitch> with TickerProviderStateMixin {
   );
 
   @override
-  void didUpdateWidget(MornyeSwitch oldWidget) {
+  void didUpdateWidget(_GlassSwitch oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.onChanged == null) {
       _lift?.cancel();
@@ -146,19 +170,20 @@ class _SwitchState extends State<MornyeSwitch> with TickerProviderStateMixin {
     // Only a device that draws shader lenses reads the glass settings.
     final lensPossible =
         ImageFilter.isShaderFilterSupported &&
-        !MediaQuery.disableAnimationsOf(context) &&
-        !MediaQuery.highContrastOf(context);
+        !MediaQuery.disableAnimationsOf(context);
     if (!lensPossible) return _build(context, lens: false);
     return Consumer(
       builder: (context, ref, _) => _build(
         context,
-        // Where MornyeGlass would draw a lens: liquid level, clarity above
-        // its lens threshold, no contrast request.
+        // The lens is small and only there while held, so lighter effects
+        // and low clarity keep it.
         lens:
             widget.onChanged != null &&
-            ref.watch(mornyeLiquidGlassProvider) &&
-            ref.watch(mornyeBlurEnabledProvider) &&
-            MornyeTheme.glassClarityOf(context) > 0.2,
+            !ref.watch(
+              mornyeGlassContrastBlockedProvider(
+                MediaQuery.highContrastOf(context),
+              ),
+            ),
       ),
     );
   }

@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
 import '../extensions/extension_channel.dart';
@@ -21,9 +22,10 @@ enum LyricsOrigin {
   sidecar('.lrc file beside the track'),
   embedded('Embedded in the audio file');
 
-  const LyricsOrigin(this.label);
+  const LyricsOrigin(this._label);
 
-  final String label;
+  final String _label;
+  String get label => tr(_label);
 }
 
 @immutable
@@ -117,6 +119,12 @@ String decodeLyricsBytes(List<int> bytes) {
 
 typedef LyricsKey = ({int trackId, String uri});
 
+/// The key of [track]'s lyrics. A song of the library is known by its id
+/// alone: the player and the library write its address differently, and both
+/// are to follow the same lyrics.
+LyricsKey lyricsKeyOf(Track track) =>
+    (trackId: track.id, uri: track.id > 0 ? '' : track.uri);
+
 /// Lyrics for a track, loaded once and kept while the track is in use.
 final lyricsProvider = FutureProvider.family<LoadedLyrics?, LyricsKey>((
   ref,
@@ -163,6 +171,12 @@ Future<bool> importLyricsFor(Track track, WidgetRef ref) async {
   if (parseLyrics(text) == null) throw const InvalidLyricsFile();
 
   await ref.read(libraryRepositoryProvider).setImportedLyrics(track.id, text);
-  ref.invalidate(lyricsProvider((trackId: track.id, uri: track.uri)));
+  ref.invalidate(lyricsProvider(lyricsKeyOf(track)));
   return true;
 }
+
+/// Whether a track was looked up and has no lyrics.
+final noLyricsProvider = Provider.autoDispose.family<bool, Track>((ref, track) {
+  final found = ref.watch(lyricsProvider(lyricsKeyOf(track)));
+  return !found.isLoading && found.value == null;
+});

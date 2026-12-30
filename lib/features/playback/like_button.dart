@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../data/models/track.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 
 /// The heart on the player. It springs under a tap while red rises through
 /// it, and lets go of the colour the same way.
@@ -103,7 +105,7 @@ class _LikeButtonState extends ConsumerState<LikeButton>
   Widget build(BuildContext context) => Semantics(
     toggled: _liked,
     child: IconButton(
-      tooltip: _liked ? 'Remove from favourites' : 'Add to favourites',
+      tooltip: _liked ? tr('Remove from favourites') : tr('Add to favourites'),
       padding: EdgeInsets.zero,
       iconSize: widget.iconSize,
       color: Colors.white,
@@ -120,12 +122,12 @@ class _LikeButtonState extends ConsumerState<LikeButton>
                 // The outline goes as the red covers it.
                 Opacity(
                   opacity: 1 - level,
-                  child: const Icon(CupertinoIcons.heart),
+                  child: const LookIcon(CupertinoIcons.heart),
                 ),
                 if (level > 0)
                   ClipRect(
                     clipper: _Rising(level),
-                    child: const Icon(CupertinoIcons.heart_fill, color: _red),
+                    child: const LookIcon(CupertinoIcons.heart_fill, color: _red),
                   ),
               ],
             ),

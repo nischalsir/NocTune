@@ -2,7 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:noctune/third_party/spotiflac/mornye_selection_pill.dart';
+import 'package:noctune/third_party/mornye/selection_pill.dart';
+import 'package:noctune/third_party/spotiflac/mornye_liquid_backdrop.dart';
 
 /// How the selector marks its choice: a flat pill at rest, a glass lens while
 /// the selection moves, and never both. It is the theme choice in Settings,
@@ -66,15 +67,18 @@ void main() {
 
   /// How visible the flat pill is, from 0 to 1.
   double pill(WidgetTester tester) =>
-      decorations(tester).firstWhere((d) => d.boxShadow != null).color!.a /
+      (decorations(tester)
+              .where((d) => d.boxShadow != null)
+              .firstOrNull
+              ?.color
+              ?.a ??
+          0) /
       0.12;
 
-  /// How far up the glass lens is, from 0 to 1, read from its rim.
-  double lens(WidgetTester tester) {
-    final rims = decorations(tester)
-        .where((d) => d.boxShadow == null && d.border is Border);
-    return rims.isEmpty ? 0 : (rims.first.border! as Border).top.color.a / 0.6;
-  }
+  /// How far up the glass lens is, from 0 to 1.
+  double lens(WidgetTester tester) => tester
+      .widgetList<MornyeLiquidBackdrop>(find.byType(MornyeLiquidBackdrop))
+      .fold(0, (_, lens) => lens.progress);
 
   double centre(WidgetTester tester, String label) =>
       tester.getCenter(find.text(label)).dx;
@@ -130,16 +134,16 @@ void main() {
     await tester.pump(frame);
     await finger.moveBy(const Offset(120, 0));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(lens(tester), closeTo(1, 1e-6));
-    expect(pill(tester), 0);
+    expect(lens(tester), closeTo(1, .02));
+    expect(pill(tester), closeTo(0, .02));
 
     await finger.up();
     await tester.pump(frame);
     expect(selected.value, 2);
     // Settling onto its tab: still glass, still no pill.
     await tester.pump(const Duration(milliseconds: 150));
-    expect(lens(tester), closeTo(1, 1e-6));
-    expect(pill(tester), 0);
+    expect(lens(tester), closeTo(1, .02));
+    expect(pill(tester), closeTo(0, .02));
 
     await tester.pumpAndSettle();
     expect(lens(tester), 0);

@@ -22,7 +22,17 @@ enum TagField {
   trackPeak,
   albumGain,
   albumPeak,
+  comment,
+  label,
+  copyright,
+  isrc,
+  upc,
+  mood,
+  bpm,
 }
+
+/// Between several values for one tag. FLAC keeps each by itself.
+const kTagValueSeparator = '\x00';
 
 /// New values for some of a song's tags. The empty text removes one, and so
 /// does an empty [cover]. Whatever is not named stays as it is.
@@ -89,6 +99,37 @@ Map<TagField, String> readTagFields(String path) {
   }
 }
 
+/// How many tracks and discs the song at [path] says its album has, which
+/// not every file does. Does blocking file work.
+({int? tracks, int? discs}) readAlbumTotals(String path) {
+  final file = File(path).openSync();
+  try {
+    final kind = _kindOf(file, path);
+    if (kind == _Kind.flac) {
+      final (tracks, discs) = _FlacTags.read(file).totals();
+      if (tracks != null || discs != null) {
+        return (tracks: tracks, discs: discs);
+      }
+    }
+    final fields = switch (kind) {
+      _Kind.flac => _FlacTags.read(file).fields(),
+      _Kind.mp3 => Id3Tags.read(file).fields(),
+      _Kind.mp4 => Mp4Tags.read(file).fields(),
+    };
+    int? total(TagField field) =>
+        switch ((fields[field] ?? '').split('/')) {
+          [_, final total] => int.tryParse(total.trim()),
+          _ => null,
+        };
+    return (
+      tracks: total(TagField.trackNumber),
+      discs: total(TagField.discNumber),
+    );
+  } finally {
+    file.closeSync();
+  }
+}
+
 /// Writes a copy of the song at [source] to [target], with [edit] made to
 /// its tags. The audio and every other tag are the same in both. Does
 /// blocking file work. Throws [TagException] where that is not possible.
@@ -128,9 +169,11 @@ String pictureMime(Uint8List bytes) =>
     ? 'image/png'
     : 'image/jpeg';
 
-/// [number] with the total [old] had after its slash, if any.
+/// [number] with the total [old] had after its slash, if any. That total goes
+/// before one that comes with [number].
 String withTotal(String number, String? old) {
   final slash = old?.indexOf('/') ?? -1;
+  if (slash >= 0) number = number.split('/').first;
   return number.isEmpty || slash < 0
       ? number
       : '$number${old!.substring(slash)}';
@@ -177,6 +220,13 @@ class _FlacTags {
     TagField.trackPeak: ['REPLAYGAIN_TRACK_PEAK'],
     TagField.albumGain: ['REPLAYGAIN_ALBUM_GAIN'],
     TagField.albumPeak: ['REPLAYGAIN_ALBUM_PEAK'],
+    TagField.comment: ['COMMENT', 'DESCRIPTION'],
+    TagField.label: ['LABEL', 'ORGANIZATION', 'PUBLISHER'],
+    TagField.copyright: ['COPYRIGHT'],
+    TagField.isrc: ['ISRC'],
+    TagField.upc: ['UPC', 'BARCODE'],
+    TagField.mood: ['MOOD'],
+    TagField.bpm: ['BPM', 'TEMPO'],
   };
 
   final RandomAccessFile _file;
@@ -229,6 +279,28 @@ class _FlacTags {
     };
   }
 
+  /// The totals that stand in comments of their own.
+  (int?, int?) totals() {
+    final (_, comments) = _parse();
+    int? read(List<String> names) {
+      for (final comment in comments) {
+        final name = _nameOf(comment);
+        if (!names.contains(name)) continue;
+        final value = utf8.decode(
+          comment.sublist(name.length + 1),
+          allowMalformed: true,
+        );
+        if (int.tryParse(value.trim()) case final total?) return total;
+      }
+      return null;
+    }
+
+    return (
+      read(const ['TRACKTOTAL', 'TOTALTRACKS']),
+      read(const ['DISCTOTAL', 'TOTALDISCS']),
+    );
+  }
+
   void apply(TagEdit edit) {
     final (vendor, comments) = _parse();
     final before = fields();
@@ -240,10 +312,10 @@ class _FlacTags {
           field == TagField.trackNumber || field == TagField.discNumber;
       final written = number ? withTotal(value, before[field]) : value;
       if (written.isEmpty) return;
-      comments.insert(
-        at < 0 ? comments.length : at,
-        utf8.encode('${names.first}=$written'),
-      );
+      comments.insertAll(at < 0 ? comments.length : at, [
+        for (final one in written.split(kTagValueSeparator))
+          utf8.encode('${names.first}=$one'),
+      ]);
     });
     final data = BytesBuilder(copy: false);
     void add(Uint8List bytes) => data

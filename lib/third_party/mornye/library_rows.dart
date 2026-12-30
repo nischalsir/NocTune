@@ -10,10 +10,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/tr.dart';
 import '../spotiflac/mornye_chrome.dart';
 import '../spotiflac/runtime_profile_provider.dart';
 import 'context_menu.dart';
 import 'glass_press.dart';
+import 'material/look_icon.dart';
 import 'motion.dart';
 
 /// A button of a [MornyeActionCapsule]. [onPressed] is given the button's
@@ -61,7 +63,7 @@ class MornyeActionCapsule extends ConsumerWidget {
                           padding: EdgeInsets.zero,
                           minimumSize: const Size.square(44),
                           onPressed: () => action.onPressed(button),
-                          child: Icon(
+                          child: LookIcon(
                             action.icon,
                             size: 22,
                             color: colors.onSurface,
@@ -113,12 +115,12 @@ class MornyeLibraryHeaderControls extends StatelessWidget {
           actions: [
             (
               icon: CupertinoIcons.search,
-              label: 'Search the library',
+              label: tr('Search the library'),
               onPressed: (_) => onSearch(),
             ),
             (
-              icon: CupertinoIcons.checkmark_rectangle,
-              label: 'Edit sections',
+              icon: CupertinoIcons.list_bullet,
+              label: tr('Edit sections'),
               onPressed: (_) => onEdit(),
             ),
           ],
@@ -129,7 +131,7 @@ class MornyeLibraryHeaderControls extends StatelessWidget {
     );
     // In the picture's place, as large as the picture.
     final done = Tooltip(
-      message: 'Done',
+      message: tr('Done'),
       child: SizedBox.square(
         dimension: 56,
         child: Center(
@@ -143,7 +145,7 @@ class MornyeLibraryHeaderControls extends StatelessWidget {
                 borderRadius: BorderRadius.circular(22),
                 color: colors.primary,
                 onPressed: onDone,
-                child: Icon(
+                child: LookIcon(
                   CupertinoIcons.check_mark,
                   size: 22,
                   color: colors.onPrimary,
@@ -293,7 +295,7 @@ class MornyeLibrarySectionRow extends StatelessWidget {
                   ),
                 ),
               ),
-              Icon(icon, color: colors.onSurface, size: _iconSize),
+              LookIcon(icon, color: colors.onSurface, size: _iconSize),
             ],
           ),
           title: Text(
@@ -320,7 +322,7 @@ class MornyeLibrarySectionRow extends StatelessWidget {
                               ),
                               const SizedBox(width: 8),
                             ],
-                            Icon(
+                            LookIcon(
                               CupertinoIcons.forward,
                               size: 18,
                               color: colors.onSurfaceVariant.withValues(
@@ -340,7 +342,7 @@ class MornyeLibrarySectionRow extends StatelessWidget {
                               dimension: 44,
                               child: Align(
                                 alignment: AlignmentDirectional.centerEnd,
-                                child: Icon(
+                                child: LookIcon(
                                   CupertinoIcons.line_horizontal_3,
                                   color: colors.onSurfaceVariant,
                                 ),
@@ -368,9 +370,9 @@ class MornyeLibrarySectionRow extends StatelessWidget {
                         checked: editing ? checked : null,
                         customSemanticsActions: editing
                             ? {
-                                const CustomSemanticsAction(label: 'Move up'):
+                                CustomSemanticsAction(label: tr('Move up')):
                                     ?onMoveUp,
-                                const CustomSemanticsAction(label: 'Move down'):
+                                CustomSemanticsAction(label: tr('Move down')):
                                     ?onMoveDown,
                               }
                             : null,
@@ -439,7 +441,7 @@ class MornyeSelectionCircle extends StatelessWidget {
                   opacity: fill,
                   child: Transform.scale(
                     scale: 0.5 + 0.5 * value,
-                    child: Icon(
+                    child: LookIcon(
                       CupertinoIcons.check_mark,
                       size: 14,
                       color: colors.onPrimary,

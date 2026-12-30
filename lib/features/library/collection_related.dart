@@ -14,11 +14,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../app/providers.dart';
+import '../../core/theme/app_look.dart';
+import '../../core/tr.dart';
 import '../../data/models/playlist.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
 import '../../third_party/mornye/collection_suggestions.dart';
 import '../../third_party/mornye/library_mixes.dart' show stableTextHash;
+import '../../third_party/mornye/material/late_part.dart';
+import '../../third_party/mornye/material/look_icon.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
+import '../../third_party/mornye/material/track_card.dart'
+    show TrackCardSegment, connectedRunTitleInset;
 import '../../third_party/mornye/zoom_route.dart';
 import '../extensions/extension_controller.dart';
 import '../extensions/extension_models.dart';
@@ -28,6 +35,7 @@ import '../search/search_screen.dart';
 import 'collection_actions.dart';
 import 'collection_screen.dart';
 import 'library_view.dart';
+import 'material_collection_page.dart';
 import 'song_rows.dart';
 
 /// The most albums a shelf shows.
@@ -220,9 +228,37 @@ class _CollectionSuggestionsSliverState
     final found = answer.value;
     if (found != null && found.tracks.isNotEmpty) _shown = found;
     final shown = _shown;
-    if (shown == null) return const SliverToBoxAdapter();
+    if (context.isMaterialLook) {
+      // Songs that join the library while the page is open stay listed.
+      return LateSliver(
+        sliver: shown == null ? null : _section(shown, answer.isLoading),
+      );
+    }
+    return shown == null
+        ? const SliverToBoxAdapter()
+        : _section(shown, answer.isLoading);
+  }
+
+  Widget _row(List<ExtensionTrackResult> tracks, int index, Key key) {
+    final row = OnlineSongRow(
+      result: tracks[index],
+      queue: tracks,
+      margin: homeInset,
+      showSource: false,
+    );
+    return context.isMaterialLook
+        ? TrackCardSegment.at(
+            key: key,
+            index: index,
+            count: tracks.length,
+            child: row,
+          )
+        : DividedRow(key: key, child: row);
+  }
+
+  Widget _section(CollectionSuggestions shown, bool loading) {
     return SliverAnimatedOpacity(
-      opacity: answer.isLoading ? 0.38 : 1,
+      opacity: loading ? 0.38 : 1,
       duration: const Duration(milliseconds: 150),
       sliver: SliverList.list(
         children: [
@@ -230,15 +266,11 @@ class _CollectionSuggestionsSliverState
             related: shown.related,
             onRefresh: () => setState(() => _round++),
           ),
-          for (final track in shown.tracks)
-            DividedRow(
-              key: ValueKey('suggestion-${track.uniqueKey}'),
-              child: OnlineSongRow(
-                result: track,
-                queue: shown.tracks,
-                margin: homeInset,
-                showSource: false,
-              ),
+          for (final (index, track) in shown.tracks.indexed)
+            _row(
+              shown.tracks,
+              index,
+              ValueKey('suggestion-${track.uniqueKey}'),
             ),
         ],
       ),
@@ -256,7 +288,12 @@ class _SuggestionsHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(homeInset, 24, 8, 8),
+      padding: EdgeInsetsDirectional.fromSTEB(
+        context.isMaterialLook ? connectedRunTitleInset : homeInset,
+        24,
+        context.isMaterialLook ? 16 : 8,
+        8,
+      ),
       child: Row(
         children: [
           Expanded(
@@ -266,7 +303,7 @@ class _SuggestionsHeader extends StatelessWidget {
                 Semantics(
                   header: true,
                   child: Text(
-                    'Suggested songs',
+                    tr('Suggested songs'),
                     style: theme.textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
@@ -275,8 +312,8 @@ class _SuggestionsHeader extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   related
-                      ? 'Based on the songs above'
-                      : 'More from these artists',
+                      ? tr('Based on the songs above')
+                      : tr('More from these artists'),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -285,9 +322,9 @@ class _SuggestionsHeader extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: 'Suggest other songs',
+            tooltip: tr('Suggest other songs'),
             onPressed: onRefresh,
-            icon: Icon(
+            icon: LookIcon(
               CupertinoIcons.refresh,
               size: 20,
               color: theme.colorScheme.onSurfaceVariant,
@@ -357,30 +394,24 @@ class LibraryAlbumShelves extends ConsumerWidget {
         if (ofGenre.contains(other.name) && !byArtist.contains(other)) other,
     ]..sort((a, b) => place(a).compareTo(place(b)));
 
-    Widget tile(TrackGroupSummary album, String subtitle) => Builder(
-      builder: (tile) => HomeShelfTile(
+    CollectionShelfItem tile(TrackGroupSummary album, String subtitle) => (
+      cover: album.artPath,
+      title: album.name,
+      subtitle: subtitle,
+      page: (_) => GroupScreen(
+        group: TrackGroup.album,
+        name: album.name,
         artPath: album.artPath,
-        title: album.name,
-        subtitle: subtitle,
-        onTap: () => pushFromCard<void>(
-          tile,
-          cardRadius: homeCoverRadius,
-          builder: (_) => GroupScreen(
-            group: TrackGroup.album,
-            name: album.name,
-            artPath: album.artPath,
-          ),
-        ),
       ),
     );
     return _Shelves([
       if (byArtist.isNotEmpty)
         (
-          title: 'More by $artist',
+          title: tr('More by {artist}', {'artist': artist!}),
           onShowAll: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
+            SteadyPageRoute<void>(
               builder: (_) =>
-                  GroupScreen(group: TrackGroup.artist, name: artist!),
+                  GroupScreen(group: TrackGroup.artist, name: artist),
             ),
           ),
           tiles: [
@@ -390,7 +421,7 @@ class LibraryAlbumShelves extends ConsumerWidget {
         ),
       if (alike.isNotEmpty)
         (
-          title: 'You might also like',
+          title: tr('You might also like'),
           onShowAll: null,
           tiles: [
             for (final album in alike.take(_shelfLimit))
@@ -438,7 +469,7 @@ class OnlineAlbumShelves extends ConsumerWidget {
     return _Shelves([
       if (albums.isNotEmpty)
         (
-          title: 'More by $artist',
+          title: tr('More by {artist}', {'artist': artist}),
           onShowAll: () => openOnlineCollection(
             context,
             ExtensionTrackResult(
@@ -452,17 +483,13 @@ class OnlineAlbumShelves extends ConsumerWidget {
           ),
           tiles: [
             for (final other in albums.take(_shelfLimit))
-              Builder(
-                builder: (tile) => HomeShelfTile(
-                  artPath: other.coverUrl,
-                  title: other.title,
-                  subtitle: other.artist,
-                  onTap: () => pushFromCard<void>(
-                    tile,
-                    cardRadius: homeCoverRadius,
-                    builder: (_) => OnlineAlbumPage(album: other),
-                  ),
-                ),
+              (
+                cover: other.coverUrl,
+                title: other.title,
+                subtitle: context.isMaterialLook
+                    ? other.releaseDate.split('-').first
+                    : other.artist,
+                page: (_) => OnlineAlbumPage(album: other),
               ),
           ],
         ),
@@ -474,24 +501,40 @@ class OnlineAlbumShelves extends ConsumerWidget {
 class _Shelves extends StatelessWidget {
   const _Shelves(this.shelves);
 
-  final List<({String title, VoidCallback? onShowAll, List<Widget> tiles})>
+  final List<
+    ({String title, VoidCallback? onShowAll, List<CollectionShelfItem> tiles})
+  >
   shelves;
 
   @override
   Widget build(BuildContext context) => SliverList.list(
     children: [
       for (final (:title, :onShowAll, :tiles) in shelves)
-        Padding(
-          padding: const EdgeInsets.only(top: 28),
-          child: HomeSection(
-            title: title,
-            onShowAll: onShowAll,
-            child: HomeShelf(
-              itemCount: tiles.length,
-              itemBuilder: (_, index) => tiles[index],
+        if (context.isMaterialLook)
+          CollectionShelf(title: title, onShowAll: onShowAll, items: tiles)
+        else
+          Padding(
+            padding: const EdgeInsets.only(top: 28),
+            child: HomeSection(
+              title: title,
+              onShowAll: onShowAll,
+              child: HomeShelf(
+                itemCount: tiles.length,
+                itemBuilder: (_, index) => Builder(
+                  builder: (tile) => HomeShelfTile(
+                    artPath: tiles[index].cover,
+                    title: tiles[index].title,
+                    subtitle: tiles[index].subtitle,
+                    onTap: () => pushFromCard<void>(
+                      tile,
+                      cardRadius: homeCoverRadius,
+                      builder: tiles[index].page,
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
     ],
   );
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -68,6 +69,9 @@ class AppVersion implements Comparable<AppVersion> {
   String toString() => build == 0 ? label : '$label+$build';
 }
 
+/// The file Android installs a release from.
+typedef ReleaseApk = ({Uri url, int? size, String? sha256});
+
 /// A published release, as described by the update manifest.
 @immutable
 class ReleaseInfo {
@@ -77,7 +81,9 @@ class ReleaseInfo {
     this.notes = const [],
     this.minSupported,
     this.mandatory = false,
-    this.published = const [],
+    this.text = '',
+    this.apk,
+    this.history = const [],
   });
 
   /// Reads and validates a manifest. Throws [FormatException] when a field is
@@ -94,9 +100,15 @@ class ReleaseInfo {
   ///   "mandatory": false
   /// }
   /// ```
-  factory ReleaseInfo.fromManifest(String body, {required bool isIos}) {
+  factory ReleaseInfo.fromManifest(
+    String body, {
+    required bool isIos,
+    bool previews = false,
+  }) {
     final Object? json = jsonDecode(body);
-    if (json is List) return ReleaseInfo._fromGitHubList(json);
+    if (json is List) {
+      return ReleaseInfo._fromGitHubList(json, previews: previews);
+    }
     if (json is! Map<String, dynamic>) {
       throw const FormatException('The manifest is not a JSON object.');
     }
@@ -131,6 +143,9 @@ class ReleaseInfo {
                 note.length > 160 ? '${note.substring(0, 160)}…' : note,
             ]
           : const [],
+      text: notes is List
+          ? [for (final note in notes.whereType<String>()) '- $note'].join('\n')
+          : '',
       minSupported: minSupported is String
           ? AppVersion.tryParse(minSupported)
           : null,
@@ -140,14 +155,17 @@ class ReleaseInfo {
 
   /// Reads GitHub's list of recent releases, newest first, as served by
   /// `https://api.github.com/repos/<owner>/<repo>/releases`. The newest
-  /// stable release is the one offered; drafts, pre-releases and tags that
-  /// are not versions are left out.
-  factory ReleaseInfo._fromGitHubList(List<Object?> releases) {
+  /// release is the one offered; drafts, tags that are not versions and,
+  /// without [previews], pre-releases are left out.
+  factory ReleaseInfo._fromGitHubList(
+    List<Object?> releases, {
+    required bool previews,
+  }) {
     final stable = [
       for (final release in releases)
         if (release is Map<String, dynamic> &&
             release['draft'] != true &&
-            release['prerelease'] != true &&
+            (previews || release['prerelease'] != true) &&
             release['tag_name'] is String &&
             AppVersion.tryParse(release['tag_name'] as String) != null)
           release,
@@ -155,20 +173,26 @@ class ReleaseInfo {
     if (stable.isEmpty) {
       throw const FormatException('The list has no stable release.');
     }
-    final versions = [
+    final history = [
       for (final release in stable)
-        AppVersion.tryParse(release['tag_name'] as String)!,
-    ]..sort((a, b) => b.compareTo(a));
+        (
+          version: AppVersion.tryParse(release['tag_name'] as String)!,
+          text: _textOf(release),
+        ),
+    ]..sort((a, b) => b.version.compareTo(a.version));
     final newest = stable.firstWhere(
       (release) =>
-          AppVersion.tryParse(release['tag_name'] as String) == versions.first,
+          AppVersion.tryParse(release['tag_name'] as String) ==
+          history.first.version,
     );
     final info = ReleaseInfo._fromGitHub(newest);
     return ReleaseInfo(
       version: info.version,
       url: info.url,
       notes: info.notes,
-      published: versions,
+      text: info.text,
+      apk: info.apk,
+      history: history,
     );
   }
 
@@ -187,29 +211,64 @@ class ReleaseInfo {
     if (url == null || url.scheme != 'https' || url.host != 'github.com') {
       throw const FormatException('The release has no GitHub page link.');
     }
-    final text = json['body'];
+    final text = _textOf(json);
     return ReleaseInfo(
       version: version,
       url: url,
       notes: [
-        if (text is String)
-          for (final line
-              in text
-                  .split('\n')
-                  .map((line) => line.trim())
-                  .where((line) => line.startsWith(RegExp(r'[-*] ')))
-                  .take(5))
-            line.length > 162
-                ? '${line.substring(2, 162)}…'
-                : line.substring(2),
+        for (final line
+            in text
+                .split('\n')
+                .map((line) => line.trim())
+                .where((line) => line.startsWith(RegExp(r'[-*] ')))
+                .take(5))
+          line.length > 162 ? '${line.substring(2, 162)}…' : line.substring(2),
       ],
+      text: text,
+      apk: _apkOf(json['assets']),
     );
+  }
+
+  static String _textOf(Map<String, dynamic> release) {
+    final text = release['body'];
+    return text is String ? text.replaceAll('\r', '') : '';
+  }
+
+  /// The file for this phone: the one of its processor, or the one for all.
+  static ReleaseApk? _apkOf(Object? assets) {
+    if (assets is! List) return null;
+    final files = <String, ReleaseApk>{};
+    for (final asset in assets.whereType<Map<String, dynamic>>()) {
+      final name = asset['name'];
+      final link = asset['browser_download_url'];
+      final url = link is String ? Uri.tryParse(link) : null;
+      if (name is! String || !name.endsWith('.apk')) continue;
+      if (url == null || url.scheme != 'https' || url.host != 'github.com') {
+        continue;
+      }
+      final digest = asset['digest'];
+      files[name] = (
+        url: url,
+        size: asset['size'] as int?,
+        sha256: digest is String && digest.startsWith('sha256:')
+            ? digest.substring(7)
+            : null,
+      );
+    }
+    ReleaseApk? ending(String end) => files.entries
+        .where((file) => file.key.endsWith(end))
+        .firstOrNull
+        ?.value;
+    return (Abi.current() == Abi.androidArm64
+            ? ending('arm64-v8a.apk')
+            : null) ??
+        ending('universal.apk');
   }
 
   final AppVersion version;
 
   /// The official page to get the release from: a store listing or release
-  /// page. NocTune only opens it; it never downloads or installs anything.
+  /// page. It is opened where there is no [apk] to install.
   final Uri url;
   final List<String> notes;
 
@@ -217,9 +276,15 @@ class ReleaseInfo {
   final AppVersion? minSupported;
   final bool mandatory;
 
+  /// All that the release says of itself, as Markdown.
+  final String text;
+
+  /// What to download and install, where the release has it for this phone.
+  final ReleaseApk? apk;
+
   /// The stable releases known, newest first, when the release came from a
   /// GitHub release list; empty for a single release or a manifest.
-  final List<AppVersion> published;
+  final List<({AppVersion version, String text})> history;
 }
 
 /// A release worth telling the user about now.
@@ -233,6 +298,12 @@ class UpdatePrompt {
 
   final ReleaseInfo release;
   final AppVersion installed;
+
+  /// The releases since the installed one, newest first.
+  List<({AppVersion version, String text})> get missed => [
+    for (final past in release.history)
+      if (installed < past.version) past,
+  ];
 
   /// True when the publisher marked the release mandatory, or the installed
   /// version is older than the minimum it still supports.
@@ -274,9 +345,13 @@ class UpdateService {
     required this.installed,
     required SharedPreferences preferences,
     required this.isIos,
+    this.previews = false,
     this.fetch = fetchManifestOverHttps,
     this._now = DateTime.now,
   }) : _prefs = preferences;
+
+  /// Whether pre-releases are offered as well.
+  final bool previews;
 
   static const _manifestKey = 'update_manifest';
   static const _skippedKey = 'update_skipped_version';
@@ -340,8 +415,12 @@ class UpdateService {
     if (!isConfigured) return (update: null, checked: false);
     final ReleaseInfo release;
     try {
-      final fresh = await fetch(_fetchUrl);
-      release = ReleaseInfo.fromManifest(fresh, isIos: isIos);
+      final fresh = await fetch(releasesUrl);
+      release = ReleaseInfo.fromManifest(
+        fresh,
+        isIos: isIos,
+        previews: previews,
+      );
       await _prefs.setString(_manifestKey, fresh);
     } on Exception {
       return (update: null, checked: false);
@@ -364,14 +443,14 @@ class UpdateService {
     final minSupported = release.minSupported;
     return release.mandatory ||
         (minSupported != null && installed < minSupported) ||
-        release.published.where((version) => installed < version).length >=
+        release.history.where((past) => installed < past.version).length >=
             forceAfterReleases;
   }
 
   /// Where to ask. GitHub's "latest release" address is swapped for its
   /// list of recent releases, which also tells how far behind the app is.
   /// Five are enough to know whether it is three or more behind.
-  Uri get _fetchUrl {
+  Uri get releasesUrl {
     final url = Uri.parse(manifestUrl);
     final latest = RegExp(r'^/repos/[^/]+/[^/]+/releases/latest$');
     if (url.host != 'api.github.com' || !latest.hasMatch(url.path)) return url;
@@ -386,9 +465,9 @@ class UpdateService {
   Future<ReleaseInfo?> _latestRelease() async {
     var body = _prefs.getString(_manifestKey);
     try {
-      final fresh = await fetch(_fetchUrl);
+      final fresh = await fetch(releasesUrl);
       // Validate before caching, so a bad response can't stick.
-      ReleaseInfo.fromManifest(fresh, isIos: isIos);
+      ReleaseInfo.fromManifest(fresh, isIos: isIos, previews: previews);
       body = fresh;
       await _prefs.setString(_manifestKey, fresh);
     } on Exception {
@@ -396,7 +475,7 @@ class UpdateService {
     }
     if (body == null) return null;
     try {
-      return ReleaseInfo.fromManifest(body, isIos: isIos);
+      return ReleaseInfo.fromManifest(body, isIos: isIos, previews: previews);
     } on FormatException {
       return null;
     }

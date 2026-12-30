@@ -1,21 +1,22 @@
 import '../data/models/track.dart';
+import 'tr.dart';
 
 /// Display name for a stored codec id.
 String codecLabel(String? codec) => switch (codec) {
-  null => 'Unknown format',
-  'flac' => 'FLAC',
-  'alac' => 'Apple Lossless',
-  'pcm' => 'WAV',
-  'wav' => 'WAV',
-  'aac' => 'AAC',
-  'm4a' || 'mp4' => 'MPEG-4 audio',
-  'mp3' => 'MP3',
-  'opus' => 'Opus',
-  'ogg' => 'Ogg Vorbis',
-  'eac3-joc' => 'Dolby Atmos',
-  'eac3' => 'Dolby Digital Plus',
-  'ac3' => 'Dolby Digital',
-  'ac4' => 'Dolby AC-4',
+  null => tr('Unknown format'),
+  'flac' => tr('FLAC'),
+  'alac' => tr('Apple Lossless'),
+  'pcm' => tr('WAV'),
+  'wav' => tr('WAV'),
+  'aac' => tr('AAC'),
+  'm4a' || 'mp4' => tr('MPEG-4 audio'),
+  'mp3' => tr('MP3'),
+  'opus' => tr('Opus'),
+  'ogg' => tr('Ogg Vorbis'),
+  'eac3-joc' => tr('Dolby Atmos'),
+  'eac3' => tr('Dolby Digital Plus'),
+  'ac3' => tr('Dolby Digital'),
+  'ac4' => tr('Dolby AC-4'),
   _ => codec.toUpperCase(),
 };
 
@@ -74,12 +75,13 @@ String qualityLabel(Track track) {
 /// [atmos] must come from [formatBadges], so an Atmos recording on a device
 /// that can't decode it is described by its codec instead.
 String? qualityBadgeLabel(Track track, {required bool atmos}) {
-  if (atmos) return 'Dolby Atmos';
+  if (atmos) return tr('Dolby Atmos');
   final codec = track.codec;
   if (codec == null) return null;
-  if (isLossless(codec)) return isHiRes(track) ? 'Hi-Res Lossless' : 'Lossless';
+  if (isLossless(codec))
+    return isHiRes(track) ? tr('Hi-Res Lossless') : tr('Lossless');
   final name = switch (codec) {
-    'eac3-joc' || 'eac3' => 'Dolby Digital+',
+    'eac3-joc' || 'eac3' => tr('Dolby Digital+'),
     _ => codecLabel(codec),
   };
   final bitrate = track.bitrate;

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- How the app opens: a field in the launcher icon's colour with the mark in
+     its middle. lib/third_party/mornye/opening goes on from it. Android 12 and
+     later take the theme of the chosen icon (Opening.kt), older versions the
+     brand one. The colours are in app_icon_colors.xml.
+     From Mornye (android/app/src/main/res/values/opening.xml),
+     Copyright 2026 zarzet, LGPL-3.0-only; see lib/third_party/mornye. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <attr name="openingField" format="color" />
+    <attr name="openingMoon" format="color" />
+    <attr name="openingBars" format="color" />
+
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="openingField">@color/app_icon_brand_top</item>
+        <item name="openingMoon">@color/app_icon_brand_moon</item>
+        <item name="openingBars">@color/app_icon_brand_bars</item>
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">?attr/openingField</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/opening_mark_playing</item>
+        <item name="android:windowSplashScreenAnimationDuration" tools:targetApi="31">1000</item>
+        <item name="android:windowSplashScreenBehavior" tools:targetApi="33">icon_preferred</item>
+    </style>
+    <style name="LaunchTheme.Orange">
+        <item name="openingField">@color/app_icon_orange_top</item>
+        <item name="openingMoon">@color/app_icon_orange_moon</item>
+        <item name="openingBars">@color/app_icon_orange_bars</item>
+    </style>
+    <style name="LaunchTheme.Green">
+        <item name="openingField">@color/app_icon_green_top</item>
+        <item name="openingMoon">@color/app_icon_green_moon</item>
+        <item name="openingBars">@color/app_icon_green_bars</item>
+    </style>
+    <style name="LaunchTheme.Teal">
+        <item name="openingField">@color/app_icon_teal_top</item>
+        <item name="openingMoon">@color/app_icon_teal_moon</item>
+        <item name="openingBars">@color/app_icon_teal_bars</item>
+    </style>
+    <style name="LaunchTheme.Blue">
+        <item name="openingField">@color/app_icon_blue_top</item>
+        <item name="openingMoon">@color/app_icon_blue_moon</item>
+        <item name="openingBars">@color/app_icon_blue_bars</item>
+    </style>
+    <style name="LaunchTheme.Purple">
+        <item name="openingField">@color/app_icon_purple_top</item>
+        <item name="openingMoon">@color/app_icon_purple_moon</item>
+        <item name="openingBars">@color/app_icon_purple_bars</item>
+    </style>
+    <style name="LaunchTheme.Pink">
+        <item name="openingField">@color/app_icon_pink_top</item>
+        <item name="openingMoon">@color/app_icon_pink_moon</item>
+        <item name="openingBars">@color/app_icon_pink_bars</item>
+    </style>
+    <style name="LaunchTheme.Ink">
+        <item name="openingField">@color/app_icon_ink_top</item>
+        <item name="openingMoon">@color/app_icon_ink_moon</item>
+        <item name="openingBars">@color/app_icon_ink_bars</item>
+    </style>
+    <style name="LaunchTheme.White">
+        <item name="openingField">@color/app_icon_white_top</item>
+        <item name="openingMoon">@color/app_icon_white_moon</item>
+        <item name="openingBars">@color/app_icon_white_bars</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+    </style>
+</resources>

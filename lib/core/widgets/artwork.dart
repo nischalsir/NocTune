@@ -1,7 +1,10 @@
 import 'dart:io';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
+import '../../third_party/mornye/material/look_icon.dart';
+import '../../third_party/mornye/opening/opening_places.dart';
 import '../motion.dart';
 import '../theme/noc_palette.dart';
 
@@ -28,7 +31,7 @@ class Artwork extends StatelessWidget {
     final isNetwork =
         path != null &&
         (path.startsWith('http://') || path.startsWith('https://'));
-    return ClipRRect(
+    final cover = ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: SizedBox.square(
         dimension: size,
@@ -56,6 +59,7 @@ class Artwork extends StatelessWidget {
               ),
       ),
     );
+    return path == null || path.isEmpty ? cover : OpeningPicture(child: cover);
   }
 }
 
@@ -94,8 +98,8 @@ class _Placeholder extends StatelessWidget {
     final palette = context.noc;
     return ColoredBox(
       color: palette.glassSolid,
-      child: Icon(
-        Icons.music_note_rounded,
+      child: LookIcon(
+        CupertinoIcons.music_note,
         size: size * 0.45,
         color: palette.textTertiary,
       ),

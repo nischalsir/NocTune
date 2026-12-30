@@ -930,6 +930,48 @@ class AutoplayTaste {
     });
   }
 
+  /// The log, for a backup. The model learns again from it.
+  Future<List<Map<String, Object?>>> backup() async => [
+    for (final row in await _readRows()) {...row}..remove('id'),
+  ];
+
+  /// Puts the log of a [backup] in the place of this one.
+  Future<void> restore(List<Object?> rows) async {
+    await reset();
+    await (_writing = _writing.then((_) async {
+      final batch = (await _open()).batch();
+      for (final row in rows) {
+        if (row case {'at': int _, 'kind': String _, 'reward': num _, 'song': String _, 'artist': String _}) {
+          batch.insert('plays', {for (final key in const ['at', 'kind', 'reward', 'song', 'artist']) key: row[key]});
+        }
+      }
+      await batch.commit(noResult: true);
+    }));
+    await train();
+  }
+
+  /// Only when each song played and how it went, for the listener's profile.
+  Future<List<AutoplayTastePlay>> readRhythmLog() async {
+    await flush();
+    final rows = await (await _open()).query(
+      'plays',
+      columns: const ['at', 'kind'],
+      orderBy: 'id',
+    );
+    final kinds = AutoplayFeedbackKind.values.asNameMap();
+    return [
+      for (final row in rows)
+        if (kinds[row['kind']] case final kind?)
+          AutoplayTastePlay(
+            song: '',
+            artist: '',
+            at: DateTime.fromMillisecondsSinceEpoch(row['at']! as int),
+            kind: kind,
+            reward: 0,
+          ),
+    ];
+  }
+
   Future<List<Map<String, Object?>>> _readRows() async {
     await flush();
     return (await _open()).query('plays', orderBy: 'id');

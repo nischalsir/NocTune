@@ -9,6 +9,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
+import 'material/look_icon.dart';
 import 'motion.dart';
 
 const _pressTolerance = Tolerance(distance: 0.01, velocity: 0.5);
@@ -141,7 +142,7 @@ class _MornyePlaybackButtonState extends State<MornyePlaybackButton>
   Widget _skipGlyph(bool reduceMotion) => AnimatedBuilder(
     animation: _skip,
     builder: (context, _) {
-      if (!_skip.isAnimating || reduceMotion) return Icon(widget.icon);
+      if (!_skip.isAnimating || reduceMotion) return LookIcon(widget.icon);
       final progress = MornyeMotion.fast.curve.transform(_skip.value);
       final size = widget.iconSize;
       Widget triangle(double position, double scale) => Positioned(
@@ -153,7 +154,7 @@ class _MornyePlaybackButtonState extends State<MornyePlaybackButton>
           scale: scale,
           child: const FittedBox(
             fit: BoxFit.fill,
-            child: Icon(CupertinoIcons.play_fill),
+            child: LookIcon(CupertinoIcons.play_fill),
           ),
         ),
       );
@@ -236,7 +237,7 @@ class _MornyePlaybackButtonState extends State<MornyePlaybackButton>
                           key: ValueKey(widget.icon),
                           child: _isSkip
                               ? _skipGlyph(reduceMotion)
-                              : Icon(widget.icon),
+                              : LookIcon(widget.icon),
                         ),
                 ),
               ),

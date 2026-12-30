@@ -1,0 +1,19 @@
+<!-- What NocTune writes outside its own pages. Other languages: values-*/words.xml. -->
+<resources>
+    <string name="word_download_service">Download service</string>
+    <string name="word_new_songs">New songs</string>
+    <string name="word_new_songs_about">Tells what a scan has found</string>
+    <string name="word_downloads">Downloads</string>
+    <string name="word_downloads_about">How far downloads are</string>
+    <string name="word_finished_downloads">Finished downloads</string>
+    <string name="word_finished_downloads_about">Tells when downloads are done</string>
+    <string name="word_new_versions">New versions</string>
+    <string name="word_new_versions_about">Tells when a new version of the app is out</string>
+    <string name="word_downloading">Downloading %1$s</string>
+    <string name="word_downloaded">Downloaded %1$s</string>
+    <string name="word_download_failed">Download failed: %1$s</string>
+    <string name="word_saved_via">Saved via %1$s</string>
+    <string name="word_verify">Verification required for %1$s</string>
+    <string name="word_verify_unsupported">%1$s needs a verification NocTune doesn\'t support. Choose another provider.</string>
+    <string name="word_service_down">%1$s: This download service isn\'t working right now. Try again later or choose another provider.</string>
+</resources>

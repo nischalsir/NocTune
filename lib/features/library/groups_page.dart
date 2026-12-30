@@ -4,12 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/first_entrance.dart';
 import '../../data/models/playlist.dart';
 import '../../data/repositories/library_repository.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../../third_party/mornye/zoom_route.dart';
+import 'artist_portraits.dart';
 import 'collection_actions.dart';
 import 'collection_screen.dart';
 import 'library_page.dart';
@@ -69,7 +72,7 @@ class GroupRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final title = groupTitle(group, summary.name);
     void open() => Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      SteadyPageRoute<void>(
         builder: (_) => GroupScreen(
           group: group,
           name: summary.name,
@@ -77,12 +80,20 @@ class GroupRow extends ConsumerWidget {
         ),
       ),
     );
+    final artist = group == TrackGroup.artist;
+    final cover = Artwork(
+      path: summary.artPath,
+      size: CollectionRow.coverSize,
+      radius: artist ? CollectionRow.coverSize / 2 : 8,
+    );
     return CollectionRow(
-      cover: Artwork(
-        path: summary.artPath,
-        size: CollectionRow.coverSize,
-        radius: group == TrackGroup.artist ? CollectionRow.coverSize / 2 : 8,
-      ),
+      cover: artist
+          ? ArtistPortraitCircle(
+              artist: summary.name,
+              size: CollectionRow.coverSize,
+              cover: cover,
+            )
+          : cover,
       title: title,
       subtitle: songCount(summary.trackCount),
       divider: true,
@@ -97,6 +108,29 @@ class GroupRow extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Asks how the albums are ordered. [apply] runs the change, for a page that
+/// shows it its own way.
+Future<void> chooseAlbumSort(
+  BuildContext context,
+  WidgetRef ref, {
+  void Function(VoidCallback change)? apply,
+}) async {
+  final chosen = await showSettingsChoices<AlbumSort>(
+    context,
+    title: tr('Sort albums'),
+    selected: ref.read(libraryViewProvider).albumSort,
+    choices: [
+      for (final sort in AlbumSort.values)
+        (value: sort, icon: sort.icon, title: sort.label, subtitle: null),
+    ],
+  );
+  if (chosen == null) return;
+  void change() => ref
+      .read(libraryViewProvider.notifier)
+      .change((view) => view.copyWith(albumSort: chosen));
+  apply == null ? change() : apply(change);
 }
 
 /// Every album, as covers.
@@ -116,8 +150,8 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
       libraryViewProvider.select((view) => (view.albumSort, view.filter.count)),
     );
     return LibraryPage(
-      title: 'Albums',
-      searchHint: 'Search albums',
+      title: tr('Albums'),
+      searchHint: tr('Search albums'),
       onSearch: (query) => setState(() => _query = query.toLowerCase()),
       slivers: (context) =>
           librarySlivers(ref.watch(filteredAlbumsProvider), (all) {
@@ -133,30 +167,9 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: LibraryListBar(
-                      count:
-                          '${albums.length} '
-                          '${albums.length == 1 ? 'album' : 'albums'}',
+                      count: albumCount(albums.length),
                       sort: sort.label,
-                      onSort: () async {
-                        final chosen = await showSettingsChoices<AlbumSort>(
-                          context,
-                          title: 'Sort albums',
-                          selected: sort,
-                          choices: [
-                            for (final sort in AlbumSort.values)
-                              (
-                                value: sort,
-                                icon: sort.icon,
-                                title: sort.label,
-                                subtitle: null,
-                              ),
-                          ],
-                        );
-                        if (chosen == null) return;
-                        ref
-                            .read(libraryViewProvider.notifier)
-                            .change((view) => view.copyWith(albumSort: chosen));
-                      },
+                      onSort: () => chooseAlbumSort(context, ref),
                     ),
                   ),
                 ),
@@ -164,11 +177,11 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
                 LibraryEmpty(
                   icon: CupertinoIcons.square_stack,
                   title: all.isEmpty && filters == 0
-                      ? 'Nothing to show'
-                      : 'No matches',
+                      ? tr('Nothing to show')
+                      : tr('No matches'),
                   message: all.isEmpty && filters == 0
-                      ? 'None of your songs has an album tag.'
-                      : 'No album in your library matches.',
+                      ? tr('None of your songs has an album tag.')
+                      : tr('No album in your library matches.'),
                 )
               else
                 CoverGrid(
@@ -210,7 +223,7 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
       id: 'library-${widget.section.name}',
       child: LibraryPage(
         title: title,
-        searchHint: 'Search ${title.toLowerCase()}',
+        searchHint: tr('Search {title}', {'title': title.toLowerCase()}),
         onSearch: (query) => setState(() => _query = query.toLowerCase()),
         labelAt: groups.isEmpty
             ? null
@@ -226,22 +239,26 @@ class _GroupsPageState extends ConsumerState<GroupsPage> {
             if (groups.isEmpty)
               LibraryEmpty(
                 icon: widget.section.icon,
-                title: all.isEmpty ? 'Nothing to show' : 'No matches',
+                title: all.isEmpty ? tr('Nothing to show') : tr('No matches'),
                 message: all.isNotEmpty
-                    ? 'Nothing in your library matches.'
+                    ? tr('Nothing in your library matches.')
                     : switch (group) {
-                        TrackGroup.genre =>
+                        TrackGroup.genre => tr(
                           'None of your songs has a genre '
-                              'tag.',
-                        TrackGroup.album =>
+                          'tag.',
+                        ),
+                        TrackGroup.album => tr(
                           'None of your songs has an album '
-                              'tag.',
-                        TrackGroup.artist =>
+                          'tag.',
+                        ),
+                        TrackGroup.artist => tr(
                           'None of your songs has an '
-                              'artist tag.',
-                        TrackGroup.folder =>
+                          'artist tag.',
+                        ),
+                        TrackGroup.folder => tr(
                           'Add music to browse it by '
-                              'folder.',
+                          'folder.',
+                        ),
                       },
               )
             else

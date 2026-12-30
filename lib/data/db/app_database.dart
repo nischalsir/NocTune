@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 /// Opens NocTune's on-device SQLite database and owns its schema.
 abstract final class AppDatabase {
-  static const _version = 5;
+  static const _version = 7;
 
   /// Opens the database. Tests pass an in-memory [path] and an FFI [factory].
   static Future<Database> open({String? path, DatabaseFactory? factory}) async {
@@ -124,6 +124,32 @@ abstract final class AppDatabase {
       );
       await db.execute(
         'UPDATE tracks SET listened_ms = duration_ms * play_count',
+      );
+    }
+    if (from < 6) {
+      // Songs played from the internet have no row in tracks, so their plays
+      // keep what the song is, and how long each was listened to.
+      await db.execute('''
+        CREATE TABLE online_plays(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          song TEXT NOT NULL,
+          title TEXT NOT NULL,
+          artist TEXT,
+          album TEXT,
+          cover TEXT,
+          played_at INTEGER NOT NULL,
+          listened_ms INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      await db.execute(
+        'CREATE INDEX online_plays_song ON online_plays(song, played_at)',
+      );
+    }
+    if (from < 7) {
+      // Songs in a folder the listener turned off. They keep their row, and
+      // with it their place in playlists, favourites and history.
+      await db.execute(
+        'ALTER TABLE tracks ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0',
       );
     }
   }

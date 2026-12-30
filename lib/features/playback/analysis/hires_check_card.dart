@@ -14,8 +14,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/audio_format.dart';
+import '../../../core/tr.dart';
 import '../../../data/models/track.dart';
 import '../../../third_party/mornye/action_button.dart';
+import '../../../third_party/mornye/material/look_icon.dart';
 import '../../../third_party/mornye/motion.dart';
 import 'audio_analysis.dart';
 import 'audio_analysis_card.dart';
@@ -74,9 +76,9 @@ class _HiResCheckCardState extends ConsumerState<HiResCheckCard> {
     try {
       result = await request.result;
     } on UnsupportedAudioException {
-      error = 'Only FLAC, ALAC and WAV files can be checked';
+      error = tr('Only FLAC, ALAC and WAV files can be checked');
     } on AudioAnalysisException catch (e) {
-      error = 'Hi-Res check failed: ${e.message}';
+      error = tr('Hi-Res check failed: {e}', {'e': e.message});
     }
     // Another check, or another song, has taken its place.
     if (!mounted || _running != request) return;
@@ -113,7 +115,7 @@ class _HiResCheckCardState extends ConsumerState<HiResCheckCard> {
           child: CupertinoButton(
             padding: const EdgeInsets.all(12),
             onPressed: onPressed,
-            child: Icon(
+            child: LookIcon(
               icon,
               color: colors.onSurfaceVariant,
               size: 22,
@@ -136,7 +138,7 @@ class _HiResCheckCardState extends ConsumerState<HiResCheckCard> {
           children: [
             Expanded(
               child: Text(
-                'Hi-Res Authenticity',
+                tr('Hi-Res Authenticity'),
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
                   color: colors.onSurface,
                   fontWeight: FontWeight.w600,
@@ -151,28 +153,32 @@ class _HiResCheckCardState extends ConsumerState<HiResCheckCard> {
                   _copied == null
                       ? CupertinoIcons.doc_on_doc
                       : CupertinoIcons.checkmark,
-                  _copied == null ? 'Copy report' : 'Report copied',
+                  _copied == null ? tr('Copy report') : tr('Report copied'),
                   () => _copy(result),
                 ),
-              glyph(CupertinoIcons.refresh, 'Re-analyze', _check),
+              glyph(CupertinoIcons.refresh, tr('Re-analyze'), _check),
             ],
           ],
         ),
         const SizedBox(height: 8),
         if (_running != null)
-          secondary('Reading the whole file. Long tracks take a little longer.')
+          secondary(
+            tr('Reading the whole file. Long tracks take a little longer.'),
+          )
         else if (_error case final error?)
           Text(error, style: TextStyle(color: colors.error, fontSize: 15))
         else if (result == null) ...[
           secondary(
-            'Reads the whole file and checks its integrity, real bit depth, '
-            'frequency range and traces of lossy compression.',
+            tr(
+              'Reads the whole file and checks its integrity, real bit depth, '
+              'frequency range and traces of lossy compression.',
+            ),
           ),
           const SizedBox(height: 20),
           MornyeActionButton(
             kind: MornyeActionKind.tonal,
             icon: CupertinoIcons.search,
-            label: 'Check',
+            label: tr('Check'),
             onPressed: _check,
           ),
         ] else

@@ -229,6 +229,27 @@ void main() {
       expect((await repository.tracks()).single.title, 'keep');
     });
 
+    test('keeps the songs of a memory card that was taken out', () async {
+      const card = '/storage/1A2B-3C4D/Music/a.mp3';
+      const phone = '/storage/emulated/0/Music/b.mp3';
+      final source = _FixedSource(const [
+        DiscoveredFile(path: card, sizeBytes: 1, modifiedMs: 1),
+        DiscoveredFile(path: phone, sizeBytes: 1, modifiedMs: 1),
+      ]);
+      final scanner = LibraryScanner(
+        repository: repository,
+        sources: [source],
+        artworkDir: artworkDir,
+      );
+      await scanner.scan();
+
+      source.files = const [];
+      final summary = await scanner.scan();
+
+      expect(summary.removed, 1);
+      expect((await repository.tracks()).single.uri, card);
+    });
+
     test('reports progress up to the number of changed files', () async {
       for (var i = 0; i < 45; i++) {
         write('track$i.wav', _wav(sampleRate: 100));

@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../data/models/track.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../home/home_shelves.dart';
 import '../settings/settings_page_frame.dart';
@@ -25,24 +27,24 @@ class ExtensionDownloadsScreen extends ConsumerWidget {
     );
     final library = ref.watch(allTracksProvider).value ?? const <Track>[];
     final sections = [
-      ('In progress', queue.where((item) => item.isActive)),
+      (tr('In progress'), queue.where((item) => item.isActive)),
       (
-        'Failed',
+        tr('Failed'),
         queue.where((item) => item.status == ExtensionDownloadStatus.failed),
       ),
       (
-        'Completed',
+        tr('Completed'),
         queue.where((item) => item.status == ExtensionDownloadStatus.completed),
       ),
     ];
 
     return SettingsPageFrame(
-      title: 'Download queue',
+      title: tr('Download queue'),
       actions: [
         if (queue.any((item) => !item.isActive))
           HomeRoundButton(
             CupertinoIcons.trash,
-            label: 'Clear finished',
+            label: tr('Clear finished'),
             onTap: ref
                 .read(extensionControllerProvider.notifier)
                 .clearFinishedDownloads,
@@ -51,13 +53,14 @@ class ExtensionDownloadsScreen extends ConsumerWidget {
       ],
       slivers: [
         if (queue.isEmpty)
-          const SliverFillRemaining(
+          SliverFillRemaining(
             hasScrollBody: false,
             child: EmptyState(
               icon: CupertinoIcons.arrow_down_circle,
-              title: 'No downloads in queue',
-              message:
-                  'Songs and albums you download from extensions appear here.',
+              title: tr('No downloads in queue'),
+              message: tr(
+                'Songs and albums you download from extensions appear here.',
+              ),
             ),
           ),
       ],
@@ -138,11 +141,15 @@ class _QueueRow extends ConsumerWidget {
                       if (track.artist.isNotEmpty) track.artist,
                       if (track.providerName.isNotEmpty) track.providerName,
                       switch (item.status) {
-                        ExtensionDownloadStatus.queued => 'Queued',
-                        ExtensionDownloadStatus.downloading => 'Downloading…',
-                        ExtensionDownloadStatus.completed => 'Saved to library',
+                        ExtensionDownloadStatus.queued => tr('Queued'),
+                        ExtensionDownloadStatus.downloading => tr(
+                          'Downloading…',
+                        ),
+                        ExtensionDownloadStatus.completed => tr(
+                          'Saved to library',
+                        ),
                         ExtensionDownloadStatus.failed =>
-                          item.errorMessage ?? 'Failed',
+                          item.errorMessage ?? tr('Failed'),
                       },
                     ].join(' · '),
                     maxLines: 2,
@@ -161,7 +168,7 @@ class _QueueRow extends ConsumerWidget {
               )
             else if (failed) ...[
               IconButton(
-                tooltip: 'Retry ${track.title}',
+                tooltip: tr('Retry {track}', {'track': track.title}),
                 onPressed: () async {
                   try {
                     await controller.downloadTrack(track);
@@ -169,18 +176,20 @@ class _QueueRow extends ConsumerWidget {
                     // Error state is recorded in downloadQueue.
                   }
                 },
-                icon: const Icon(CupertinoIcons.refresh, size: 22),
+                icon: const LookIcon(CupertinoIcons.refresh, size: 22),
               ),
               IconButton(
-                tooltip: 'Remove from queue',
+                tooltip: tr('Remove from queue'),
                 onPressed: () => controller.removeDownloadItem(item.uniqueKey),
-                icon: const Icon(CupertinoIcons.xmark, size: 20),
+                icon: const LookIcon(CupertinoIcons.xmark, size: 20),
               ),
             ] else
               IconButton(
-                tooltip: play == null ? 'Downloaded' : 'Play ${track.title}',
+                tooltip: play == null
+                    ? tr('Downloaded')
+                    : tr('Play {track}', {'track': track.title}),
                 onPressed: play,
-                icon: Icon(
+                icon: LookIcon(
                   play == null
                       ? CupertinoIcons.check_mark
                       : CupertinoIcons.play_circle_fill,

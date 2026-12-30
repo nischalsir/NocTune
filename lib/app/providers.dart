@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../core/kept_options.dart';
 import '../data/models/playlist.dart';
 import '../data/models/track.dart';
 import '../data/repositories/library_repository.dart';
+import '../features/library/library_options.dart';
 import '../features/playback/noc_audio_handler.dart';
 import '../features/playback/online_plays.dart';
 import '../features/playback/play_history_recorder.dart';
@@ -63,6 +67,16 @@ LibraryRepository _liveRepository(Ref ref) {
   ref.onDispose(subscription.cancel);
   return repository;
 }
+
+/// Whose names the artists in the library are.
+final artistGroupingProvider = Provider<ArtistGrouping>(
+  (ref) => ref.watch(
+    keptOptionsProvider.select(
+      (options) =>
+          options.named(LibraryOptions.artistGrouping, ArtistGrouping.values),
+    ),
+  ),
+);
 
 typedef TrackOrder = ({TrackSort sort, bool ascending});
 
@@ -148,12 +162,15 @@ final libraryStatsProvider = FutureProvider<LibraryStats>(
 
 final trackGroupsProvider =
     FutureProvider.family<List<TrackGroupSummary>, TrackGroup>(
-      (ref, group) => _liveRepository(ref).groups(group),
+      (ref, group) =>
+          _liveRepository(ref).groups(group, artists: ref.watch(artistGroupingProvider)),
     );
 
 final groupTracksProvider =
     FutureProvider.family<List<Track>, ({TrackGroup group, String name})>(
-      (ref, key) => _liveRepository(ref).groupTracks(key.group, key.name),
+      (ref, key) =>
+          _liveRepository(ref)
+              .groupTracks(key.group, key.name, artists: ref.watch(artistGroupingProvider)),
     );
 
 final playlistsProvider = FutureProvider<List<Playlist>>(
@@ -177,7 +194,9 @@ final searchResultsProvider = FutureProvider.family<List<Track>, String>(
 /// The places in the queue in the order they play, and how far along it the
 /// current track is. Shuffled, that is the player's own order.
 final playOrderProvider = Provider<({List<int> order, int at})>((ref) {
-  final count = ref.watch(queueProvider.select((q) => q.value?.length ?? 0));
+  // The queue itself, not only its length: a shuffled song can be given
+  // another turn.
+  final count = ref.watch(queueProvider).value?.length ?? 0;
   final (current, shuffled) = ref.watch(
     playbackStateProvider.select(
       (state) => (
@@ -200,9 +219,19 @@ final playbackStateProvider = StreamProvider<PlaybackState>(
   (ref) => ref.watch(audioHandlerProvider).playbackState,
 );
 
-final currentMediaItemProvider = StreamProvider<MediaItem?>(
-  (ref) => ref.watch(audioHandlerProvider).mediaItem,
-);
+final currentMediaItemProvider = StreamProvider<MediaItem?>((ref) {
+  MediaItem? last;
+  return ref.watch(audioHandlerProvider).mediaItem.map((item) {
+    // Items are equal when their ids are, so a new title, length or cover of
+    // the playing song would go unnoticed.
+    if (item == last && !identical(item, last)) {
+      scheduleMicrotask(() {
+        if (ref.mounted) ref.notifyListeners();
+      });
+    }
+    return last = item;
+  });
+});
 
 /// Library id of the track loaded in the player, if any.
 final currentTrackIdProvider = Provider<int?>(
@@ -258,6 +287,18 @@ class OpenGroupController extends Notifier<GroupRequest?> {
 
 final openGroupProvider = NotifierProvider<OpenGroupController, GroupRequest?>(
   OpenGroupController.new,
+);
+
+/// Asks the shell to show the Library, from a page over the tabs.
+class LibraryRequestController extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void open() => state++;
+}
+
+final libraryRequestProvider = NotifierProvider<LibraryRequestController, int>(
+  LibraryRequestController.new,
 );
 
 /// Asks the shell to look for something in Search.

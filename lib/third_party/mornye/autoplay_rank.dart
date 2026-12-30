@@ -1,7 +1,7 @@
 // From Mornye (lib/services/playable_media.dart and music_player_autoplay.dart), https://github.com/zarzet/Mornye
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
-// See LICENSE and COPYING in this folder. Changed for NocTune: a song holds only what the mixes read, and the ranking keeps only the parts they use: no listening history, randomness setting or session mood.
+// See LICENSE and COPYING in this folder. Changed for NocTune: a song holds only what the mixes read, and the ranking keeps only the parts they use: no listening history or session mood.
 
 import 'dart:math';
 
@@ -61,6 +61,7 @@ List<MixSong> rankAutoplayTracks({
   required Random random,
   required int limit,
   required double Function(MixSong) extra,
+  double variety = 0,
 }) => [
   for (final pick in rankAutoplayPicks(
     session: session,
@@ -69,6 +70,7 @@ List<MixSong> rankAutoplayTracks({
     random: random,
     limit: limit,
     plays: extra,
+    variety: variety,
   ))
     pick.song,
 ];
@@ -82,7 +84,8 @@ List<MixSong> rankAutoplayTracks({
 /// picked album lose priority. [signals] add what metadata cannot tell, such
 /// as how well a song follows the one before. [exploration] adds a sampled
 /// bonus for trying artists, and [weights] multiply the score parts by name
-/// (1 when absent).
+/// (1 when absent). [variety], from 0 to 1, lets chance weigh more than all
+/// of that, up to a plain draw.
 List<AutoplayPick> rankAutoplayPicks({
   required List<MixSong> session,
   required List<MixSong> candidates,
@@ -94,6 +97,7 @@ List<AutoplayPick> rankAutoplayPicks({
   double Function(MixSong)? exploration,
   List<AutoplaySignal> signals = const [],
   Map<String, double> weights = const {},
+  double variety = 0,
 }) {
   String songKey(MixSong song) =>
       '${normalizeLookupText(song.artist)}|${normalizeLookupText(song.title)}';
@@ -175,10 +179,12 @@ List<AutoplayPick> rankAutoplayPicks({
     for (final signal in signals) {
       parts['signal:${signal.name}'] = signal.score(song);
     }
-    var score = random.nextDouble() * 1.5 + (exploration?.call(song) ?? 0);
+    var fit = exploration?.call(song) ?? 0;
     for (final MapEntry(:key, :value) in parts.entries) {
-      score += (weights[key] ?? 1) * value;
+      fit += (weights[key] ?? 1) * value;
     }
+    final score =
+        random.nextDouble() * (1.5 + 40 * variety) + (1 - variety) * fit;
     scored.add((
       song: song,
       score: score,

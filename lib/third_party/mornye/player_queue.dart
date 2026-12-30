@@ -12,7 +12,9 @@ import 'package:flutter/cupertino.dart' show CupertinoColors, CupertinoIcons;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
+import '../../core/tr.dart';
 import 'context_menu.dart';
+import 'material/look_icon.dart';
 import 'motion.dart';
 import 'squircle_border.dart';
 import 'track_swipe.dart';
@@ -157,7 +159,9 @@ class _MornyePlayerQueueState extends State<MornyePlayerQueue> {
                   children: [
                     _ModeButton(
                       icon: CupertinoIcons.shuffle,
-                      label: widget.shuffling ? 'Shuffle on' : 'Shuffle off',
+                      label: widget.shuffling
+                          ? tr('Shuffle on')
+                          : tr('Shuffle off'),
                       selected: widget.shuffling,
                       onPressed: widget.onShuffle,
                     ),
@@ -167,9 +171,9 @@ class _MornyePlayerQueueState extends State<MornyePlayerQueue> {
                           ? CupertinoIcons.repeat_1
                           : CupertinoIcons.repeat,
                       label: switch (widget.repeat) {
-                        AudioServiceRepeatMode.one => 'Repeat one',
-                        AudioServiceRepeatMode.none => 'Repeat off',
-                        _ => 'Repeat all',
+                        AudioServiceRepeatMode.one => tr('Repeat one'),
+                        AudioServiceRepeatMode.none => tr('Repeat off'),
+                        _ => tr('Repeat all'),
                       },
                       selected: widget.repeat != AudioServiceRepeatMode.none,
                       onPressed: widget.onRepeat,
@@ -177,7 +181,9 @@ class _MornyePlayerQueueState extends State<MornyePlayerQueue> {
                     const SizedBox(width: 12),
                     _ModeButton(
                       icon: CupertinoIcons.infinite,
-                      label: widget.autoplay ? 'Autoplay on' : 'Autoplay off',
+                      label: widget.autoplay
+                          ? tr('Autoplay on')
+                          : tr('Autoplay off'),
                       selected: widget.autoplay,
                       onPressed: widget.onAutoplay,
                     ),
@@ -194,7 +200,7 @@ class _MornyePlayerQueueState extends State<MornyePlayerQueue> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Continue playing',
+                                tr('Continue playing'),
                                 style: type.titleLarge?.copyWith(
                                   color: Colors.white,
                                 ),
@@ -203,7 +209,7 @@ class _MornyePlayerQueueState extends State<MornyePlayerQueue> {
                               if (widget.autoplay &&
                                   widget.repeat == AudioServiceRepeatMode.none)
                                 Text(
-                                  'Autoplay from your library',
+                                  tr('Autoplay from your library'),
                                   style: type.bodySmall?.copyWith(
                                     color: Colors.white.withValues(alpha: 0.7),
                                   ),
@@ -215,9 +221,9 @@ class _MornyePlayerQueueState extends State<MornyePlayerQueue> {
                           MornyeMenuReturn(
                             child: Builder(
                               builder: (button) => IconButton(
-                                tooltip: 'Queue options',
+                                tooltip: tr('Queue options'),
                                 color: Colors.white,
-                                icon: const Icon(
+                                icon: const LookIcon(
                                   CupertinoIcons.ellipsis,
                                   size: 20,
                                 ),
@@ -309,12 +315,12 @@ class _MornyePlayerQueueState extends State<MornyePlayerQueue> {
           : ReorderableDragStartListener(
               index: row,
               child: Semantics(
-                label: 'Reorder ${track.item.title}',
+                label: tr('Reorder {item}', {'item': track.item.title}),
                 child: ColoredBox(
                   color: Colors.transparent,
                   child: SizedBox.square(
                     dimension: 44,
-                    child: Icon(
+                    child: LookIcon(
                       CupertinoIcons.line_horizontal_3,
                       color: Colors.white.withValues(alpha: 0.38),
                     ),
@@ -357,7 +363,7 @@ class _ModeButton extends StatelessWidget {
             shape: const StadiumBorder(),
           ),
           onPressed: onPressed,
-          child: Icon(icon, size: 24),
+          child: LookIcon(icon, size: 24),
         ),
       ),
     ),
@@ -432,7 +438,7 @@ class _SwipeToRemoveState extends State<_SwipeToRemove>
           color: CupertinoColors.systemRed.darkColor,
           borderRadius: BorderRadius.circular(12),
         ),
-        child: const Icon(CupertinoIcons.delete, color: Colors.white),
+        child: const LookIcon(CupertinoIcons.delete, color: Colors.white),
       ),
       child: widget.child,
     ),

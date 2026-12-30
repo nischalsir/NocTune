@@ -232,6 +232,8 @@ public final class FfmpegPcmReader {
     Info info = describe(format);
     boolean started = false;
     boolean ended = false;
+    boolean flac = MimeTypes.AUDIO_FLAC.equals(format.sampleMimeType);
+    long lastUs = C.TIME_UNSET;
     float[] samples = new float[0];
     ByteBuffer buffer = newBuffer();
     FfmpegAudioDecoder decoder = null;
@@ -243,13 +245,16 @@ public final class FfmpegPcmReader {
         DecoderInputBuffer input = ended ? null : decoder.dequeueInputBuffer();
         if (input != null) {
           idle = false;
-          ByteBuffer read = next(extractor, buffer);
+          long timeUs = extractor.getSampleTime();
+          // At the end of a FLAC file the extractor gives its last frame over and over.
+          ByteBuffer read = flac && timeUs == lastUs ? null : next(extractor, buffer);
+          lastUs = timeUs;
           if (read == null) {
             ended = true;
             input.addFlag(C.BUFFER_FLAG_END_OF_STREAM);
           } else {
             buffer = read;
-            input.timeUs = extractor.getSampleTime();
+            input.timeUs = timeUs;
             input.ensureSpaceForWrite(buffer.remaining());
             input.data.put(buffer);
             input.flip();

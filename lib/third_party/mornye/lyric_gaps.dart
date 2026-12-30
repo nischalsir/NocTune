@@ -11,6 +11,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
+import '../../core/tr.dart';
 import '../../features/lyrics/lyrics.dart';
 
 /// [lines] with an empty, bounded row for each instrumental break, to count
@@ -60,7 +61,7 @@ class LyricGapDots extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Instrumental',
+    label: tr('Instrumental'),
     child: CustomPaint(
       size: const Size(2 * _GapPainter.spacing + _GapPainter.diameter, 24),
       painter: _GapPainter(start, end, color, position, breathes),

@@ -220,6 +220,17 @@ void main() {
       expect(await repository.trackById(9999), isNull);
     });
 
+    test('loads a queue longer than SQLite takes values at once', () async {
+      final id = (await repository.tracks()).first.id;
+
+      final tracks = await repository.tracksByIds([
+        for (var i = 0; i < 40000; i++) 100000 + i,
+        id,
+      ]);
+
+      expect(tracks.single.id, id);
+    });
+
     test('stores a measured duration', () async {
       final id = (await repository.tracks()).first.id;
 
@@ -444,8 +455,9 @@ void main() {
     });
 
     test('favourites stand for taste while little was played', () async {
-      final loved = (await repository.tracks())
-          .firstWhere((track) => track.title == 'Unplayed');
+      final loved = (await repository.tracks()).firstWhere(
+        (track) => track.title == 'Unplayed',
+      );
       await repository.setFavorite(loved.id, favorite: true);
 
       final request = await libraryMixRequest(repository, DateTime(2027, 3));
@@ -472,8 +484,14 @@ void main() {
     test(
       'listening time is the time actually listened, not track lengths',
       () async {
-        await repository.addListenedTime(ids['A']!, const Duration(seconds: 40));
-        await repository.addListenedTime(ids['C']!, const Duration(seconds: 15));
+        await repository.addListenedTime(
+          ids['A']!,
+          const Duration(seconds: 40),
+        );
+        await repository.addListenedTime(
+          ids['C']!,
+          const Duration(seconds: 15),
+        );
         await repository.addListenedTime(ids['C']!, const Duration(seconds: 5));
 
         final stats = await repository.stats();

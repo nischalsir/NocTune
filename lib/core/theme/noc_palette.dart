@@ -1,15 +1,22 @@
 import 'package:flutter/material.dart';
 
-/// Accent colours the user can choose between in Settings.
+import '../tr.dart';
+
+/// Accent colours the user can choose between in Settings: the app's red and
+/// the system colours of iOS, as Mornye has them (lib/theme/mornye_theme.dart).
 enum NocAccent {
-  red('Racing red', Color(0xFFE5182B), Color(0xFFC8101F)),
-  ember('Ember', Color(0xFFF2642B), Color(0xFFC94A14)),
-  blue('Cool blue', Color(0xFF4C8DF6), Color(0xFF1F63D6)),
-  silver('Silver', Color(0xFFC7CCD6), Color(0xFF5A6170));
+  red('Red (default)', Color(0xFFE5182B), Color(0xFFC8101F)),
+  orange('Orange', Color(0xFFFF9F0A), Color(0xFFC93400)),
+  green('Green', Color(0xFF30D158), Color(0xFF24863D)),
+  teal('Teal', Color(0xFF64D2FF), Color(0xFF0071A4)),
+  blue('Blue', Color(0xFF0A84FF), Color(0xFF0071E3)),
+  purple('Purple', Color(0xFFBF5AF2), Color(0xFF8944AB)),
+  pink('Pink', Color(0xFFFF375F), Color(0xFFD30F45));
 
-  const NocAccent(this.label, this.onDark, this.onLight);
+  const NocAccent(this._label, this.onDark, this.onLight);
 
-  final String label;
+  final String _label;
+  String get label => tr(_label);
 
   /// Accent used on dark surfaces.
   final Color onDark;
@@ -45,9 +52,10 @@ class NocPalette extends ThemeExtension<NocPalette> {
     glassChrome: const Color(0xC4121214),
     glassBorder: const Color(0x1FFFFFFF),
     accent: accent.onDark,
-    onAccent: accent == NocAccent.silver
-        ? const Color(0xFF0B0D12)
-        : Colors.white,
+    onAccent:
+        ThemeData.estimateBrightnessForColor(accent.onDark) == Brightness.dark
+        ? Colors.white
+        : Colors.black,
     textPrimary: Colors.white,
     textSecondary: const Color(0xFF98989F),
     textTertiary: const Color(0xFF7C7C82),

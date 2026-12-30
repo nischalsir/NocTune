@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/tr.dart';
+
 /// The bands a phone's equaliser offers: how far each can go, in decibels,
 /// and the pitch at the middle of each, in hertz.
 typedef EqualizerBands = ({double minDb, double maxDb, List<double> centers});
@@ -113,7 +115,7 @@ String formatDb(double db) {
 
 /// "60 Hz", "3.6 kHz", "14 kHz".
 String formatHz(double hz) {
-  if (hz < 1000) return '${hz.round()} Hz';
+  if (hz < 1000) return tr('{hz} Hz', {'hz': hz.round()});
   final thousands = hz / 1000;
   final whole = thousands == thousands.roundToDouble();
   return '${whole ? thousands.round() : thousands.toStringAsFixed(1)} kHz';
@@ -124,7 +126,7 @@ const _curveKey = 'equalizer_curve';
 const _preampKey = 'equalizer_preamp';
 const _savedKey = 'equalizer_saved';
 
-/// What the user chose on the Equaliser page.
+/// What the user chose on the Equalizer page.
 class EqualizerSettings {
   const EqualizerSettings({
     this.enabled = false,
@@ -192,12 +194,17 @@ class EqualizerSettings {
   /// One line for the Settings page.
   String get summary {
     if (!enabled) {
-      return 'Off. Files are played as they are; a track is labelled '
-          'lossless only when its format is.';
+      return tr(
+        'Off. Files are played as they are; a track is labelled '
+        'lossless only when its format is.',
+      );
     }
-    final shape = curve.name ?? 'your own setting';
+    final shape = curve.name ?? tr('your own setting');
     return preampDb == 0
-        ? 'On: $shape'
-        : 'On: $shape, preamp ${formatDb(preampDb)}';
+        ? tr('On: {shape}', {'shape': shape})
+        : tr('On: {shape}, preamp {formatDb}', {
+            'shape': shape,
+            'formatDb': formatDb(preampDb),
+          });
   }
 }

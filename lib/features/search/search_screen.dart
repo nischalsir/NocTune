@@ -1,4 +1,4 @@
-// The Search tab, laid out as Mornye's glass style lays it out
+// The Search tab, laid out as Mornye's two looks lay it out
 // (lib/screens/home_tab.dart and its parts), https://github.com/zarzet/Mornye
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
@@ -13,13 +13,27 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/kept_options.dart';
+import '../../core/theme/app_look.dart';
 import '../../core/theme/mornye_text_theme.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/noc_backdrop.dart';
 import '../../core/widgets/status_bar_shade.dart';
 import '../../third_party/mornye/context_menu.dart';
+import '../../third_party/mornye/material/app_icon_button.dart';
+import '../../third_party/mornye/material/app_search_field.dart';
+import '../../third_party/mornye/material/app_sliver_header.dart';
+import '../../third_party/mornye/material/collection_tint.dart';
+import '../../third_party/mornye/material/glyph_swap.dart';
+import '../../third_party/mornye/material/loaded_sliver_fade_in.dart';
+import '../../third_party/mornye/material/look_icon.dart';
+import '../../third_party/mornye/material/page_state.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
+import '../../third_party/mornye/material/step_swap.dart';
 import '../../third_party/mornye/search_rows.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../../third_party/spotiflac/mornye_chrome.dart';
+import '../extensions/download_options.dart';
 import '../extensions/extension_controller.dart';
 import '../extensions/extension_downloads_screen.dart';
 import '../extensions/extension_models.dart';
@@ -28,10 +42,17 @@ import '../home/home_shelves.dart';
 import '../home/taste_artists_shelf.dart';
 import '../profile/profile_avatar.dart';
 import '../recognition/song_recognition_page.dart';
+import 'feed/explore.dart';
+import 'feed/explore_host.dart';
+import 'feed/feed_sections.dart';
+import 'feed/feed_skeleton.dart';
+import 'feed/feed_tone.dart' show feedCoverOf;
 import 'link_results.dart';
+import 'material_search.dart';
 import 'online_results.dart';
 import 'search_history.dart';
 import 'search_results.dart';
+import 'search_sleeves.dart';
 
 /// Mornye-style search categories.
 enum SearchCategory {
@@ -43,9 +64,10 @@ enum SearchCategory {
   /// Only the library has these.
   playlists('Playlists', 'playlists');
 
-  const SearchCategory(this.label, this.filterId);
+  const SearchCategory(this._label, this.filterId);
 
-  final String label;
+  final String _label;
+  String get label => tr(_label);
   final String filterId;
 }
 
@@ -123,10 +145,20 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
   String _onlineQuery = '';
   Timer? _debounce;
   bool _wasShowing = false;
-  SearchCategory _category = SearchCategory.all;
+  late SearchCategory _category = ref
+      .read(keptOptionsProvider)
+      .named(DownloadOptions.searchTab, SearchCategory.values);
 
   /// Whether the last searches are shown in place of music to start from.
   bool _recents = false;
+
+  /// The picture in front of the Material page, which colours all of it.
+  final _front = ValueNotifier<String?>(null);
+  late final _feedHost = ExploreHost(ref);
+
+  /// The app's own suggestions as last laid out, and what they were made of.
+  List<ExploreSection> _suggested = const [];
+  Object? _suggestedFrom;
 
   @override
   void initState() {
@@ -153,6 +185,7 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
     _field.dispose();
     _focus.dispose();
     _scroll.dispose();
+    _front.dispose();
     super.dispose();
   }
 
@@ -166,6 +199,10 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
   /// such as while there was no connection.
   void _retryFeed() {
     if (!mounted || _source == kSearchLibraryOnly) return;
+    if (context.isMaterialLook && ref.read(feedSourceProvider) != null) {
+      unawaited(ref.read(exploreProvider.notifier).fetch());
+      return;
+    }
     final feed = ref.read(homeDiscoveryFeedProvider);
     if (!feed.isLoading && _shelvesOf(feed.value).isEmpty) _refreshFeed();
   }
@@ -196,10 +233,10 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
 
   /// A search counts as made once it is sent from the keyboard or one of its
   /// results is used, not on every letter typed.
-  void _remember() {
+  void _remember([String? cover]) {
     _flushQuery();
     if (linkOf(_query) != null) return;
-    ref.read(searchHistoryProvider.notifier).add(_query);
+    ref.read(searchHistoryProvider.notifier).add(_query, cover: cover);
   }
 
   void _searchAgain(String search) {
@@ -219,7 +256,7 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
     if (search.isEmpty) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('Nothing to paste')));
+        ..showSnackBar(SnackBar(content: Text(tr('Nothing to paste'))));
       return;
     }
     _searchAgain(search);
@@ -261,16 +298,29 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
 
   String _hint(String source, List<InstalledExtension> extensions) {
     if (source == kSearchYtMusicOnline) {
-      return 'Search YouTube Music & library…';
+      return tr('Search YouTube Music & library…');
     }
     final extension = extensions.where((e) => e.id == source).firstOrNull;
-    if (extension == null) return 'Search tracks, artists, albums…';
+    if (extension == null) return tr('Search tracks, artists, albums…');
     final own = extension.searchPlaceholder.trim();
-    return own.isNotEmpty ? own : 'Search ${extension.displayName} & library…';
+    return own.isNotEmpty
+        ? own
+        : tr('Search {displayName} & library…', {
+            'displayName': extension.displayName,
+          });
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
+  Widget build(BuildContext context) {
+    // Another extension's front page is read as soon as it is chosen.
+    ref.listen(
+      feedSourceProvider.select((source) => source?.id),
+      (_, _) => _retryFeed(),
+    );
+    return _host(context);
+  }
+
+  Widget _host(BuildContext context) => PopScope(
     canPop: _query.isEmpty && !_recents,
     // Back leaves the search before it leaves the page.
     onPopInvokedWithResult: (didPop, _) {
@@ -289,7 +339,9 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
                 setState(() => _recents = false);
               }
             },
-            child: Builder(builder: _page),
+            child: Builder(
+              builder: context.isMaterialLook ? _materialPage : _page,
+            ),
           ),
         ),
       ),
@@ -350,13 +402,13 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
                       children: [
                         _FieldButton(
                           icon: CupertinoIcons.doc_on_clipboard,
-                          label: 'Paste',
+                          label: tr('Paste'),
                           onPressed: _paste,
                         ),
                         if (supported)
                           _FieldButton(
                             icon: CupertinoIcons.mic,
-                            label: 'Identify a song playing nearby',
+                            label: tr('Identify a song playing nearby'),
                             onPressed: _identify,
                           ),
                         const SizedBox(width: 8),
@@ -367,44 +419,23 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
                         : _SourceButton(
                             source: source,
                             extensions: extensions,
-                            onSelected: (source) {
-                              unawaited(
-                                ref
-                                    .read(
-                                      selectedSearchProviderIdProvider.notifier,
-                                    )
-                                    .select(source),
-                              );
-                              _flushQuery();
-                            },
+                            onSelected: _setSource,
                           ),
                   ),
                 ),
               ),
               if (link != null)
-                online
-                    ? LinkResults(link: link)
-                    : const MornyeSearchMessage(
-                        icon: CupertinoIcons.link,
-                        title: 'Links open online',
-                        message:
-                            'Only your library is searched now. Choose '
-                            'another source to open this link.',
-                      )
+                _linkResults(link, online: online)
               else if (query.isNotEmpty) ...[
                 SliverToBoxAdapter(child: _categories()),
-                SearchResults(
-                  query: query,
-                  onlineQuery: _onlineQuery.isEmpty ? query : _onlineQuery,
-                  category: _category,
-                  source: online ? source : null,
-                  onPlayed: _remember,
-                ),
+                _results(query, online ? source : null),
               ] else if (!browsing)
                 _RecentSearches(onSearch: _searchAgain)
               else if (shelves.isEmpty)
-                const SliverToBoxAdapter(
-                  child: MornyeSearchSkeleton(label: 'Finding music for you'),
+                SliverToBoxAdapter(
+                  child: MornyeSearchSkeleton(
+                    label: tr('Finding music for you'),
+                  ),
                 )
               else
                 _Feed(shelves: shelves),
@@ -417,9 +448,344 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
     );
   }
 
+  /// The same page in the Material look: the front page of an extension, or
+  /// the app's own suggestions, coloured by the picture in front of it.
+  Widget _materialPage(BuildContext context) {
+    ref.watch(extensionControllerProvider.select((s) => s.extensions));
+    final extensions = ref
+        .read(extensionControllerProvider)
+        .enabledSearchExtensions;
+    ref.watch(selectedSearchProviderIdProvider);
+    final supported = ref.watch(extensionChannelProvider).isSupported;
+    final source = _source;
+    final online = source != kSearchLibraryOnly;
+    final hasPage = online && ref.watch(feedSourceProvider) != null;
+    final explore = hasPage ? ref.watch(exploreProvider) : const ExploreState();
+    var sections = explore.sections;
+    var loading =
+        hasPage &&
+        sections.isEmpty &&
+        (explore.isLoading || (!explore.failed && explore.fetched == null));
+    if (online && sections.isEmpty && !loading) {
+      final suggested = ref.watch(homeDiscoveryFeedProvider);
+      final from = (suggested.value, appLanguage);
+      if (_suggestedFrom != from) {
+        _suggestedFrom = from;
+        _suggested = suggestedSections(suggested.value);
+      }
+      sections = _suggested;
+      loading = sections.isEmpty && suggested.isLoading;
+    }
+    final query = _query.trim();
+    final link = linkOf(query);
+    final sleeves = ref.watch(
+      keptOptionsProvider.select((options) => options.of(coverSearchOption)),
+    );
+    final using = query.isNotEmpty || _recents;
+    // Under the sleeves the page stays as it rests.
+    final resting = sleeves || !using;
+    final failed = resting && explore.failed && sections.isEmpty && !loading;
+    final showsFeed = resting && sections.isNotEmpty;
+    final showsLoading = resting && loading;
+    final field = _materialField(
+      source,
+      extensions,
+      supported: supported,
+      sleeves: sleeves,
+      using: using,
+    );
+    final slivers = <Widget?>[
+      AppSliverHeader.tabRoot(
+        title: tr('Search'),
+        actions: [
+          if (ref.watch(
+            extensionControllerProvider.select(
+              (state) => state.downloadQueue.isNotEmpty,
+            ),
+          ))
+            AppIconButton(
+              icon: const LookIcon(Icons.download),
+              tooltip: tr('Download queue'),
+              onPressed: _openDownloads,
+            ),
+        ],
+        titleTrailing: HomeProfileButton(onTap: widget.onOpenSettings),
+      ),
+      // The field.
+      null,
+      // The page dissolves between its pictures, the last searches and
+      // the results.
+      LoadedSliverFadeIn(
+        key: const ValueKey('search-stage'),
+        loading: false,
+        stage: (resting, showsFeed, showsLoading, link != null),
+        sliver: SliverMainAxisGroup(
+          slivers: [
+            if (failed)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(feedEdge),
+                  child: PageState(
+                    inline: true,
+                    failure: true,
+                    icon: Icons.error_outline,
+                    title: tr("Couldn't load the feed"),
+                    action: PageStateAction.retry(
+                      onPressed: () => unawaited(_readFeedAgain()),
+                    ),
+                  ),
+                ),
+              ),
+            if (!resting && link != null)
+              _linkResults(link, online: online)
+            else if (!resting && query.isNotEmpty) ...[
+              SliverToBoxAdapter(
+                child: SearchCategoryPills(
+                  selected: _category,
+                  onSelected: _setCategory,
+                ),
+              ),
+              _results(query, online ? source : null),
+            ] else if (showsFeed)
+              FeedSectionsSliver(
+                sections: sections,
+                host: _feedHost,
+                edge: feedEdge,
+                onFront: (item) =>
+                    _front.value = item == null ? null : feedCoverOf(item),
+              )
+            else if (showsLoading)
+              SliverToBoxAdapter(
+                child: Semantics(
+                  label: tr('Finding music for you'),
+                  child: const FeedSkeleton(edge: feedEdge),
+                ),
+              )
+            else if (_recents ||
+                ref.watch(
+                  searchHistoryProvider.select((past) => past.isNotEmpty),
+                ))
+              sleeves
+                  ? SliverToBoxAdapter(
+                      child: SearchHistorySleeves(
+                        onSearch: _searchAgain,
+                        standing: true,
+                      ),
+                    )
+                  : RecentSearchRows(onSearch: _searchAgain)
+            else if (!failed)
+              MornyeSearchMessage(
+                icon: Icons.search,
+                title: tr('Search your library'),
+                message: tr('Find tracks, artists and albums.'),
+              ),
+          ],
+        ),
+      ),
+      SliverToBoxAdapter(
+        child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
+      ),
+    ];
+    final page = RefreshIndicator(
+      edgeOffset: MediaQuery.paddingOf(context).top + kToolbarHeight,
+      // Only the front page has anything new to show.
+      notificationPredicate: (scroll) =>
+          (showsFeed || failed) && !(sleeves && using) && scroll.depth == 0,
+      onRefresh: _readFeedAgain,
+      child: sleeves
+          ? SearchSleeves(
+              active: using,
+              query: query,
+              onlineQuery: _onlineQuery.isEmpty ? query : _onlineQuery,
+              category: _category,
+              source: online ? source : null,
+              focus: _focus,
+              scroll: _scroll,
+              idle: slivers,
+              field: field,
+              link: link == null ? null : _linkResults(link, online: online),
+              onCategory: _setCategory,
+              onSearch: _searchAgain,
+              onSource: _setSource,
+              onPaste: _paste,
+              onUsed: _remember,
+            )
+          : CustomScrollView(
+              controller: _scroll,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                for (final sliver in slivers)
+                  sliver ??
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: feedEdge,
+                            vertical: 8,
+                          ),
+                          child: field,
+                        ),
+                      ),
+              ],
+            ),
+    );
+    return ValueListenableBuilder(
+      valueListenable: _front,
+      child: page,
+      builder: (context, cover, child) =>
+          CollectionTint(
+            source: showsFeed && !(sleeves && using) ? cover : null,
+            child: child!,
+          ),
+    );
+  }
+
+  Future<void> _readFeedAgain() async {
+    if (ref.read(feedSourceProvider) != null) {
+      await ref.read(exploreProvider.notifier).fetch(again: true);
+      if (!mounted || ref.read(exploreProvider).sections.isNotEmpty) return;
+    }
+    _refreshFeed();
+    await ref.read(homeDiscoveryFeedProvider.future);
+  }
+
+  Widget _materialField(
+    String source,
+    List<InstalledExtension> extensions, {
+    required bool supported,
+    required bool sleeves,
+    required bool using,
+  }) => ListenableBuilder(
+    listenable: _focus,
+    builder: (context, _) {
+      final hasText = _query.isNotEmpty;
+      final focused = _focus.hasFocus;
+      final sources = extensions.isEmpty && !supported
+          ? null
+          : _SourceButton(
+              source: source,
+              extensions: extensions,
+              onSelected: _setSource,
+            );
+      return AppSearchField(
+        controller: _field,
+        focusNode: _focus,
+        hintText: _hint(source, extensions),
+        clearTooltip: tr('Clear'),
+        onClear: _clearField,
+        onChanged: _onQueryChanged,
+        onSubmitted: (_) => _remember(),
+        prefixIcon: !sleeves
+            ? sources
+            : GlyphSwap(
+                value: using,
+                child: using
+                    ? AppIconButton(
+                        icon: const LookIcon(Icons.arrow_back),
+                        tooltip: MaterialLocalizations.of(
+                          context,
+                        ).backButtonTooltip,
+                        onPressed: _reset,
+                      )
+                    : const LookIcon(Icons.search),
+              ),
+        suffixIcon: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Focus and typing trade the buttons in place.
+            StepSwap(
+              value: (hasText, focused),
+              step: 0,
+              alignment: AlignmentDirectional.centerEnd,
+              child: hasText
+                  ? const SizedBox.shrink()
+                  // The sleeves have Paste under them.
+                  : using && sleeves
+                  ? const SizedBox.shrink()
+                  : focused
+                  ? AppIconButton(
+                      icon: const LookIcon(Icons.paste),
+                      tooltip: tr('Paste'),
+                      onPressed: _paste,
+                    )
+                  : const FeedSourceButton(),
+            ),
+            GlyphSwap(
+              value: hasText,
+              child: hasText
+                  ? AppIconButton(
+                      icon: const LookIcon(Icons.clear),
+                      tooltip: tr('Clear'),
+                      onPressed: _clearField,
+                    )
+                  : supported
+                  ? AppIconButton(
+                      icon: const LookIcon(Icons.mic),
+                      tooltip: tr('Identify a song playing nearby'),
+                      onPressed: _identify,
+                    )
+                  : const SizedBox.shrink(),
+            ),
+            if (sleeves) ?sources,
+          ],
+        ),
+      );
+    },
+  );
+
+  void _clearField() {
+    _field.clear();
+    _onQueryChanged('');
+    // An empty field, ready for other words.
+    if (ref.read(keptOptionsProvider).of(coverSearchOption)) {
+      _focus.requestFocus();
+      setState(() => _recents = true);
+    }
+  }
+
+  void _setSource(String source) {
+    unawaited(
+      ref.read(selectedSearchProviderIdProvider.notifier).select(source),
+    );
+    _flushQuery();
+  }
+
+  void _setCategory(SearchCategory category) {
+    setState(() => _category = category);
+    _flushQuery();
+  }
+
+  void _openDownloads() => Navigator.of(context).push(
+    SteadyPageRoute<void>(builder: (_) => const ExtensionDownloadsScreen()),
+  );
+
+  Widget _linkResults(String link, {required bool online}) => online
+      ? LinkResults(link: link)
+      : MornyeSearchMessage(
+          icon: CupertinoIcons.link,
+          title: tr('Links open online'),
+          message: tr(
+            'Only your library is searched now. Choose '
+            'another source to open this link.',
+          ),
+        );
+
+  Widget _results(String query, String? source) => SearchResults(
+    query: query,
+    onlineQuery: _onlineQuery.isEmpty ? query : _onlineQuery,
+    category: _category,
+    source: source,
+    onPlayed: _remember,
+  );
+
   Widget _titleRow(BuildContext context, double top) => Padding(
     // The picture has 6 of its own around it.
-    padding: EdgeInsets.fromLTRB(homeInset, top + 6, homeInset - 6, 16),
+    padding: EdgeInsetsDirectional.fromSTEB(
+      homeInset,
+      top + 6,
+      homeInset - 6,
+      16,
+    ),
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 56),
       child: Row(
@@ -428,7 +794,7 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
             child: Semantics(
               header: true,
               child: Text(
-                'Search',
+                tr('Search'),
                 key: const ValueKey('search-title'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -445,15 +811,11 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
             ),
           ))
             Padding(
-              padding: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsetsDirectional.only(end: 6),
               child: HomeRoundButton(
                 CupertinoIcons.arrow_down,
-                label: 'Download queue',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const ExtensionDownloadsScreen(),
-                  ),
-                ),
+                label: tr('Download queue'),
+                onTap: _openDownloads,
               ),
             ),
           HomeProfileButton(onTap: widget.onOpenSettings),
@@ -473,10 +835,7 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
             key: ValueKey('search-category-${category.name}'),
             label: category.label,
             selected: category == _category,
-            onTap: () {
-              setState(() => _category = category);
-              _flushQuery();
-            },
+            onTap: () => _setCategory(category),
           ),
       ],
     ),
@@ -501,7 +860,7 @@ class _FieldButton extends StatelessWidget {
       padding: EdgeInsets.zero,
       minimumSize: const Size(40, 48),
       onPressed: onPressed,
-      child: Icon(
+      child: LookIcon(
         icon,
         size: 20,
         color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -524,7 +883,7 @@ class _SourceButton extends StatelessWidget {
   final ValueChanged<String> onSelected;
 
   Widget _icon(BuildContext context, String id) => id == kSearchLibraryOnly
-      ? Icon(
+      ? LookIcon(
           CupertinoIcons.music_albums,
           size: 22,
           color: Theme.of(context).colorScheme.primary,
@@ -561,11 +920,11 @@ class _SourceButton extends StatelessWidget {
                   ))
                 choice(
                   kSearchYtMusicOnline,
-                  'YouTube Music (Online)',
+                  tr('YouTube Music (Online)'),
                   key: 'ytmusic-online',
                 ),
             ],
-            [choice(kSearchLibraryOnly, 'Library only', key: 'library')],
+            [choice(kSearchLibraryOnly, tr('Library only'), key: 'library')],
           ],
         );
       },
@@ -577,7 +936,7 @@ class _SourceButton extends StatelessWidget {
   Widget build(BuildContext context) => MornyeMenuReturn(
     child: Builder(
       builder: (button) => Tooltip(
-        message: 'Change search provider',
+        message: tr('Change search provider'),
         child: CupertinoButton(
           key: const ValueKey('search-provider-dropdown'),
           padding: const EdgeInsetsDirectional.only(start: 16, end: 10),
@@ -588,7 +947,7 @@ class _SourceButton extends StatelessWidget {
             children: [
               _icon(context, source),
               const SizedBox(width: 4),
-              Icon(
+              LookIcon(
                 CupertinoIcons.chevron_down,
                 size: 11,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -611,18 +970,18 @@ class _RecentSearches extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final searches = ref.watch(searchHistoryProvider);
     if (searches.isEmpty) {
-      return const MornyeSearchMessage(
+      return MornyeSearchMessage(
         icon: CupertinoIcons.search,
-        title: 'Search your library',
-        message: 'Find tracks, artists and albums.',
+        title: tr('Search your library'),
+        message: tr('Find tracks, artists and albums.'),
       );
     }
     final history = ref.read(searchHistoryProvider.notifier);
     return SliverList.list(
       children: [
         MornyeResultHeading(
-          'Recent searches',
-          action: 'Clear',
+          tr('Recent searches'),
+          action: tr('Clear'),
           onAction: history.clear,
         ),
         for (final search in searches)
@@ -647,13 +1006,15 @@ List<_Shelf> _shelvesOf(ExtensionHomeFeed? feed) {
   final seen = <String>{};
   final shelves = <_Shelf>[];
   for (final (title, tracks) in [
-    ('Quick picks', feed.forYou),
+    (tr('Quick picks'), feed.forYou),
     (
-      artist.isEmpty ? 'More like this' : 'Because you listen to $artist',
+      artist.isEmpty
+          ? tr('More like this')
+          : tr('Because you listen to {artist}', {'artist': artist}),
       feed.becauseYouListenTo,
     ),
-    ('Trending now', feed.trending),
-    ('Fresh finds', feed.freshFinds),
+    (tr('Trending now'), feed.trending),
+    (tr('Fresh finds'), feed.freshFinds),
   ]) {
     final fresh = [
       for (final track in tracks)

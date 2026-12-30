@@ -3,7 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in the folder above. Changed for NocTune:
-// only the glass look, in English.
+// only its imports and its texts.
 
 import 'dart:math' as math;
 
@@ -37,13 +37,17 @@ class DiscoveriesPage extends RewindPage with RewindHeading {
   Color get color => const Color(0xFF00B89F);
   @override
   Color get onColor => const Color(0xFF03231F);
-  Color get _floor => const Color(0x24FFFFFF);
+  Color get _floor =>
+      stage.mornye ? const Color(0x24FFFFFF) : const Color(0xFF009A85);
   static const _inside = Color(0xFF053B33);
   static const _light = Color(0xFF0A5A4E);
   @override
   String? get picture => tale.coverOf(_shown.first);
   @override
   List<ListeningTrack> get music => tale.songsOf(_shown);
+  @override
+  List<Color> get edges => const [Color(0xFF7C4DFF), Color(0xFFFFD9A8)];
+
   @override
   String get spoken =>
       '${l10n.listeningRewindNewArtistsBody(_total)}: ${_shown.join(', ')}';
@@ -329,6 +333,9 @@ class ArtistsPage extends RewindPage with RewindHeading, _ArtistTones {
   List<ListeningTrack> get music => tale.songsOf([
     for (final artist in rewind.topArtists.take(_count).skip(1)) artist.key,
   ]);
+  @override
+  List<Color> get edges => const [Color(0xFFFFD9A8), Color(0xFF7C4DFF)];
+
   @override
   String get spoken => [
     l10n.listeningRewindArtistsTitle,

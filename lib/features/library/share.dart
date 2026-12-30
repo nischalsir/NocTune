@@ -11,6 +11,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/tr.dart';
 import '../../data/models/track.dart';
 import '../../third_party/mornye/settings_rows.dart';
 
@@ -30,7 +31,7 @@ String playlistShareText(String name, List<Track> tracks) => [
   for (final (index, track) in tracks.take(playlistShareLimit).indexed)
     '${index + 1}. ${songShareText(track.title, track.artist)}',
   if (tracks.length > playlistShareLimit)
-    'and ${tracks.length - playlistShareLimit} more',
+    tr('and {tracks} more', {'tracks': tracks.length - playlistShareLimit}),
 ].join('\n');
 
 /// Where a tablet's share panel points: at [context]'s widget.
@@ -63,18 +64,18 @@ Future<void> shareTrack(BuildContext context, Track track) async {
   if (track.id != 0) {
     final chosen = await showSettingsChoices<bool>(
       context,
-      title: 'Share song',
+      title: tr('Share song'),
       choices: [
-        const (
+        (
           value: false,
           icon: CupertinoIcons.textformat,
-          title: 'Song name',
-          subtitle: 'The title and artist as text',
+          title: tr('Song name'),
+          subtitle: tr('The title and artist as text'),
         ),
         (
           value: true,
           icon: CupertinoIcons.music_note,
-          title: 'Audio file',
+          title: tr('Audio file'),
           subtitle: track.fileName,
         ),
       ],

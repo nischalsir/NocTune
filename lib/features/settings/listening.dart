@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../data/models/track.dart';
 
 /// The spans of time the statistics can be looked at in.
@@ -10,9 +11,10 @@ enum ListeningPeriod {
   month('30 days', 30),
   year('Year', 12);
 
-  const ListeningPeriod(this.label, this.parts);
+  const ListeningPeriod(this._label, this.parts);
 
-  final String label;
+  final String _label;
+  String get label => tr(_label);
 
   /// How many days, or months of a year, it is shown in.
   final int parts;

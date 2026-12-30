@@ -25,7 +25,7 @@ Uint8List flacFile() {
   final comments = [
     'TITLE=Before',
     'tracknumber=3/12',
-    'MOOD=Late at night',
+    'WHEN=Late at night',
   ].map(utf8.encode);
   return Uint8List.fromList([
     ...ascii.encode('fLaC'),
@@ -76,7 +76,7 @@ Uint8List mp3File({
   ];
   final body = [
     ...frame('TIT2', 'Before'),
-    ...frame('TXXX', 'MOOD\x00Late at night'),
+    ...frame('TXXX', 'WHEN\x00Late at night'),
     if (namedLyrics != null) ...frame('TXXX', 'lyrics\x00$namedLyrics'),
     ...List.filled(20, 0),
   ];

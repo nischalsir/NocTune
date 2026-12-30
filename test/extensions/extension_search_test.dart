@@ -159,6 +159,14 @@ class _FakeExtensionChannel extends ExtensionChannel {
 }
 
 class _FakeHandler extends Fake implements NocAudioHandler {
+  int _asked = 0;
+
+  @override
+  int ask() => ++_asked;
+
+  @override
+  bool isLatest(int ask) => ask == _asked;
+
   final played = <String>[];
   List<Track> lastQueuedTracks = const [];
   int currentIndex = 0;

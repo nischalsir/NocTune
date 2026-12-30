@@ -10,52 +10,56 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/tr.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../settings/settings_actions.dart';
 import '../settings/settings_page_frame.dart';
+import 'extension_actions.dart';
 import 'extension_controller.dart';
 import 'extension_repositories.dart';
+
+/// Removes [repository] once the listener agrees.
+Future<void> confirmRemoveRepository(
+  BuildContext context,
+  WidgetRef ref,
+  ExtensionRepository repository,
+) async {
+  final confirmed = await confirmSetting(
+    context,
+    title: tr('Remove repository'),
+    message: [
+      tr('{repository} and its extensions leave the Extension Repo.', {
+        'repository': repository.title,
+      }),
+      tr('Extensions you installed from it stay, but get no more updates.'),
+    ],
+    confirm: tr('Remove'),
+  );
+  if (!confirmed) return;
+  await ref.read(extensionRepositoriesProvider.notifier).remove(repository.url);
+}
 
 /// Where extensions come from: the built-in repository and the user's own.
 class ExtensionRepositoriesPage extends ConsumerWidget {
   const ExtensionRepositoriesPage({super.key});
 
-  static String _count(int count) => '$count extension${count == 1 ? '' : 's'}';
-
-  Future<void> _remove(
-    BuildContext context,
-    WidgetRef ref,
-    ExtensionRepository repository,
-  ) async {
-    final confirmed = await confirmSetting(
-      context,
-      title: 'Remove repository',
-      message: [
-        '${repository.title} and its extensions leave the Extension Repo.',
-        'Extensions you installed from it stay, but get no more updates.',
-      ],
-      confirm: 'Remove',
-    );
-    if (!confirmed) return;
-    await ref
-        .read(extensionRepositoriesProvider.notifier)
-        .remove(repository.url);
-  }
+  static String _count(int count) => extensionCount(count);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final repositories = ref.watch(extensionRepositoriesProvider);
     return SettingsPageFrame(
-      title: 'Repositories',
+      title: tr('Repositories'),
       onRefresh: ref.read(extensionRepositoriesProvider.notifier).refresh,
       children: [
         SettingsGroup(
           children: [
             SettingsItem(
               icon: CupertinoIcons.square_stack_3d_up,
-              title: 'Built-in repository',
+              title: tr('Built-in repository'),
               subtitle: _count(kPreinstalledMornyeExtensions.length),
             ),
             for (final repository in repositories)
@@ -80,12 +84,15 @@ class ExtensionRepositoriesPage extends ConsumerWidget {
                             ),
                           ),
                     trailing: IconButton(
-                      tooltip: 'Remove ${repository.title}',
-                      icon: Icon(
+                      tooltip: tr('Remove {repository}', {
+                        'repository': repository.title,
+                      }),
+                      icon: LookIcon(
                         CupertinoIcons.minus_circle,
                         color: theme.colorScheme.error,
                       ),
-                      onPressed: () => _remove(context, ref, repository),
+                      onPressed: () =>
+                          confirmRemoveRepository(context, ref, repository),
                     ),
                   );
                 },
@@ -98,7 +105,7 @@ class ExtensionRepositoriesPage extends ConsumerWidget {
             Builder(
               builder: (context) => SettingsItem(
                 icon: CupertinoIcons.add,
-                title: 'Add repository',
+                title: tr('Add repository'),
                 showChevron: false,
                 onTap: () async {
                   final name = await showNocDialog<String>(
@@ -106,7 +113,10 @@ class ExtensionRepositoriesPage extends ConsumerWidget {
                     builder: (_) => const _AddRepositoryDialog(),
                   );
                   if (name != null && context.mounted) {
-                    showSettingsMessage(context, '$name added');
+                    showSettingsMessage(
+                      context,
+                      tr('{name} added', {'name': name}),
+                    );
                   }
                 },
               ),
@@ -114,11 +124,12 @@ class ExtensionRepositoriesPage extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 8),
-        const SettingsInfoCard(
+        SettingsInfoCard(
           tone: SettingsInfoTone.warning,
-          message:
-              'NocTune does not check what is in a repository you add. Only '
-              'add one from somebody you trust.',
+          message: tr(
+            'NocTune does not check what is in a repository you add. Only '
+            'add one from somebody you trust.',
+          ),
         ),
       ],
     );
@@ -150,7 +161,7 @@ class _AddRepositoryDialogState extends ConsumerState<_AddRepositoryDialog> {
     if (_adding) return;
     final address = _address.text.trim();
     if (address.isEmpty) {
-      setState(() => _error = 'Enter the repository address first');
+      setState(() => _error = tr('Enter the repository address first'));
       return;
     }
     setState(() {
@@ -177,19 +188,21 @@ class _AddRepositoryDialogState extends ConsumerState<_AddRepositoryDialog> {
 
   @override
   Widget build(BuildContext context) => NocDialogCard(
-    title: 'Add repository',
+    title: tr('Add repository'),
     actions: [
       PillButton(
-        label: _adding ? 'Adding…' : 'Add',
+        label: _adding ? tr('Adding…') : tr('Add'),
         filled: true,
         onTap: _adding ? null : _submit,
       ),
-      PillButton(label: 'Cancel', onTap: () => Navigator.of(context).pop()),
+      PillButton(label: tr('Cancel'), onTap: () => Navigator.of(context).pop()),
     ],
     children: [
       Text(
-        'Enter the address of a GitHub repository with a registry.json file, '
-        'or of the file itself.',
+        tr(
+          'Enter the address of a GitHub repository with a registry.json file, '
+          'or of the file itself.',
+        ),
         style: Theme.of(context).textTheme.bodyMedium,
       ),
       const SizedBox(height: 12),

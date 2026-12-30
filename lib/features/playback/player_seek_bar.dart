@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../core/format.dart';
 import '../../core/theme/noc_theme.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/light_effects.dart';
 import '../../third_party/mornye/playback_time.dart';
 import '../../third_party/mornye/player_slider.dart';
@@ -109,12 +110,14 @@ class _PlayerSeekBarState extends ConsumerState<PlayerSeekBar>
     // Assistive technology moves the position ten seconds at a time.
     final forward = _clamp(position + const Duration(seconds: 10), total);
     final back = _clamp(position - const Duration(seconds: 10), total);
-    String spoken(Duration at) =>
-        '${formatDuration(at)} of ${formatDuration(total)}';
+    String spoken(Duration at) => tr('{position} of {duration}', {
+      'position': formatDuration(at),
+      'duration': formatDuration(total),
+    });
 
     final bar = Semantics(
       slider: true,
-      label: 'Playback position',
+      label: tr('Playback position'),
       value: spoken(shown),
       increasedValue: enabled ? spoken(forward) : null,
       decreasedValue: enabled ? spoken(back) : null,
@@ -146,47 +149,51 @@ class _PlayerSeekBarState extends ConsumerState<PlayerSeekBar>
       color: context.playerInk.withValues(alpha: 0.70),
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    return Stack(
-      children: [
-        bar,
-        // The times sit close under the track, over the lower part of the
-        // band that takes the finger.
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            MornyePlayerSlider.horizontalInset,
-            widget.wave ? 46 : 32,
-            MornyePlayerSlider.horizontalInset,
-            0,
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: MornyePlaybackTime(
-                    seconds: shown.inSeconds,
-                    style: style,
+    // A song runs from left to right in every language.
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Stack(
+        children: [
+          bar,
+          // The times sit close under the track, over the lower part of the
+          // band that takes the finger.
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              MornyePlayerSlider.horizontalInset,
+              widget.wave ? 46 : 32,
+              MornyePlayerSlider.horizontalInset,
+              0,
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: MornyePlaybackTime(
+                      seconds: shown.inSeconds,
+                      style: style,
+                    ),
                   ),
-                ),
-                Expanded(child: Center(child: widget.badge)),
-                // Counts down what is left. Unknown until the length is.
-                Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: enabled
-                      ? MornyePlaybackTime(
-                          seconds: (total - shown).inSeconds,
-                          remaining: true,
-                          style: style,
-                        )
-                      : Text('–:––', style: style),
-                ),
-              ],
+                  Expanded(child: Center(child: widget.badge)),
+                  // Counts down what is left. Unknown until the length is.
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: enabled
+                        ? MornyePlaybackTime(
+                            seconds: (total - shown).inSeconds,
+                            remaining: true,
+                            style: style,
+                          )
+                        : Text('–:––', style: style),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

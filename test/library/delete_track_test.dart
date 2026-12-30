@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,9 +9,12 @@ import 'package:noctune/core/theme/noc_theme.dart';
 import 'package:noctune/core/widgets/pill_button.dart';
 import 'package:noctune/data/models/track.dart';
 import 'package:noctune/data/repositories/library_repository.dart';
+import 'package:noctune/features/extensions/download_options.dart';
 import 'package:noctune/features/library/delete_track.dart';
 import 'package:noctune/features/library/track_menu.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeHandler extends Fake implements NocAudioHandler {
   final unqueued = <String>[];
@@ -55,9 +60,11 @@ Future<(_FakeHandler, _FakeRepository, List<Track> asked)> _openMenu(
       overrides: [
         audioHandlerProvider.overrideWithValue(handler),
         libraryRepositoryProvider.overrideWithValue(repository),
-        trackFileDeleterProvider.overrideWithValue((track) {
-          asked.add(track);
-          return deleter(track);
+        trackFileDeleterProvider.overrideWithValue((tracks) async* {
+          for (final track in tracks) {
+            asked.add(track);
+            if (await deleter(track)) yield track;
+          }
         }),
       ],
       child: MaterialApp(
@@ -159,4 +166,49 @@ void main() {
     expect(repository.forgotten, isEmpty);
     expect(handler.unqueued, isEmpty);
   });
+
+  test(
+    'a download goes without a question, with its cover and folders',
+    () async {
+      final temp = Directory.systemTemp.createTempSync('delete');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final root = p.join(temp.path, 'Download', 'NocTune');
+      final album = Directory(p.join(root, 'Mara', 'Dawn'))
+        ..createSync(recursive: true);
+      for (final name in ['One.flac', 'One.cover.jpg', 'folder.jpg']) {
+        File(p.join(album.path, name)).writeAsStringSync('x');
+      }
+      SharedPreferences.setMockInitialValues({
+        DownloadOptions.folder.key: root,
+        DownloadOptions.removeEmpty.key: true,
+      });
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(
+            await SharedPreferences.getInstance(),
+          ),
+          appPathsProvider.overrideWithValue((
+            musicDir: p.join(temp.path, 'own'),
+            coverDir: p.join(temp.path, 'covers'),
+            artworkDir: p.join(temp.path, 'artwork'),
+          )),
+        ],
+      );
+      addTearDown(container.dispose);
+      final song = Track(
+        uri: p.join(album.path, 'One.flac'),
+        fileName: 'One.flac',
+        folder: album.path,
+        title: 'One',
+        dateAdded: DateTime(2026),
+        dateModified: DateTime(2026),
+      );
+
+      final gone = await container
+          .read(trackFileDeleterProvider)([song])
+          .toList();
+      expect(gone, [song]);
+      expect(Directory(root).listSync(), isEmpty);
+    },
+  );
 }

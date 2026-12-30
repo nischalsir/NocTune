@@ -3,7 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in the folder above. Changed for NocTune:
-// only the glass look, in English.
+// only its imports and its texts.
 
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -248,7 +248,7 @@ class LoyalPage extends RewindPage with RewindHeading {
 
   int _count = 0;
   RewindWords? _caption;
-  (Rect, bool, bool)? _dotLayout;
+  (Rect, bool, bool, bool)? _dotLayout;
   ui.Picture? _dots;
 
   @override
@@ -256,12 +256,17 @@ class LoyalPage extends RewindPage with RewindHeading {
   @override
   Color get onColor => const Color(0xFFE6F4EB);
   Color get _quiet => const Color(0xFFA9D3BB);
-  Color get _off => const Color(0x40FFFFFF);
-  Color get _on => const Color(0xFF7CE0AE);
+  Color get _off =>
+      stage.mornye ? const Color(0x40FFFFFF) : const Color(0xFF4D8069);
+  Color get _on =>
+      stage.mornye ? const Color(0xFF7CE0AE) : const Color(0xFFE6F4EB);
   @override
   String? get picture => tale.coverOf(_name);
   @override
   List<ListeningTrack> get music => tale.songsOf([_name]);
+  @override
+  List<Color> get edges => const [Color(0xFFFBB308), Color(0xFFA5C4FB)];
+
   @override
   String get spoken =>
       '${l10n.listeningRewindLoyalTitle}. $_name. '
@@ -414,7 +419,7 @@ class LoyalPage extends RewindPage with RewindHeading {
       _paintDays(canvas, grid, t, until);
     } else {
       // The artist can keep turning without recording the whole year again.
-      final layout = (grid, stage.rtl, stage.still);
+      final layout = (grid, stage.rtl, stage.mornye, stage.still);
       if (_dotLayout != layout) {
         final recorder = ui.PictureRecorder();
         _paintDays(Canvas(recorder), grid, t, until);
@@ -492,9 +497,13 @@ class WeekPage extends RewindPage with RewindHeading {
   Color get color => const Color(0xFF8EA6FF);
   @override
   Color get onColor => const Color(0xFF13214A);
-  Color get _bar => const Color(0x33FFFFFF);
+  Color get _bar =>
+      stage.mornye ? const Color(0x33FFFFFF) : const Color(0xFF1F3170);
   Color get _onBar => const Color(0xFFC9D4FF);
   static const _mark = Color(0xFFFFB0A5);
+  @override
+  List<Color> get edges => const [Color(0xFFFFCB80), _mark];
+
   @override
   String get spoken => [
     l10n.listeningRewindFavoriteDayTitle(_day),

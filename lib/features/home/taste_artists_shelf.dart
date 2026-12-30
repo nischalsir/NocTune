@@ -1,15 +1,19 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/app_log.dart';
 import '../../core/theme/noc_palette.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
 import '../../third_party/mornye/action_button.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../extensions/download_format_picker.dart';
 import '../extensions/extension_actions.dart';
 import '../extensions/extension_controller.dart';
@@ -254,7 +258,7 @@ Future<void> showTasteArtistPickerDialog(
   WidgetRef ref,
 ) async {
   final current = Set<String>.of(ref.read(tasteArtistsProvider));
-  var selectedGenre = 'All';
+  var selectedGenre = tr('All');
   final customController = TextEditingController();
 
   await showNocDialog<void>(
@@ -271,12 +275,12 @@ Future<void> showTasteArtistPickerDialog(
         ];
 
         return NocDialogCard(
-          title: 'Tune your taste & artists',
+          title: tr('Tune your taste & artists'),
           actions: [
             PillButton(
               label: current.isEmpty
-                  ? 'Use library history'
-                  : 'Save (${current.length} selected)',
+                  ? tr('Use library history')
+                  : tr('Save ({current} selected)', {'current': current.length}),
               filled: true,
               onTap: () async {
                 await ref
@@ -286,7 +290,7 @@ Future<void> showTasteArtistPickerDialog(
               },
             ),
             PillButton(
-              label: 'Cancel',
+              label: tr('Cancel'),
               onTap: () {
                 if (context.mounted) Navigator.of(context).pop();
               },
@@ -294,8 +298,8 @@ Future<void> showTasteArtistPickerDialog(
           ],
           children: [
             Text(
-              'NocTune automatically learns from your library & plays. You can '
-              'also pin favourite artists here to boost them in what is recommended.',
+              tr('NocTune automatically learns from your library & plays. You can '
+              'also pin favourite artists here to boost them in what is recommended.'),
               style: text.bodyMedium?.copyWith(color: palette.textSecondary),
             ),
             const SizedBox(height: 12),
@@ -306,9 +310,9 @@ Future<void> showTasteArtistPickerDialog(
                 children: [
                   for (final genre in kTasteGenres)
                     Padding(
-                      padding: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsetsDirectional.only(end: 8),
                       child: MornyeChoiceChip(
-                        label: genre,
+                        label: tr(genre),
                         selected: selectedGenre == genre,
                         onSelected: () =>
                             setModalState(() => selectedGenre = genre),
@@ -323,8 +327,8 @@ Future<void> showTasteArtistPickerDialog(
                 Expanded(
                   child: TextField(
                     controller: customController,
-                    decoration: const InputDecoration(
-                      hintText: 'Add any artist name…',
+                    decoration: InputDecoration(
+                      hintText: tr('Add any artist name…'),
                       isDense: true,
                     ),
                     onSubmitted: (val) {
@@ -340,7 +344,7 @@ Future<void> showTasteArtistPickerDialog(
                 ),
                 const SizedBox(width: 8),
                 IconButton(
-                  tooltip: 'Add artist',
+                  tooltip: tr('Add artist'),
                   onPressed: () {
                     final trimmed = customController.text.trim();
                     if (trimmed.isNotEmpty) {
@@ -350,7 +354,7 @@ Future<void> showTasteArtistPickerDialog(
                       });
                     }
                   },
-                  icon: const Icon(Icons.add_circle_outline_rounded),
+                  icon: const LookIcon(CupertinoIcons.add_circled),
                 ),
               ],
             ),
@@ -364,7 +368,7 @@ Future<void> showTasteArtistPickerDialog(
                   children: [
                     for (final entry in filtered)
                       MornyeChoiceChip(
-                        label: '${entry.name} · ${entry.genre}',
+                        label: '${entry.name} · ${tr(entry.genre)}',
                         selected: current.contains(entry.name),
                         exclusive: false,
                         onSelected: () => setModalState(() {
@@ -530,13 +534,15 @@ Future<void> playOnlineExtensionTrack(
     return;
   }
 
+  final handler = providers.read(audioHandlerProvider);
+  final asked = handler.ask();
   if (localMatch == null && context.mounted) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           duration: const Duration(seconds: 2),
-          content: Text('Loading "${result.title}"…'),
+          content: Text(tr('Loading "{result}"…', {'result': result.title})),
         ),
       );
   }
@@ -548,6 +554,8 @@ Future<void> playOnlineExtensionTrack(
       final resolved = await ref
           .read(extensionControllerProvider.notifier)
           .resolvePlayableUri(result);
+      // Another song was picked while this one was being looked up.
+      if (!handler.isLatest(asked)) return;
       if (resolved == null || resolved.isEmpty) {
         throw StateError('No playable stream found for "${result.title}".');
       }
@@ -578,9 +586,7 @@ Future<void> playOnlineExtensionTrack(
               ),
     ];
 
-    await providers
-        .read(audioHandlerProvider)
-        .playTracks(playableQueue, initialIndex: startIndex);
+    await handler.playTracks(playableQueue, initialIndex: startIndex);
 
     if (activeQueue.length == 1 && context.mounted) {
       final seedQuery = result.artist.trim().isNotEmpty
@@ -593,10 +599,18 @@ Future<void> playOnlineExtensionTrack(
       }
     }
   } on Object catch (e) {
-    if (!context.mounted) return;
+    if (!context.mounted || !handler.isLatest(asked)) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('Could not play track: $e')));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            tr('"{result}" can\'t be played right now. Check your '
+            'internet connection or try another song.', {'result': result.title}),
+          ),
+        ),
+      );
+    AppLog.instance.warning('Online', 'Could not play a song: $e');
   }
 }
 
@@ -619,7 +633,7 @@ Future<void> downloadSuggestedTrack(
     ..showSnackBar(
       SnackBar(
         content: Text(
-          'Downloading "${item.title}" (${selection.qualityLabel}) via ${selection.providerName}…',
+          tr('Downloading "{item}" ({qualityLabel}) via {providerName}…', {'item': item.title, 'qualityLabel': selection.qualityLabel, 'providerName': selection.providerName}),
         ),
       ),
     );
@@ -638,8 +652,8 @@ Future<void> downloadSuggestedTrack(
         SnackBar(
           content: Text(
             savedPath != null
-                ? 'Downloaded "${item.title}" to library.'
-                : 'Could not download "${item.title}".',
+                ? tr('Downloaded "{item}" to library.', {'item': item.title})
+                : tr('Could not download "{item}".', {'item': item.title}),
           ),
         ),
       );
@@ -647,6 +661,6 @@ Future<void> downloadSuggestedTrack(
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('Download failed: ${extensionError(e)}')));
+      ..showSnackBar(SnackBar(content: Text(tr('Download failed: {extensionError}', {'extensionError': extensionError(e)}))));
   }
 }

@@ -17,19 +17,26 @@ class LyricEdgeFade extends SingleChildRenderObjectWidget {
   LyricEdgeFade({
     super.key,
     this.padding = EdgeInsets.zero,
+    this.top,
     required Widget child,
   }) : super(child: RepaintBoundary(child: child));
 
   /// The row's own room above and below its text.
   final EdgeInsets padding;
 
+  /// Where a line leaving at the top is gone and where it is whole, below a
+  /// bar that covers the top of the list; both 0 for no fade there.
+  final ({double clear, double whole})? top;
+
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderLyricEdgeFade(padding);
+      _RenderLyricEdgeFade(padding, top);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
-      (renderObject as _RenderLyricEdgeFade).padding = padding;
+      (renderObject as _RenderLyricEdgeFade)
+        ..padding = padding
+        ..fadeTop = top;
 }
 
 /// Where a line leaving at the top is gone, and where it is whole.
@@ -37,7 +44,17 @@ const _clear = 6.0;
 const _whole = 20.0;
 
 class _RenderLyricEdgeFade extends RenderProxyBox {
-  _RenderLyricEdgeFade(this._padding);
+  _RenderLyricEdgeFade(this._padding, this._top);
+
+  ({double clear, double whole})? _top;
+  set fadeTop(({double clear, double whole})? value) {
+    if (value == _top) return;
+    _top = value;
+    markNeedsPaint();
+  }
+
+  double get _goneAt => _top?.clear ?? _clear;
+  double get _wholeAt => _top?.whole ?? _whole;
 
   EdgeInsets _padding;
   set padding(EdgeInsets value) {
@@ -59,11 +76,11 @@ class _RenderLyricEdgeFade extends RenderProxyBox {
     // A little extra room for a word's lift and a line's blur.
     final start = offset.dy + _padding.top - 4;
     final end = offset.dy + size.height - _padding.bottom + 4;
-    if (size.isEmpty || end <= _clear || start >= viewport.height - edge / 3) {
+    if (size.isEmpty || end <= _goneAt || start >= viewport.height - edge / 3) {
       layer = null;
       return;
     }
-    final top = start < _whole;
+    final top = start < _wholeAt;
     final bottom = end > viewport.height - edge;
     if ((!top && !bottom) || edge == 0) {
       layer = null;
@@ -75,7 +92,7 @@ class _RenderLyricEdgeFade extends RenderProxyBox {
       0,
       top ? -1 : viewport.height - edge,
       viewport.width,
-      bottom ? viewport.height + 1 : _whole,
+      bottom ? viewport.height + 1 : _wholeAt,
     );
     final fraction = edge / viewport.height;
     const none = Color(0x00FFFFFF);
@@ -90,8 +107,8 @@ class _RenderLyricEdgeFade extends RenderProxyBox {
           end: Alignment.bottomCenter,
           colors: [if (top) none, ink, ink, none],
           stops: [
-            if (top) _clear / viewport.height,
-            top ? (_whole / viewport.height).clamp(0, 1 - fraction) : 0,
+            if (top) _goneAt / viewport.height,
+            top ? (_wholeAt / viewport.height).clamp(0, 1 - fraction) : 0,
             1 - fraction,
             1 - fraction / 3,
           ],

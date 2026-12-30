@@ -1,12 +1,13 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
-import '../../core/format.dart';
-import '../../core/widgets/artwork.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/play_pause_icon.dart';
 import '../../core/widgets/press_scale.dart';
+import '../../core/widgets/song_artwork.dart';
 import '../../data/models/track.dart';
 import '../../third_party/mornye/library_rows.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 
 /// Opens a track's actions from [anchor]: the row that was held, or, when
 /// [button] is true, the row's menu button.
@@ -25,10 +26,13 @@ class TrackTile extends StatelessWidget {
     this.isCurrent = false,
     this.playButton = false,
     this.playing = false,
+    this.onPlay,
     this.onPlayPause,
     this.action,
     this.number,
     this.showArtist = true,
+    this.detail,
+    this.length,
     this.selected,
   });
 
@@ -42,6 +46,10 @@ class TrackTile extends StatelessWidget {
   /// End the row with a round play button in place of the menu button. The
   /// menu is then reached by pressing and holding only.
   final bool playButton;
+
+  /// What the round button does where a tap on the row does something else
+  /// than play the track.
+  final VoidCallback? onPlay;
 
   /// Whether this is the track loaded in the player right now.
   final bool isCurrent;
@@ -57,12 +65,18 @@ class TrackTile extends StatelessWidget {
   /// Ends the row in place of the menu button, such as a download button.
   final Widget? action;
 
-  /// Shown in place of the cover, on an album's own page, where the track's
-  /// length follows its title. Zero for a track that has none.
+  /// Shown in place of the cover, on an album's own page. Zero for a track
+  /// that has none.
   final int? number;
 
-  /// The line under the title.
+  /// Whether the artist is under the title.
   final bool showArtist;
+
+  /// A few words about the file under the title, after the artist.
+  final String? detail;
+
+  /// The track's length, after its title.
+  final String? length;
 
   /// Whether the row is picked, while songs are being selected. Null
   /// otherwise. The row then ends in nothing: a tap picks it.
@@ -87,6 +101,7 @@ class TrackTile extends StatelessWidget {
     final playButton = this.playButton && !selecting;
     final menuButton = onMenu != null && !playButton && action == null;
     final pauses = isCurrent && onPlayPause != null;
+    final underTitle = showArtist || detail != null;
 
     Widget play(Widget icon) => PressScale(
       child: SizedBox.square(
@@ -128,13 +143,13 @@ class TrackTile extends StatelessWidget {
                   12,
                   number == null
                       ? 12
-                      : showArtist
+                      : underTitle
                       ? 8
                       : 0,
                   playButton || action != null || menuButton ? 6 : 12,
                   number == null
                       ? 12
-                      : showArtist
+                      : underTitle
                       ? 8
                       : 0,
                 ),
@@ -145,7 +160,7 @@ class TrackTile extends StatelessWidget {
                       const SizedBox(width: 12),
                     ],
                     if (number == null)
-                      Artwork(path: track.artPath, size: 56, radius: 8)
+                      SongArtwork(track, size: 56, radius: 8)
                     else
                       SizedBox(
                         width: 24,
@@ -185,22 +200,21 @@ class TrackTile extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              if (number != null &&
-                                  track.duration > Duration.zero)
+                              if (length case final length?)
                                 Text(
-                                  formatDuration(track.duration),
+                                  length,
                                   style: text.bodySmall?.copyWith(
                                     color: colors.onSurfaceVariant,
                                   ),
                                 ),
                             ],
                           ),
-                          if (showArtist) ...[
+                          if (underTitle) ...[
                             const SizedBox(height: 2),
-                            Text(
-                              track.displayArtist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            _UnderTitle(
+                              artist: showArtist ? track.displayArtist : null,
+                              detail: detail,
+                              between: number == null ? ' · ' : ' • ',
                               style: text.bodyMedium?.copyWith(
                                 color: colors.onSurfaceVariant,
                               ),
@@ -216,7 +230,7 @@ class TrackTile extends StatelessWidget {
                         Semantics(
                           container: true,
                           button: true,
-                          label: playing ? 'Pause' : 'Play',
+                          label: playing ? tr('Pause') : tr('Play'),
                           child: GestureDetector(
                             onTap: onPlayPause,
                             child: play(
@@ -229,13 +243,18 @@ class TrackTile extends StatelessWidget {
                           ),
                         )
                       else
-                        // The row plays on a tap as well, so to assistive
-                        // technology this is one control, not two.
-                        ExcludeSemantics(
+                        // Where the row plays on a tap as well, this is one
+                        // control to assistive technology, not two.
+                        Semantics(
+                          container: onPlay != null,
+                          button: onPlay != null,
+                          label: onPlay == null ? null : tr('Play'),
+                          excludeSemantics: onPlay == null,
                           child: GestureDetector(
-                            onTap: onTap,
+                            excludeFromSemantics: onPlay == null,
+                            onTap: onPlay ?? onTap,
                             child: play(
-                              Icon(
+                              LookIcon(
                                 CupertinoIcons.play_fill,
                                 size: 18,
                                 color: colors.onPrimary,
@@ -247,9 +266,9 @@ class TrackTile extends StatelessWidget {
                     if (menuButton)
                       Builder(
                         builder: (anchor) => IconButton(
-                          tooltip: 'More for ${track.title}',
+                          tooltip: tr('More for {track}', {'track': track.title}),
                           onPressed: () => onMenu(anchor, button: true),
-                          icon: Icon(
+                          icon: LookIcon(
                             CupertinoIcons.ellipsis,
                             size: 18,
                             color: colors.onSurfaceVariant,
@@ -262,6 +281,45 @@ class TrackTile extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The artist and a few words about the file on one line. The artist keeps
+/// at least half of it.
+class _UnderTitle extends StatelessWidget {
+  const _UnderTitle({
+    required this.artist,
+    required this.detail,
+    required this.between,
+    required this.style,
+  });
+
+  final String? artist;
+  final String? detail;
+  final String between;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget line(String text) => Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    final (artist, detail) = (this.artist, this.detail);
+    if (artist == null || detail == null) return line(artist ?? detail!);
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          Flexible(child: line(artist)),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
+            child: line('$between$detail'),
+          ),
+        ],
       ),
     );
   }

@@ -18,7 +18,8 @@ import '../extensions/extension_models.dart';
 import '../search/search_screen.dart' show selectedSearchProviderIdProvider;
 import 'home_mixes.dart';
 
-const _cacheKey = 'home_feed_picks';
+/// Where the last answer is kept.
+const homeFeedKey = 'home_feed_picks';
 
 /// The most online playlists and albums Top Picks show beside the mixes, and
 /// the most of those that are albums.
@@ -111,7 +112,7 @@ final homeFeedPicksProvider = FutureProvider<List<ExtensionTrackResult>>((
   final day = ref.watch(homeTodayProvider);
   final preferences = ref.watch(sharedPreferencesProvider);
   final channel = ref.watch(extensionChannelProvider);
-  final cached = _decode(preferences.getString(_cacheKey));
+  final cached = _decode(preferences.getString(homeFeedKey));
   final usable = cached != null && cached.sources == sources ? cached : null;
   if (usable != null && usable.day == day) return usable.items;
   for (final source in sources.split('\n')) {
@@ -119,7 +120,7 @@ final homeFeedPicksProvider = FutureProvider<List<ExtensionTrackResult>>((
       final items = pickFromFeed(await channel.browseFeed(source), day);
       if (items.isEmpty) continue;
       await preferences.setString(
-        _cacheKey,
+        homeFeedKey,
         jsonEncode({
           'day': day,
           'sources': sources,

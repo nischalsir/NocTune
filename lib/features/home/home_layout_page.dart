@@ -5,78 +5,90 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 // See lib/third_party/mornye/LICENSE. Changed for NocTune's sections.
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_look.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../third_party/mornye/home_layout.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/mornye/switch.dart';
 import '../settings/settings_controller.dart';
 import '../settings/settings_page_frame.dart';
 import 'recommended_page.dart';
 
-({String title, String about}) _describe(HomePart part) => switch (part) {
-  HomePart.topPicks => (
-    title: 'Top Picks for You',
-    about: "Today's mixes and albums from your Library, as cards",
-  ),
-  HomePart.recentlyPlayed => (
-    title: 'Recently Played',
-    about: 'Albums you played lately, or the song to go on with',
-  ),
-  HomePart.quickPlay => (
-    title: 'Quick play',
-    about: 'Songs you play most, one tap from playing',
-  ),
-  HomePart.pins => (
-    title: 'Pinned',
-    about: 'What you pinned from your Library, such as an album or playlist',
-  ),
-  HomePart.recentlyAdded => (
-    title: 'Recently added',
-    about: 'The newest songs in your Library',
-  ),
-  HomePart.recommended => (
-    title: 'Recommended for You',
-    about: 'The way to songs from the internet picked for you',
-  ),
-};
+({String title, String about}) describeHomePart(HomePart part) =>
+    switch (part) {
+      HomePart.topPicks => (
+        title: tr('Top Picks for You'),
+        about: tr("Today's mixes and albums from your Library, as cards"),
+      ),
+      HomePart.shortcuts => (
+        title: tr('Shortcuts'),
+        about: tr('One tap to shuffle, the equalizer and more'),
+      ),
+      HomePart.recentlyPlayed => (
+        title: tr('Recently Played'),
+        about: tr('Albums you played lately, or the song to go on with'),
+      ),
+      HomePart.quickPlay => (
+        title: tr('Quick play'),
+        about: tr('Songs you play most, one tap from playing'),
+      ),
+      HomePart.pins => (
+        title: tr('Pinned'),
+        about: tr(
+          'What you pinned from your Library, such as an album or playlist',
+        ),
+      ),
+      HomePart.recentlyAdded => (
+        title: tr('Recently added'),
+        about: tr('The newest songs in your Library'),
+      ),
+      HomePart.recommended => (
+        title: tr('Recommended for You'),
+        about: tr('Songs from the internet, picked for you'),
+      ),
+    };
+
+/// Puts every section of Home back, once the listener agrees.
+Future<void> confirmHomeReset(BuildContext context, WidgetRef ref) async {
+  final confirmed = await showNocDialog<bool>(
+    context,
+    builder: (context) => NocDialogCard(
+      title: tr('Reset Home?'),
+      actions: [
+        PillButton(
+          label: tr('Reset'),
+          destructive: true,
+          onTap: () => Navigator.of(context).pop(true),
+        ),
+        PillButton(
+          label: tr('Cancel'),
+          onTap: () => Navigator.of(context).pop(false),
+        ),
+      ],
+      children: [
+        Text(
+          tr('Every section shows again, in its first order.'),
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+      ],
+    ),
+  );
+  if (confirmed ?? false) {
+    ref.read(settingsProvider.notifier).setHomeLayout(const HomeLayout());
+  }
+}
 
 /// Where the listener arranges Home: which sections show and in what order.
 /// Every change applies at once and is kept.
 class HomeLayoutPage extends ConsumerWidget {
   const HomeLayoutPage({super.key});
-
-  Future<void> _reset(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showNocDialog<bool>(
-      context,
-      builder: (context) => NocDialogCard(
-        title: 'Reset Home?',
-        actions: [
-          PillButton(
-            label: 'Reset',
-            destructive: true,
-            onTap: () => Navigator.of(context).pop(true),
-          ),
-          PillButton(
-            label: 'Cancel',
-            onTap: () => Navigator.of(context).pop(false),
-          ),
-        ],
-        children: [
-          Text(
-            'Every section shows again, in its first order.',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-        ],
-      ),
-    );
-    if (confirmed ?? false) {
-      ref.read(settingsProvider.notifier).setHomeLayout(const HomeLayout());
-    }
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -85,13 +97,16 @@ class HomeLayoutPage extends ConsumerWidget {
     // One that can't show on this device isn't offered.
     final parts = [
       for (final part in layout.parts)
-        if (part != HomePart.recommended || online) part,
+        if (part == HomePart.recommended
+            ? online
+            : part != HomePart.shortcuts || context.isMaterialLook)
+          part,
     ];
     void change(HomeLayout layout) =>
         ref.read(settingsProvider.notifier).setHomeLayout(layout);
 
     return SettingsPageFrame(
-      title: 'Edit Home',
+      title: tr('Edit Home'),
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
@@ -99,8 +114,10 @@ class HomeLayoutPage extends ConsumerWidget {
             // In the page's own type scale, which starts below it.
             child: Builder(
               builder: (context) => Text(
-                'Drag to reorder. A section with nothing to show stays off '
-                'Home.',
+                tr(
+                  'Drag to reorder. A section with nothing to show stays off '
+                  'Home.',
+                ),
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
@@ -147,14 +164,16 @@ class HomeLayoutPage extends ConsumerWidget {
               first: true,
               last: true,
               child: InkWell(
-                onTap: layout.isDefault ? null : () => _reset(context, ref),
+                onTap: layout.isDefault
+                    ? null
+                    : () => confirmHomeReset(context, ref),
                 child: Opacity(
                   opacity: layout.isDefault ? 0.4 : 1,
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Builder(
                       builder: (context) => Text(
-                        'Reset Home',
+                        tr('Reset Home'),
                         style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                           color: Theme.of(context).colorScheme.error,
                         ),
@@ -193,7 +212,7 @@ class _PartRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final (:title, :about) = _describe(part);
+    final (:title, :about) = describeHomePart(part);
     return Padding(
       padding: EdgeInsets.only(bottom: last ? 0 : 2),
       child: _Rounded(
@@ -238,8 +257,8 @@ class _PartRow extends StatelessWidget {
                   index: index,
                   child: SizedBox.square(
                     dimension: 48,
-                    child: Icon(
-                      Icons.drag_handle,
+                    child: LookIcon(
+                      CupertinoIcons.line_horizontal_3,
                       color: colors.onSurfaceVariant,
                     ),
                   ),

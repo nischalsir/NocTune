@@ -655,6 +655,20 @@ class AutoplayPersonalization {
     });
   }
 
+  /// The model as text, for a backup.
+  Future<String> backup() async {
+    await ensureLoaded();
+    return _model.encode();
+  }
+
+  /// Puts the model of a [backup] in the place of this one.
+  Future<void> restore(String encoded) async {
+    await reset();
+    _model = AutoplayPreferenceModel.decode(encoded);
+    _dirty = true;
+    await flush();
+  }
+
   Future<void> reset() async {
     _session = null;
     _previous = null;

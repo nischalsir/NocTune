@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/tr.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
 import 'update_service.dart';
@@ -37,16 +38,16 @@ Future<void> showWhatsNewDialog(BuildContext context, AppVersion version) {
     builder: (context) {
       final text = Theme.of(context).textTheme;
       return NocDialogCard(
-        title: 'Updated to ${version.label}',
+        title: tr('Updated to {version}', {'version': version.label}),
         actions: [
           PillButton(
-            label: 'Got it',
+            label: tr('Got it'),
             filled: true,
             onTap: () => Navigator.of(context).pop(),
           ),
         ],
         children: [
-          Text("WHAT'S NEW", style: text.labelSmall),
+          Text(tr("WHAT'S NEW"), style: text.labelSmall),
           const SizedBox(height: 6),
           for (final note in kWhatsNew)
             Padding(

@@ -12,10 +12,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/glass_tap.dart';
 import '../../data/models/track.dart';
 import '../../third_party/mornye/action_button.dart';
+import '../../third_party/mornye/material/look_icon.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
 import '../../third_party/mornye/motion.dart';
 import '../../third_party/mornye/search_rows.dart';
 import '../../third_party/mornye/settings_rows.dart';
@@ -32,7 +35,7 @@ import 'song_recognition_controller.dart';
 /// the user wants to look for the song.
 Future<String?> openSongRecognition(BuildContext context) => Navigator.of(
   context,
-).push(MaterialPageRoute<String>(builder: (_) => const SongRecognitionPage()));
+).push(SteadyPageRoute<String>(builder: (_) => const SongRecognitionPage()));
 
 /// Names a song playing nearby, and lists those named before.
 class SongRecognitionPage extends ConsumerStatefulWidget {
@@ -88,9 +91,9 @@ class _SongRecognitionPageState extends ConsumerState<SongRecognitionPage> {
   Future<void> _clear(BuildContext context) async {
     final confirmed = await confirmSetting(
       context,
-      title: 'Clear identified songs?',
-      message: const ['Every song leaves this list.'],
-      confirm: 'Clear',
+      title: tr('Clear identified songs?'),
+      message: [tr('Every song leaves this list.')],
+      confirm: tr('Clear'),
     );
     if (confirmed) ref.read(recognizedSongsProvider.notifier).clear();
   }
@@ -108,39 +111,39 @@ class _SongRecognitionPageState extends ConsumerState<SongRecognitionPage> {
     final (icon, title, message) = switch (phase) {
       RecognitionPhase.noMatch => (
         CupertinoIcons.music_note,
-        'No match found',
-        "Try again closer to the music, or when it's louder.",
+        tr('No match found'),
+        tr("Try again closer to the music, or when it's louder."),
       ),
       RecognitionPhase.quiet => (
         CupertinoIcons.speaker_slash,
-        "Couldn't hear the music",
-        'Move closer to the music and try again.',
+        tr("Couldn't hear the music"),
+        tr('Move closer to the music and try again.'),
       ),
       RecognitionPhase.noMicrophone => (
         CupertinoIcons.mic_slash,
-        'Microphone unavailable',
-        'No microphone is available, or another app is using it.',
+        tr('Microphone unavailable'),
+        tr('No microphone is available, or another app is using it.'),
       ),
       RecognitionPhase.denied => (
         CupertinoIcons.mic_slash,
-        'Microphone access is off',
-        'NocTune uses the microphone only while you identify a song.',
+        tr('Microphone access is off'),
+        tr('NocTune uses the microphone only while you identify a song.'),
       ),
       _ => switch (failure) {
         RecognitionFailure.rateLimited => (
           CupertinoIcons.clock,
-          'Too many tries',
-          'Wait a minute, then try again.',
+          tr('Too many tries'),
+          tr('Wait a minute, then try again.'),
         ),
         RecognitionFailure.unavailable => (
           CupertinoIcons.exclamationmark_circle,
-          'Identification unavailable',
-          "The recognition service didn't answer. Try again later.",
+          tr('Identification unavailable'),
+          tr("The recognition service didn't answer. Try again later."),
         ),
         _ => (
           CupertinoIcons.wifi_slash,
-          'No connection',
-          'Check your internet connection and try again.',
+          tr('No connection'),
+          tr('Check your internet connection and try again.'),
         ),
       },
     };
@@ -158,27 +161,27 @@ class _SongRecognitionPageState extends ConsumerState<SongRecognitionPage> {
         action: blocked
             ? MornyeActionButton(
                 icon: CupertinoIcons.settings,
-                label: 'Open Settings',
+                label: tr('Open Settings'),
                 onPressed: _openSettings,
               )
             : MornyeActionButton(
                 icon: CupertinoIcons.mic_fill,
                 label: phase == RecognitionPhase.denied
-                    ? 'Allow Microphone'
-                    : 'Try Again',
+                    ? tr('Allow Microphone')
+                    : tr('Try Again'),
                 onPressed: _listen,
               ),
       ),
     };
 
     return SettingsPageFrame(
-      title: 'Identify Song',
+      title: tr('Identify Song'),
       actions: [
         if (history.isNotEmpty && !busy)
           Builder(
             builder: (context) => HomeRoundButton(
               CupertinoIcons.trash,
-              label: 'Clear identified songs',
+              label: tr('Clear identified songs'),
               onTap: () => _clear(context),
               blurBackdrop: true,
             ),
@@ -216,7 +219,7 @@ class _SongRecognitionPageState extends ConsumerState<SongRecognitionPage> {
           ),
         ),
         if (history.isNotEmpty) ...[
-          const MornyeResultHeading('Recently identified'),
+          MornyeResultHeading(tr('Recently identified')),
           for (final song in history)
             Opacity(
               key: ValueKey(song.historyKey),
@@ -264,7 +267,7 @@ class _Microphone extends StatelessWidget {
       width: _size,
       height: _size,
       decoration: BoxDecoration(shape: BoxShape.circle, color: colors.primary),
-      child: Icon(CupertinoIcons.mic_fill, size: 64, color: colors.onPrimary),
+      child: LookIcon(CupertinoIcons.mic_fill, size: 64, color: colors.onPrimary),
     );
     final onTap = this.onTap;
     return SizedBox.square(
@@ -275,7 +278,7 @@ class _Microphone extends StatelessWidget {
           if (onTap != null)
             GlassTap(
               radius: _size / 2,
-              label: 'Start listening',
+              label: tr('Start listening'),
               onTap: onTap,
               child: disc,
             )
@@ -354,14 +357,16 @@ class _Idle extends StatelessWidget {
         const SizedBox(height: 24),
         _Microphone(onTap: onListen),
         const SizedBox(height: 24),
-        const _Words(
-          "What's playing?",
-          'Hold your phone near the music, then tap to listen.',
+        _Words(
+          tr("What's playing?"),
+          tr('Hold your phone near the music, then tap to listen.'),
         ),
         const SizedBox(height: 16),
         Text(
-          'A sound fingerprint is sent to Shazam to find the song. The '
-          'recording stays on your phone.',
+          tr(
+            'A sound fingerprint is sent to Shazam to find the song. The '
+            'recording stays on your phone.',
+          ),
           textAlign: TextAlign.center,
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
@@ -399,17 +404,17 @@ class _Listening extends StatelessWidget {
       Semantics(
         liveRegion: true,
         child: _Words(
-          searching ? 'Searching…' : 'Listening…',
+          searching ? tr('Searching…') : tr('Listening…'),
           searching
-              ? 'This one takes a little longer.'
-              : 'Keep the music playing near your phone.',
+              ? tr('This one takes a little longer.')
+              : tr('Keep the music playing near your phone.'),
         ),
       ),
       const SizedBox(height: 24),
       MornyeActionButton(
         kind: MornyeActionKind.glass,
         icon: CupertinoIcons.xmark,
-        label: 'Cancel',
+        label: tr('Cancel'),
         onPressed: onCancel,
       ),
     ],
@@ -444,7 +449,7 @@ class _Message extends StatelessWidget {
               shape: BoxShape.circle,
               color: colors.surfaceContainerHighest,
             ),
-            child: Icon(icon, size: 40, color: colors.primary),
+            child: LookIcon(icon, size: 40, color: colors.primary),
           ),
           const SizedBox(height: 24),
           _Words(title, message),
@@ -490,11 +495,11 @@ class _Found extends ConsumerWidget {
         .watch(wishlistProvider)
         .any((other) => other.key == wish.key);
     final details = [
-      if (song.album case final album?) ('Album', album),
-      if (song.release case final release?) ('Released', release),
-      if (song.genre case final genre?) ('Genre', genre),
-      if (song.label case final label?) ('Label', label),
-      if (song.isrc case final isrc?) ('ISRC', isrc),
+      if (song.album case final album?) (tr('Album'), album),
+      if (song.release case final release?) (tr('Released'), release),
+      if (song.genre case final genre?) (tr('Genre'), genre),
+      if (song.label case final label?) (tr('Label'), label),
+      if (song.isrc case final isrc?) (tr('ISRC'), isrc),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -507,13 +512,13 @@ class _Found extends ConsumerWidget {
         if (owned != null)
           MornyeActionButton(
             icon: CupertinoIcons.play_fill,
-            label: 'Play from your library',
+            label: tr('Play from your library'),
             onPressed: () => ref.read(audioHandlerProvider).playTracks([owned]),
           )
         else ...[
           MornyeActionButton(
             icon: CupertinoIcons.search,
-            label: 'Search in NocTune',
+            label: tr('Search in NocTune'),
             onPressed: library.isLoading
                 ? null
                 : () => Navigator.of(context).pop(song.searchQuery),
@@ -522,7 +527,7 @@ class _Found extends ConsumerWidget {
           MornyeActionButton(
             kind: MornyeActionKind.glass,
             icon: wished ? CupertinoIcons.star_fill : CupertinoIcons.star,
-            label: wished ? 'On your wishlist' : 'Add to wishlist',
+            label: wished ? tr('On your wishlist') : tr('Add to wishlist'),
             onPressed: () {
               final wishlist = ref.read(wishlistProvider.notifier);
               wished ? wishlist.remove([wish]) : wishlist.add([wish]);
@@ -534,11 +539,11 @@ class _Found extends ConsumerWidget {
           MornyeActionButton(
             kind: MornyeActionKind.glass,
             icon: CupertinoIcons.arrow_up_right_square,
-            label: 'Open in Shazam',
+            label: tr('Open in Shazam'),
             onPressed: () => openSettingsLink(
               context,
               url,
-              fallback: "Couldn't open the link: $url",
+              fallback: tr("Couldn't open the link: {url}", {'url': url}),
             ),
           ),
         ],
@@ -546,7 +551,7 @@ class _Found extends ConsumerWidget {
         MornyeActionButton(
           kind: MornyeActionKind.glass,
           icon: CupertinoIcons.mic,
-          label: 'Listen again',
+          label: tr('Listen again'),
           onPressed: onListen,
         ),
         if (details.isNotEmpty) ...[

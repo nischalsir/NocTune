@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by tool/generate_app_icon.dart. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.4968"
+        android:scaleY="0.4968"
+        android:translateX="29.16"
+        android:translateY="29.16">
+        <path
+            android:fillColor="#FFF4EDE6"
+            android:pathData="M44.72872,15.02245 A36,36 0 1 0 78.20269,67.09307 A31,31 0 1 1 44.72872,15.02245 Z" />
+        <path
+            android:pathData="M54,39.6 L54,54.4 M65,29.6 L65,60.4 M76,41.6 L76,52.4"
+            android:strokeWidth="7.2"
+            android:strokeColor="#FFFF9230"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

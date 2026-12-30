@@ -18,11 +18,54 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/audio_format.dart';
 import '../../../core/format.dart';
+import '../../../core/tr.dart';
 import '../../../data/models/track.dart';
+import '../../../third_party/mornye/material/look_icon.dart';
 import '../../../third_party/mornye/motion.dart';
 import '../../../third_party/spotiflac/mornye_theme.dart';
 import 'audio_analysis.dart';
 import 'spectrogram_view.dart';
+
+/// Saves [picture], a [plane] of [data], where the user likes, and lets go of
+/// it. False if nothing was written.
+Future<bool> saveSpectrogram(
+  Track track,
+  AudioAnalysis data,
+  ui.Image picture, [
+  int plane = 0,
+]) async {
+  final name = '${track.displayArtist} - ${track.title}'.replaceAll(
+    RegExp(r'[\\/:*?"<>|\x00-\x1F]'),
+    '_',
+  );
+  try {
+    final bytes = await renderAudioSpectrogramPng(
+      image: picture,
+      title: name,
+      sampleRate: data.sampleRate,
+      duration: data.seconds,
+      details: [
+        tr('Sample Rate: {sampleRate} Hz', {'sampleRate': data.sampleRate}),
+        tr('Nyquist: {nyquist} kHz', {
+          'nyquist': (data.nyquist / 1000).toStringAsFixed(1),
+        }),
+        if (plane > 0) tr('Ch {plane}', {'plane': plane}),
+      ],
+    );
+    final to = await FilePicker.saveFile(
+      fileName: plane == 0
+          ? '${name}_spectrogram.png'
+          : '${name}_spectrogram_ch$plane.png',
+      bytes: bytes,
+      mimeType: 'image/png',
+    );
+    return to != null;
+  } on Exception {
+    return false;
+  } finally {
+    picture.dispose();
+  }
+}
 
 /// Measures a song's levels and draws its spectrogram when asked to.
 class AudioAnalysisCard extends ConsumerStatefulWidget {
@@ -117,7 +160,7 @@ class _AudioAnalysisCardState extends ConsumerState<AudioAnalysisCard> {
         setState(() {
           _error = e is AudioAnalysisException && e.message.isNotEmpty
               ? e.message
-              : 'This song could not be read';
+              : tr('This song could not be read');
           _running = null;
         });
       }
@@ -158,37 +201,7 @@ class _AudioAnalysisCardState extends ConsumerState<AudioAnalysisCard> {
     final picture = _picture?.clone();
     if (data == null || picture == null) return;
     setState(() => _saving = true);
-    final track = widget.track;
-    final name = '${track.displayArtist} - ${track.title}'.replaceAll(
-      RegExp(r'[\\/:*?"<>|\x00-\x1F]'),
-      '_',
-    );
-    var saved = false;
-    try {
-      final bytes = await renderAudioSpectrogramPng(
-        image: picture,
-        title: name,
-        sampleRate: data.sampleRate,
-        duration: data.seconds,
-        details: [
-          'Sample Rate: ${data.sampleRate} Hz',
-          'Nyquist: ${(data.nyquist / 1000).toStringAsFixed(1)} kHz',
-          if (_plane > 0) 'Ch $_plane',
-        ],
-      );
-      final to = await FilePicker.saveFile(
-        fileName: _plane == 0
-            ? '${name}_spectrogram.png'
-            : '${name}_spectrogram_ch$_plane.png',
-        bytes: bytes,
-        mimeType: 'image/png',
-      );
-      saved = to != null;
-    } on Exception {
-      // The file was not written; the button stays as it was.
-    } finally {
-      picture.dispose();
-    }
+    final saved = await saveSpectrogram(widget.track, data, picture, _plane);
     if (!mounted) return;
     _saved?.cancel();
     setState(() {
@@ -231,7 +244,7 @@ class _AudioAnalysisCardState extends ConsumerState<AudioAnalysisCard> {
   (String, Widget) _content(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     Text title() => Text(
-      'Audio Quality Analysis',
+      tr('Audio Quality Analysis'),
       style: TextStyle(
         color: colors.onSurface,
         fontWeight: FontWeight.w600,
@@ -253,7 +266,10 @@ class _AudioAnalysisCardState extends ConsumerState<AudioAnalysisCard> {
               children: [
                 title(),
                 const SizedBox(height: 4),
-                line('Unsupported audio format: $codec', 13),
+                line(
+                  tr('Unsupported audio format: {codec}', {'codec': codec}),
+                  13,
+                ),
               ],
             ),
           ),
@@ -273,7 +289,9 @@ class _AudioAnalysisCardState extends ConsumerState<AudioAnalysisCard> {
                   const CupertinoActivityIndicator(radius: 12),
                   const SizedBox(height: 12),
                   line(
-                    _again ? 'Re-analyzing audio...' : 'Analyzing audio...',
+                    _again
+                        ? tr('Re-analyzing audio...')
+                        : tr('Analyzing audio...'),
                     13,
                   ),
                 ],
@@ -292,7 +310,7 @@ class _AudioAnalysisCardState extends ConsumerState<AudioAnalysisCard> {
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                Icon(Icons.error_outline, color: colors.onErrorContainer),
+                LookIcon(Icons.error_outline, color: colors.onErrorContainer),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -304,8 +322,8 @@ class _AudioAnalysisCardState extends ConsumerState<AudioAnalysisCard> {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.refresh, size: 20),
-                  tooltip: 'Re-analyze',
+                  icon: const LookIcon(Icons.refresh, size: 20),
+                  tooltip: tr('Re-analyze'),
                   color: colors.onErrorContainer,
                   onPressed: _analyze,
                 ),
@@ -336,13 +354,15 @@ class _AudioAnalysisCardState extends ConsumerState<AudioAnalysisCard> {
                           title(),
                           const SizedBox(height: 2),
                           line(
-                            'Verify lossless quality with spectrum analysis',
+                            tr(
+                              'Verify lossless quality with spectrum analysis',
+                            ),
                             12,
                           ),
                         ],
                       ),
                     ),
-                    Icon(Icons.chevron_right, color: colors.onSurfaceVariant),
+                    LookIcon(Icons.chevron_right, color: colors.onSurfaceVariant),
                   ],
                 ),
               ),
@@ -405,7 +425,7 @@ class _Levels extends StatelessWidget {
   final VoidCallback onAgain;
 
   static String _db(double? value, [String unit = 'dB']) =>
-      value == null ? 'Silence' : '${value.toStringAsFixed(2)} $unit';
+      value == null ? tr('Silence') : '${value.toStringAsFixed(2)} $unit';
 
   static String _count(int n) => n >= 1000000
       ? '${(n / 1000000).toStringAsFixed(1)}M'
@@ -415,12 +435,13 @@ class _Levels extends StatelessWidget {
 
   static String _channel(ChannelLevels levels) {
     final (:peakDb, :rmsDb, :peakCount) = levels;
-    if (peakDb == null || rmsDb == null) return 'Silence';
+    if (peakDb == null || rmsDb == null) return tr('Silence');
     return [
       'P ${peakDb.toStringAsFixed(1)}',
       'R ${rmsDb.toStringAsFixed(1)}',
-      'DR ${(peakDb - rmsDb).toStringAsFixed(1)}',
-      if (peakCount > 0 && peakDb >= -0.1) 'Clip ${_count(peakCount)}',
+      tr('DR {peakDb}', {'peakDb': (peakDb - rmsDb).toStringAsFixed(1)}),
+      if (peakCount > 0 && peakDb >= -0.1)
+        tr('Clip {count}', {'count': _count(peakCount)}),
     ].join(' / ');
   }
 
@@ -455,7 +476,7 @@ class _Levels extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Audio Quality Analysis',
+                    tr('Audio Quality Analysis'),
                     style: TextStyle(
                       color: colors.onSurface,
                       fontWeight: FontWeight.w600,
@@ -464,8 +485,8 @@ class _Levels extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.refresh, size: 20),
-                  tooltip: 'Re-analyze',
+                  icon: const LookIcon(Icons.refresh, size: 20),
+                  tooltip: tr('Re-analyze'),
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(
@@ -479,106 +500,117 @@ class _Levels extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             chips([
-              (Icons.memory, 'Codec', codecLabel(track.codec)),
+              (Icons.memory, tr('Codec'), codecLabel(track.codec)),
               if (container.isNotEmpty)
                 (
                   Icons.inventory_2_outlined,
-                  'Container',
+                  tr('Container'),
                   container.toUpperCase(),
                 ),
               (
                 Icons.graphic_eq,
-                'Sample Rate',
+                tr('Sample Rate'),
                 '${(data.sampleRate / 1000).toStringAsFixed(1)} kHz',
               ),
               // Lossy formats store no bit depth.
               if (data.bitDepth > 0)
-                (Icons.audio_file, 'Bit Depth', '${data.bitDepth}-bit'),
-              (Icons.data_object, 'Decoded Format', '32-bit float'),
+                (Icons.audio_file, tr('Bit Depth'), '${data.bitDepth}-bit'),
+              (Icons.data_object, tr('Decoded Format'), tr('32-bit float')),
               if (bitrate != null)
                 (
                   Icons.speed,
-                  'Average file bitrate',
+                  tr('Average file bitrate'),
                   bitrate >= 1000000
-                      ? '${(bitrate / 1000000).toStringAsFixed(2)} Mbps'
+                      ? tr('{bitrate} Mbps', {
+                          'bitrate': (bitrate / 1000000).toStringAsFixed(2),
+                        })
                       : '${bitrate ~/ 1000} kbps',
                 ),
               (
                 Icons.surround_sound,
-                'Channels',
+                tr('Channels'),
                 switch (data.channels.length) {
-                  1 => 'Mono',
-                  2 => 'Stereo',
+                  1 => tr('Mono'),
+                  2 => tr('Stereo'),
                   final count => '$count',
                 },
               ),
               (
                 Icons.timer_outlined,
-                'Duration',
+                tr('Duration'),
                 formatDuration(
                   Duration(milliseconds: (data.seconds * 1000).round()),
                 ),
               ),
               (
                 Icons.multiline_chart,
-                'Nyquist',
+                tr('Nyquist'),
                 '${(data.nyquist / 1000).toStringAsFixed(1)} kHz',
               ),
               if (track.sizeBytes > 0)
                 (
                   Icons.storage,
-                  'Size',
-                  '${(track.sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+                  tr('Size'),
+                  tr('{sizeBytes} MB', {
+                    'sizeBytes': (track.sizeBytes / (1024 * 1024))
+                        .toStringAsFixed(1),
+                  }),
                 ),
             ]),
             if (bitrate != null) ...[
               const SizedBox(height: 8),
               Text(
-                'Includes tags and container overhead. It can differ from the '
-                'audio stream bitrate and is not the Bluetooth bitrate.',
+                tr(
+                  'Includes tags and container overhead. It can differ from the '
+                  'audio stream bitrate and is not the Bluetooth bitrate.',
+                ),
                 style: note,
               ),
             ],
             divider,
             chips([
-              (Icons.trending_up, 'Dynamic Range', _db(data.dynamicRange)),
-              (Icons.show_chart, 'Peak', _db(data.peakDb)),
-              (Icons.equalizer, 'RMS', _db(data.rmsDb)),
+              (Icons.trending_up, tr('Dynamic Range'), _db(data.dynamicRange)),
+              (Icons.show_chart, tr('Peak'), _db(data.peakDb)),
+              (Icons.equalizer, tr('RMS'), _db(data.rmsDb)),
               if (data.lufs case final lufs?)
                 (
                   Icons.volume_up_outlined,
-                  'LUFS',
-                  '${lufs.toStringAsFixed(1)} LUFS',
+                  tr('LUFS'),
+                  tr('{lufs} LUFS', {'lufs': lufs.toStringAsFixed(1)}),
                 ),
               (
                 Icons.warning_amber_outlined,
-                'True Peak',
+                tr('True Peak'),
                 _db(data.truePeakDb, 'dBTP'),
               ),
               (
                 Icons.report_gmailerrorred_outlined,
-                'Clipping',
-                data.clipped == 0 ? 'No clipping' : _count(data.clipped),
+                tr('Clipping'),
+                data.clipped == 0 ? tr('No clipping') : _count(data.clipped),
               ),
               (
                 Icons.filter_alt_outlined,
-                'Spectral Cutoff',
+                tr('Spectral Cutoff'),
                 cutoff == null
-                    ? 'Not detected'
+                    ? tr('Not detected')
                     : '${(cutoff / 1000).toStringAsFixed(1)} kHz',
               ),
-              (Icons.numbers, 'Samples', _count(data.frames)),
+              (Icons.numbers, tr('Samples'), _count(data.frames)),
             ]),
             if (data.channels.length > 1) ...[
               divider,
               Text(
-                'Per-channel Stats',
+                tr('Per-channel Stats'),
                 style: note.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
               chips([
                 for (final (index, levels) in data.channels.indexed)
-                  (Icons.surround_sound, 'Ch ${index + 1}', _channel(levels)),
+                  (
+                    Icons.surround_sound,
+                    tr('Ch {index}', {'index': index + 1}),
+                    _channel(levels),
+                  ),
               ]),
             ],
           ],
@@ -604,7 +636,7 @@ class _Metric extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: colors.onSurfaceVariant),
+            LookIcon(icon, size: 14, color: colors.onSurfaceVariant),
             const SizedBox(width: 4),
             Text(
               '$label: ',

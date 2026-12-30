@@ -144,6 +144,7 @@ class AutoplayLearning {
     required Set<String> dismissed,
     required Random random,
     required int limit,
+    double variety = 0,
   }) async {
     final learns = personalization.enabled;
     final (sound, together) = await (
@@ -167,6 +168,7 @@ class AutoplayLearning {
       signals: [?sound, ?together],
       weights: learns ? ranker.weights : const <String, double>{},
       at: DateTime.now(),
+      variety: variety,
     ), debugLabel: 'autoplay-ranking');
     if (learns) {
       for (final pick in picks) {
@@ -174,6 +176,24 @@ class AutoplayLearning {
       }
     }
     return [for (final pick in picks) pick.song];
+  }
+
+  /// What was learned, for a backup.
+  Future<Map<String, Object?>> backup() async => {
+    'model': await personalization.backup(),
+    'taste': await taste.backup(),
+    'ranker': await ranker.backup(),
+  };
+
+  /// Puts what a [backup] learned in the place of what is here.
+  Future<void> restore(Map<String, Object?> data) async {
+    if (data['model'] case final String model) {
+      await personalization.restore(model);
+    }
+    if (data['taste'] case final List<Object?> rows) await taste.restore(rows);
+    if (data['ranker'] case final List<Object?> rows) {
+      await ranker.restore(rows);
+    }
   }
 
   /// Forgets what was learned from listening.
@@ -196,6 +216,7 @@ typedef _Ranking = ({
   List<AutoplaySignal> signals,
   Map<String, double> weights,
   DateTime at,
+  double variety,
 });
 
 List<AutoplayPick> _rank(_Ranking input) {
@@ -222,6 +243,7 @@ List<AutoplayPick> _rank(_Ranking input) {
         : (song) => exploration.adjustment(_learningTrack(song)),
     signals: input.signals,
     weights: input.weights,
+    variety: input.variety,
   );
 }
 

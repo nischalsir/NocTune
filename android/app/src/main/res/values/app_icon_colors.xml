@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by tool/generate_app_icon.dart. -->
+<resources>
+    <color name="app_icon_brand_top">#FF171B2B</color>
+    <color name="app_icon_brand_moon">#FFE9ECF2</color>
+    <color name="app_icon_brand_bars">#FFE5182B</color>
+    <color name="app_icon_orange_top">#FF2E1F12</color>
+    <color name="app_icon_orange_moon">#FFF4EDE6</color>
+    <color name="app_icon_orange_bars">#FFFF9230</color>
+    <color name="app_icon_green_top">#FF13291C</color>
+    <color name="app_icon_green_moon">#FFE8F2EB</color>
+    <color name="app_icon_green_bars">#FF30D158</color>
+    <color name="app_icon_teal_top">#FF112A30</color>
+    <color name="app_icon_teal_moon">#FFE6F1F3</color>
+    <color name="app_icon_teal_bars">#FF40C8E0</color>
+    <color name="app_icon_blue_top">#FF13233D</color>
+    <color name="app_icon_blue_moon">#FFE7EDF6</color>
+    <color name="app_icon_blue_bars">#FF3B8CFF</color>
+    <color name="app_icon_purple_top">#FF261A38</color>
+    <color name="app_icon_purple_moon">#FFEFE9F5</color>
+    <color name="app_icon_purple_bars">#FFBF5AF2</color>
+    <color name="app_icon_pink_top">#FF311826</color>
+    <color name="app_icon_pink_moon">#FFF6E9EF</color>
+    <color name="app_icon_pink_bars">#FFFF6FA5</color>
+    <color name="app_icon_ink_top">#FF000000</color>
+    <color name="app_icon_ink_moon">#FFE9ECF2</color>
+    <color name="app_icon_ink_bars">#FF9AA0AD</color>
+    <color name="app_icon_white_top">#FFFFFFFF</color>
+    <color name="app_icon_white_moon">#FF171B2B</color>
+    <color name="app_icon_white_bars">#FFE5182B</color>
+</resources>

@@ -89,7 +89,7 @@ class _CoverSurfaceState extends State<CoverSurface> {
         Color.alphaBlend(Colors.white.withValues(alpha: by), surface);
     return buildNocTheme(
       Brightness.dark,
-      NocAccent.silver,
+      NocAccent.red,
       page: NocPalette(
         background: surface,
         glass: const Color(0x1FFFFFFF),

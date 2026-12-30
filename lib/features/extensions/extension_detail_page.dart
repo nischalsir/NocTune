@@ -12,8 +12,11 @@ import 'package:flutter/cupertino.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_look.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/mornye/service_health.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../settings/settings_page_frame.dart';
@@ -24,20 +27,31 @@ import 'extension_models.dart';
 import 'extension_provider_icon.dart';
 import 'extension_repositories.dart';
 import 'extensions_screen.dart' show ExtensionSwitch;
+import 'shelf/shelf_extension_page.dart';
 
 /// Everything about one extension: what it is and brings, its own settings,
 /// and updating, installing and removing it.
-class ExtensionDetailPage extends ConsumerStatefulWidget {
+class ExtensionDetailPage extends StatelessWidget {
   const ExtensionDetailPage({super.key, required this.extensionId});
 
   final String extensionId;
 
   @override
-  ConsumerState<ExtensionDetailPage> createState() =>
-      _ExtensionDetailPageState();
+  Widget build(BuildContext context) => context.isMaterialLook
+      ? ShelfExtensionPage(id: extensionId)
+      : _GlassDetailPage(extensionId: extensionId);
 }
 
-class _ExtensionDetailPageState extends ConsumerState<ExtensionDetailPage> {
+class _GlassDetailPage extends ConsumerStatefulWidget {
+  const _GlassDetailPage({required this.extensionId});
+
+  final String extensionId;
+
+  @override
+  ConsumerState<_GlassDetailPage> createState() => _GlassDetailPageState();
+}
+
+class _GlassDetailPageState extends ConsumerState<_GlassDetailPage> {
   bool _busy = false;
 
   /// The extension last seen, kept on the page while it leaves after Remove.
@@ -107,8 +121,10 @@ class _ExtensionDetailPageState extends ConsumerState<ExtensionDetailPage> {
                 builder: (context) => SettingsItem(
                   icon: CupertinoIcons.arrow_2_circlepath,
                   title: installed.hasUpdate
-                      ? 'Update to v${installed.latestVersion}'
-                      : 'Check for an update',
+                      ? tr('Update to v{latestVersion}', {
+                          'latestVersion': installed.latestVersion,
+                        })
+                      : tr('Check for an update'),
                   showChevron: false,
                   busy: _busy,
                   onTap: () => _get(context, installed),
@@ -122,18 +138,18 @@ class _ExtensionDetailPageState extends ConsumerState<ExtensionDetailPage> {
             child: Builder(
               builder: (context) => PillButton(
                 icon: CupertinoIcons.arrow_down_to_line,
-                label: _busy ? 'Installing...' : 'Install',
+                label: _busy ? tr('Installing...') : tr('Install'),
                 filled: true,
                 onTap: _busy ? null : () => _get(context, available),
               ),
             ),
           ),
         if (installed != null && installed.settings.isNotEmpty) ...[
-          const SettingsSectionHeader('Settings'),
+          SettingsSectionHeader(tr('Settings')),
           SettingsGroup(
             children: [
               for (final field in installed.settings)
-                _SettingItem(
+                ExtensionSettingItem(
                   key: ValueKey(field.key),
                   extensionId: installed.id,
                   field: field,
@@ -143,46 +159,46 @@ class _ExtensionDetailPageState extends ConsumerState<ExtensionDetailPage> {
         ],
         if (extension.hasDownloadProvider &&
             extension.qualityOptions.isNotEmpty) ...[
-          const SettingsSectionHeader('Quality Options'),
-          _QualityOptions(extension, installed: installed != null),
+          SettingsSectionHeader(tr('Quality Options')),
+          ExtensionQualityChoices(extension, installed: installed != null),
         ],
         if (installed != null && installed.healthChecks.isNotEmpty)
           _ServiceStatus(installed),
-        const SettingsSectionHeader('Capabilities'),
+        SettingsSectionHeader(tr('Capabilities')),
         SettingsGroup(
           dividerIndent: 56,
           children: [
             _Capability(
               CupertinoIcons.search,
-              'Metadata Provider',
+              tr('Metadata Provider'),
               extension.hasMetadataProvider,
             ),
             _Capability(
               CupertinoIcons.arrow_down_to_line,
-              'Download Provider',
+              tr('Download Provider'),
               extension.hasDownloadProvider,
             ),
             _Capability(
               CupertinoIcons.quote_bubble,
-              'Lyrics Provider',
+              tr('Lyrics Provider'),
               extension.hasLyricsProvider,
             ),
             _Capability(
               CupertinoIcons.doc_text_search,
-              'Search Provider',
+              tr('Search Provider'),
               extension.hasCustomSearch,
               subtitle: extension.searchPlaceholder,
             ),
             _Capability(
               CupertinoIcons.link,
-              'URL Handler',
+              tr('URL Handler'),
               extension.hasUrlHandler,
-              subtitle: 'Opens its links when you paste one into Search',
+              subtitle: tr('Opens its links when you paste one into Search'),
             ),
           ],
         ),
         if (extension.urlPatterns.isNotEmpty) ...[
-          const SettingsSectionHeader('Links It Opens'),
+          SettingsSectionHeader(tr('Links It Opens')),
           SettingsGroup(
             children: [
               for (final pattern in extension.urlPatterns)
@@ -191,7 +207,7 @@ class _ExtensionDetailPageState extends ConsumerState<ExtensionDetailPage> {
           ),
         ],
         if (installed != null) ...[
-          const SettingsSectionHeader('Permissions'),
+          SettingsSectionHeader(tr('Permissions')),
           _Permissions(installed.permissions),
         ],
         if (installed != null)
@@ -200,7 +216,7 @@ class _ExtensionDetailPageState extends ConsumerState<ExtensionDetailPage> {
             child: Builder(
               builder: (context) => PillButton(
                 icon: CupertinoIcons.trash,
-                label: 'Remove Extension',
+                label: tr('Remove Extension'),
                 destructive: true,
                 onTap: _busy ? null : () => _remove(context, installed),
               ),
@@ -293,7 +309,7 @@ class _Overview extends StatelessWidget {
               if (extension.description.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Text(
-                  extension.description,
+                  tr(extension.description),
                   style: theme.textTheme.bodyMedium?.copyWith(color: quiet),
                 ),
               ],
@@ -352,9 +368,9 @@ class _ServiceStatusState extends ConsumerState<_ServiceStatus> {
   static String _details(HealthResult result) => [
     [
       result.status.label,
-      if (result.code case final code?) 'HTTP $code',
+      if (result.code case final code?) tr('HTTP {code}', {'code': code}),
       if (result.latency > Duration.zero) '${result.latency.inMilliseconds} ms',
-      if (result.check.required) 'Required',
+      if (result.check.required) tr('Required'),
     ].join(' · '),
     if (result.message.isNotEmpty) result.message,
   ].join('\n');
@@ -368,26 +384,29 @@ class _ServiceStatusState extends ConsumerState<_ServiceStatus> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SettingsSectionHeader('Service Status'),
+        SettingsSectionHeader(tr('Service Status')),
         SettingsGroup(
           children: [
             SettingsItem(
               icon: status.icon,
               iconColor: status.color(context),
               title: health == null
-                  ? (_checking ? 'Checking…' : 'Not checked')
+                  ? (_checking ? tr('Checking…') : tr('Not checked'))
                   : status.label,
               subtitle: health == null
                   ? null
-                  : 'Last checked at ${TimeOfDay.fromDateTime(health.checkedAt).format(context)}',
+                  : tr('Last checked at {fromDateTime}', {
+                      'fromDateTime': TimeOfDay.fromDateTime(health.checkedAt)
+                          .format(context),
+                    }),
               trailing: _checking
                   ? const SizedBox.square(
                       dimension: 48,
                       child: CupertinoActivityIndicator(),
                     )
                   : IconButton(
-                      tooltip: 'Check again',
-                      icon: const Icon(CupertinoIcons.arrow_clockwise),
+                      tooltip: tr('Check again'),
+                      icon: const LookIcon(CupertinoIcons.arrow_clockwise),
                       onPressed: () => _check(again: true),
                     ),
             ),
@@ -413,16 +432,21 @@ class _Permissions extends StatelessWidget {
 
   static (IconData, String) _describe(String permission) =>
       switch (permission) {
-        'network:*' => (CupertinoIcons.globe, 'Network access to all domains'),
+        'network:*' => (
+          CupertinoIcons.globe,
+          tr('Network access to all domains'),
+        ),
         'network:http' => (
           CupertinoIcons.exclamationmark_shield,
-          'Unencrypted HTTP connections',
+          tr('Unencrypted HTTP connections'),
         ),
-        'storage' => (CupertinoIcons.archivebox, 'Keeps its own data'),
-        'file' => (CupertinoIcons.folder, 'Reads and writes files'),
+        'storage' => (CupertinoIcons.archivebox, tr('Keeps its own data')),
+        'file' => (CupertinoIcons.folder, tr('Reads and writes files')),
         _ when permission.startsWith('network:') => (
           CupertinoIcons.globe,
-          'Network access to ${permission.substring(8)}',
+          tr('Network access to {permission}', {
+            'permission': permission.substring(8),
+          }),
         ),
         _ => (CupertinoIcons.shield, permission),
       };
@@ -434,9 +458,9 @@ class _Permissions extends StatelessWidget {
       SettingsGroup(
         children: [
           if (permissions.isEmpty)
-            const SettingsItem(
+            SettingsItem(
               icon: CupertinoIcons.shield,
-              title: 'Declares none',
+              title: tr('Declares none'),
             ),
           for (final permission in permissions)
             if (_describe(permission) case (final icon, final text))
@@ -444,10 +468,11 @@ class _Permissions extends StatelessWidget {
         ],
       ),
       const SizedBox(height: 8),
-      const SettingsInfoCard(
-        message:
-            'This is what the extension says it uses. NocTune does not hold '
-            'it to that, so only keep extensions you trust.',
+      SettingsInfoCard(
+        message: tr(
+          'This is what the extension says it uses. NocTune does not hold '
+          'it to that, so only keep extensions you trust.',
+        ),
       ),
     ],
   );
@@ -466,13 +491,13 @@ class _Capability extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final color = has ? colors.primary : colors.outline;
     return Semantics(
-      value: has ? 'Yes' : 'No',
+      value: has ? tr('Yes') : tr('No'),
       child: SettingsItem(
         icon: icon,
         iconColor: color,
         title: title,
         subtitle: has && subtitle.isNotEmpty ? subtitle : null,
-        trailing: Icon(
+        trailing: LookIcon(
           has
               ? CupertinoIcons.check_mark_circled_solid
               : CupertinoIcons.xmark_circle,
@@ -503,7 +528,10 @@ Future<bool> _save(
     if (context.mounted) {
       showSettingsMessage(
         context,
-        "Couldn't save $label: ${extensionError(error)}",
+        tr("Couldn't save {label}: {extensionError}", {
+          'label': label,
+          'extensionError': extensionError(error),
+        }),
       );
     }
     return false;
@@ -512,17 +540,26 @@ Future<bool> _save(
 
 /// The qualities it downloads in. The ticked one is used where a download
 /// doesn't name its own.
-class _QualityOptions extends ConsumerStatefulWidget {
-  const _QualityOptions(this.extension, {required this.installed});
+class ExtensionQualityChoices extends ConsumerStatefulWidget {
+  const ExtensionQualityChoices(
+    this.extension, {
+    super.key,
+    required this.installed,
+    this.margin,
+  });
 
   final InstalledExtension extension;
   final bool installed;
 
+  /// In place of the group's own.
+  final EdgeInsets? margin;
+
   @override
-  ConsumerState<_QualityOptions> createState() => _QualityOptionsState();
+  ConsumerState<ExtensionQualityChoices> createState() =>
+      _QualityChoicesState();
 }
 
-class _QualityOptionsState extends ConsumerState<_QualityOptions> {
+class _QualityChoicesState extends ConsumerState<ExtensionQualityChoices> {
   String? _saved;
 
   @override
@@ -550,14 +587,17 @@ class _QualityOptionsState extends ConsumerState<_QualityOptions> {
         .firstOrNull;
     final selected = (chosen ?? options.first).id;
     return SettingsGroup(
+      margin: widget.margin ?? const SettingsGroup(children: []).margin,
       dividerIndent: 52,
       children: [
         for (final option in options)
           if (widget.installed)
             SettingsChoiceItem(
               icon: CupertinoIcons.waveform,
-              title: option.label,
-              subtitle: option.description.isEmpty ? null : option.description,
+              title: tr(option.label),
+              subtitle: option.description.isEmpty
+                  ? null
+                  : tr(option.description),
               selected: option.id == selected,
               onTap: () async {
                 final before = _saved;
@@ -567,7 +607,7 @@ class _QualityOptionsState extends ConsumerState<_QualityOptions> {
                   ref,
                   id: widget.extension.id,
                   key: 'quality',
-                  label: 'the quality',
+                  label: tr('the quality'),
                   value: option.id,
                 );
                 if (!saved && mounted) setState(() => _saved = before);
@@ -576,8 +616,10 @@ class _QualityOptionsState extends ConsumerState<_QualityOptions> {
           else
             SettingsItem(
               icon: CupertinoIcons.waveform,
-              title: option.label,
-              subtitle: option.description.isEmpty ? null : option.description,
+              title: tr(option.label),
+              subtitle: option.description.isEmpty
+                  ? null
+                  : tr(option.description),
             ),
       ],
     );
@@ -585,8 +627,8 @@ class _QualityOptionsState extends ConsumerState<_QualityOptions> {
 }
 
 /// One of the extension's own settings, saved as soon as it is changed.
-class _SettingItem extends ConsumerWidget {
-  const _SettingItem({
+class ExtensionSettingItem extends ConsumerWidget {
+  const ExtensionSettingItem({
     super.key,
     required this.extensionId,
     required this.field,
@@ -621,14 +663,14 @@ class _SettingItem extends ConsumerWidget {
         opacity: .5,
         child: SettingsItem(
           title: field.label,
-          subtitle: [?about, "NocTune can't run this action."].join('\n'),
+          subtitle: [?about, tr("NocTune can't run this action.")].join('\n'),
         ),
       );
     }
     final text = value?.toString() ?? '';
     final footer = Text(
       text.isEmpty
-          ? 'Not set'
+          ? tr('Not set')
           : field.secret
           ? '••••••••'
           : text,
@@ -702,7 +744,7 @@ class _ValueDialogState extends State<_ValueDialog> {
     // A decimal comma is what many keyboards offer.
     final number = num.tryParse(text.replaceAll(',', '.'));
     if (number == null || !number.isFinite) {
-      setState(() => _error = 'Enter a valid number.');
+      setState(() => _error = tr('Enter a valid number.'));
       return;
     }
     done(number);
@@ -712,8 +754,8 @@ class _ValueDialogState extends State<_ValueDialog> {
   Widget build(BuildContext context) => NocDialogCard(
     title: widget.field.label,
     actions: [
-      PillButton(label: 'Save', filled: true, onTap: _submit),
-      PillButton(label: 'Cancel', onTap: () => Navigator.of(context).pop()),
+      PillButton(label: tr('Save'), filled: true, onTap: _submit),
+      PillButton(label: tr('Cancel'), onTap: () => Navigator.of(context).pop()),
     ],
     children: [
       if (widget.field.description.isNotEmpty) ...[
@@ -731,7 +773,10 @@ class _ValueDialogState extends State<_ValueDialog> {
         keyboardType: _number
             ? const TextInputType.numberWithOptions(decimal: true, signed: true)
             : null,
-        decoration: InputDecoration(hintText: 'Enter value', errorText: _error),
+        decoration: InputDecoration(
+          hintText: tr('Enter value'),
+          errorText: _error,
+        ),
         onSubmitted: (_) => _submit(),
       ),
     ],

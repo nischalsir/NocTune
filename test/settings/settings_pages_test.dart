@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:noctune/core/app_log.dart';
 import 'package:noctune/data/models/track.dart';
 import 'package:noctune/features/equalizer/equalizer_screen.dart';
+import 'package:noctune/features/library/library_view.dart';
 import 'package:noctune/features/settings/pages/about_page.dart';
 import 'package:noctune/features/settings/pages/app_page.dart';
 import 'package:noctune/features/settings/pages/appearance_page.dart';
@@ -90,6 +91,40 @@ void main() {
       );
     });
 
+    testWidgets('the look can be changed, each with options of its own', (
+      tester,
+    ) async {
+      await app.pump(tester, const AppearancePage());
+      expect(find.text('Glass clarity'), findsOneWidget);
+      expect(find.text('Dynamic color'), findsNothing);
+      await tapText(tester, 'Material');
+      expect(app.preferences.getString('theme_style'), 'material');
+      expect(find.text('Glass clarity'), findsNothing);
+      await tapText(tester, 'Dynamic color');
+      expect(app.preferences.getBool('use_dynamic_color'), isFalse);
+      await tester.tap(find.bySemanticsLabel('Purple').first);
+      await tester.pumpAndSettle();
+      expect(app.preferences.getInt('seed_color'), 0xFF6750A4);
+      await tapText(tester, 'Glass');
+      expect(find.text('Glass clarity'), findsOneWidget);
+    });
+
+    testWidgets('keeps the language and how songs are shown', (tester) async {
+      await app.pump(tester, const AppearancePage());
+      await reveal(tester, find.text('App Language'));
+      expect(find.text('System Default'), findsOneWidget);
+      await tester.tap(find.text('App Language'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('नेपाली'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(app.preferences.getString('app_language'), 'ne');
+      expect(find.text('नेपाली'), findsOneWidget);
+
+      await tapText(tester, 'Grid');
+      expect(app.container.read(libraryViewProvider).songsGrid, isTrue);
+    });
+
     testWidgets('the size changes as the slider is let go', (tester) async {
       await app.pump(tester, const AppearancePage());
       await reveal(tester, find.text('Interface size'));
@@ -137,15 +172,37 @@ void main() {
         'wave_seek_bar',
         (s) => s.waveSeekBar,
       );
+      await tapText(tester, 'Full screen');
+      expect(app.preferences.getBool('full_screen_cover'), isTrue);
       await flips(
         tester,
-        'Full screen cover',
-        'full_screen_cover',
-        (s) => s.fullScreenCover,
+        'Whole cover',
+        'player_cover_whole',
+        (s) => s.wholeCover,
+      );
+      await tapText(tester, 'Long');
+      expect(settings().coverFade, CoverFade.long);
+      await tapText(tester, 'Card');
+      // Dimmed and out of reach while the cover is a card.
+      await reveal(tester, find.text('Whole cover'));
+      await tester.tap(find.text('Whole cover'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(settings().wholeCover, isTrue);
+      await flips(
+        tester,
+        'Moving background',
+        'player_moving_background',
+        (s) => s.movingBackground,
       );
       await flips(
         tester,
-        'Stop when cleared from recents',
+        'Confirm loud volume',
+        'confirm_loud_volume',
+        (s) => s.confirmLoudVolume,
+      );
+      await flips(
+        tester,
+        'Stop when cleared from recent apps',
         'stop_when_cleared',
         (s) => s.stopWhenCleared,
       );
@@ -154,15 +211,18 @@ void main() {
     testWidgets('levelling shows its rows while it is on', (tester) async {
       await app.pump(tester, const PlaybackPage());
       expect(find.text('Gain mode'), findsNothing);
-      await tapText(tester, 'Volume levelling');
+      await tapText(tester, 'Volume normalization');
       expect(app.handler.applied!.levelVolume, isTrue);
       await tapText(tester, 'Album');
       await tapText(tester, 'Turn quiet songs up');
       expect(app.handler.applied!.levelByAlbum, isTrue);
       expect(app.handler.applied!.levelBoost, isTrue);
-      expect(find.text('0 dB (-18 LUFS)'), findsOneWidget);
-      await tapText(tester, 'Autoplay from your library');
-      expect(app.preferences.getBool('autoplay'), isTrue);
+      expect(find.text('0 dB (target -18 LUFS)'), findsOneWidget);
+      await tapText(tester, 'Pause when muted');
+      expect(app.handler.applied!.pauseOnMute, isTrue);
+      await tapText(tester, 'Fine player volume');
+      expect(app.preferences.getInt('fine_volume'), 100);
+      expect(app.handler.fineVolume, 1);
     });
 
     testWidgets('autoplay may learn, and analyse songs when asked to', (
@@ -174,7 +234,7 @@ void main() {
       expect(app.handler.applied!.songAnalysis, isTrue);
       await tapText(tester, 'Only while charging');
       expect(app.handler.applied!.songAnalysisOnlyWhileCharging, isFalse);
-      await tapText(tester, 'Personalised autoplay');
+      await tapText(tester, 'Personalized autoplay');
       expect(app.preferences.getBool('autoplay_learning'), isFalse);
     });
 
@@ -202,13 +262,13 @@ void main() {
     testWidgets('iOS has no decoder rows', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       await app.pump(tester, const PlaybackPage());
-      expect(find.text('Equaliser'), findsOneWidget);
+      expect(find.text('Equalizer'), findsOneWidget);
       expect(find.text('Decoder'), findsNothing);
-      expect(find.text('Stop when cleared from recents'), findsNothing);
+      expect(find.text('Stop when cleared from recent apps'), findsNothing);
       debugDefaultTargetPlatformOverride = null;
     });
 
-    testWidgets('the Equaliser row says it is off and opens its page', (
+    testWidgets('the Equalizer row says it is off and opens its page', (
       tester,
     ) async {
       await app.pump(tester, const PlaybackPage());
@@ -216,20 +276,20 @@ void main() {
         find.textContaining('Off. Files are played as they are'),
         findsOneWidget,
       );
-      await tapText(tester, 'Equaliser');
+      await tapText(tester, 'Equalizer');
       expect(find.byType(EqualizerScreen), findsOneWidget);
     });
   });
 
   testWidgets('Lyrics keeps the text size and its switches', (tester) async {
     await app.pump(tester, const LyricsPage());
-    await tester.drag(find.byType(MornyeSlider), const Offset(120, 0));
+    await tester.drag(find.byType(MornyeSlider).first, const Offset(120, 0));
     await tester.pumpAndSettle();
     expect(settings().lyricsScale, greaterThan(1));
     expect(app.preferences.getDouble('lyrics_scale'), settings().lyricsScale);
     await flips(
       tester,
-      'Keep screen on with lyrics',
+      'Keep screen on while viewing lyrics',
       'keep_screen_on_lyrics',
       (s) => s.keepScreenOnLyrics,
     );
@@ -246,12 +306,12 @@ void main() {
   ) async {
     await app.pump(tester, const LocalLibraryPage());
     expect(find.text('319'), findsOneWidget);
-    await tapText(tester, 'Rescan library');
-    await tapText(tester, 'Read every file again');
+    await tapText(tester, 'Scan Library');
+    await tapText(tester, 'Force Full Scan');
     await tapText(tester, 'Add music files');
     expect(app.scans, ['scan', 'full', 'import']);
 
-    await tapText(tester, 'Scan by itself');
+    await tapText(tester, 'Auto Scan');
     await tapText(tester, 'Weekly');
     expect(settings().autoScan, AutoScan.weekly);
     expect(app.preferences.getString('auto_scan'), 'weekly');
@@ -263,15 +323,26 @@ void main() {
 
     testWidgets('keeps the first tab and the Repo tab', (tester) async {
       await app.pump(tester, const AppPage());
-      await tapText(tester, 'Open NocTune on');
       await tapText(tester, 'Library');
       expect(settings().startupTab, StartupTab.library);
       expect(app.preferences.getString('startup_tab'), 'library');
       await flips(
         tester,
-        'Show the Repo tab',
+        'Extension Repo',
         'show_repo_tab',
         (s) => s.showRepoTab,
+      );
+      await flips(
+        tester,
+        'Update extensions automatically',
+        'auto_update_extensions',
+        (s) => s.autoUpdateExtensions,
+      );
+      await flips(
+        tester,
+        'Detailed Logging',
+        'detailed_logging',
+        (s) => s.detailedLogging,
       );
     });
 
@@ -279,13 +350,13 @@ void main() {
       tester,
     ) async {
       await app.pump(tester, const AppPage());
-      expect(find.text('Check for updates'), findsNothing);
-      expect(find.text('Look for updates at launch'), findsNothing);
+      expect(find.text('Check for updates now'), findsNothing);
+      expect(find.text('Check for Updates'), findsNothing);
     });
 
     testWidgets('says so when nothing newer exists', (tester) async {
       await app.pump(tester, const AppPage(), fetch: (_) async => same);
-      await tapText(tester, 'Check for updates');
+      await tapText(tester, 'Check for updates now');
       expect(find.text('NocTune is up to date.'), findsOneWidget);
     });
 
@@ -297,7 +368,7 @@ void main() {
         const AppPage(),
         fetch: (_) async => throw Exception('offline'),
       );
-      await tapText(tester, 'Check for updates');
+      await tapText(tester, 'Check for updates now');
       expect(find.text('NocTune is up to date.'), findsNothing);
       expect(find.textContaining("Couldn't check for updates"), findsOneWidget);
     });
@@ -310,9 +381,9 @@ void main() {
             '{"version": "1.3.0", "url": "https://example.com/r", '
             '"notes": ["Better lyrics"]}',
       );
-      await tapText(tester, 'Check for updates');
+      await tapText(tester, 'Check for updates now');
       expect(find.text('Update available'), findsOneWidget);
-      expect(find.text('Better lyrics'), findsOneWidget);
+      expect(find.textContaining('Better lyrics'), findsOneWidget);
     });
   });
 
@@ -370,21 +441,24 @@ void main() {
   group('Storage & cache', () {
     testWidgets('measures, and clears one kind after asking', (tester) async {
       await app.pump(tester, const StoragePage());
-      expect(find.text('7.5 MB'), findsOneWidget);
-      await tester.tap(find.widgetWithText(TextButton, 'Clear').first);
+      expect(find.text('Estimated cache usage: 15.0 MB'), findsOneWidget);
+      expect(find.textContaining('2.5 MB in 2 files'), findsWidgets);
+      final covers = find.widgetWithText(TextButton, 'Clear').at(3);
+      await reveal(tester, covers);
+      await tester.tap(covers);
       await tester.pumpAndSettle();
-      expect(find.text('Clear cover art?'), findsOneWidget);
+      expect(find.text('Clear cache?'), findsOneWidget);
       expect(app.storage.cleared, isEmpty);
       await tester.tap(find.text('Clear').last);
       await tester.pumpAndSettle();
       expect(app.storage.cleared, [CacheKind.covers]);
-      expect(find.text('5.0 MB'), findsOneWidget);
+      expect(find.textContaining('No cached data'), findsOneWidget);
     });
 
     testWidgets('leaves the files of a running download', (tester) async {
       app.storage.downloading = true;
       await app.pump(tester, const StoragePage());
-      final button = find.widgetWithText(TextButton, 'Clear').at(2);
+      final button = find.widgetWithText(TextButton, 'Clear').at(1);
       await reveal(tester, button);
       await tester.tap(button);
       await tester.pumpAndSettle();
@@ -395,15 +469,19 @@ void main() {
     testWidgets('repairs, sweeps, and recovers from an error', (tester) async {
       app.storage.fails = true;
       await app.pump(tester, const StoragePage());
-      expect(find.text('Couldn’t measure the cache'), findsOneWidget);
+      expect(find.text("Couldn't read the cache sizes"), findsOneWidget);
       app.storage.fails = false;
       await tapText(tester, 'Try again');
-      expect(find.text('Couldn’t measure the cache'), findsNothing);
+      expect(find.text("Couldn't read the cache sizes"), findsNothing);
 
       await tapText(tester, 'Repair missing artwork');
       expect(app.scans, ['scan']);
-      await tapText(tester, 'Clean up unused pictures');
-      expect(find.text('Removed 3 pictures nothing used.'), findsOneWidget);
+      final sweep = find.widgetWithText(TextButton, 'Clear').last;
+      await reveal(tester, sweep);
+      await tester.tap(sweep);
+      await tester.pumpAndSettle();
+      expect(app.scans, ['scan', 'scan']);
+      expect(find.textContaining('3 unused pictures'), findsOneWidget);
     });
   });
 
@@ -411,13 +489,29 @@ void main() {
     await app.pump(tester, const BackupPage());
     for (final part in [
       'App settings',
+      'Download history',
       'Library collections',
-      'Listening history',
-      'Profile',
+      'Listening history and recommendations',
+      'Extensions and their settings',
     ]) {
       await tapText(tester, part);
     }
-    expect(find.textContaining('Choose at least one part'), findsOneWidget);
+    expect(find.textContaining('Select at least one category'), findsOneWidget);
+    await tapText(tester, 'Settings only');
+    expect(find.textContaining('Select at least one category'), findsNothing);
+  });
+
+  testWidgets('Playback hides its settings while another app plays the songs', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await app.pump(tester, const PlaybackPage());
+    await tapText(tester, 'External player');
+    expect(find.text('Lock queue'), findsNothing);
+    expect(find.textContaining('another music app. Songs'), findsOneWidget);
+    await tapText(tester, 'Built-in player');
+    expect(find.text('Lock queue'), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('Logs filters, searches, copies and clears', (tester) async {
@@ -437,20 +531,31 @@ void main() {
       ..info('Scan', '12 songs');
     addTearDown(AppLog.instance.clear);
     await app.pump(tester, const LogsPage());
-    expect(find.text('2 entries'), findsOneWidget);
+    expect(find.text('Entries (2)'), findsOneWidget);
+    expect(find.text('Total errors: 1'), findsOneWidget);
 
-    await tapText(tester, 'Errors');
-    expect(find.text('1 of 2 entries'), findsOneWidget);
-    expect(find.text('12 songs'), findsNothing);
-    await tester.tap(find.byTooltip('Copy the logs'));
+    await tapText(tester, 'All');
+    await tester.tap(find.text('ERROR').last);
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
-    expect(copied, contains('ERROR Playback: The file is gone'));
+    expect(find.text('Entries (1 filtered)'), findsOneWidget);
+    expect(find.text('12 songs'), findsNothing);
+
+    await tester.longPress(find.text('The file is gone'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 selected'), findsOneWidget);
+    await tester.tap(find.byTooltip('Copy logs'));
+    await tester.pumpAndSettle();
+    expect(copied, endsWith('[ERROR] [Playback] The file is gone'));
+    expect(find.text('1 selected'), findsNothing);
 
     await tester.enterText(find.byType(TextField), 'nothing');
     await tester.pumpAndSettle();
     expect(find.text('No entries match this filter'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Clear the logs'));
+    await tester.tap(find.byTooltip('Show menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear logs'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Clear'));
     await tester.pumpAndSettle();

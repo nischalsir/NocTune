@@ -23,12 +23,12 @@ void main() {
       'Appearance',
       'Playback',
       'Lyrics',
-      'Local library',
+      'Local Library',
       'Extensions',
       'App',
-      'Notifications',
-      'Storage & cache',
-      'Backup & restore',
+      'Notifications and widgets',
+      'Storage & Cache',
+      'Backup & Restore',
       'Logs',
       'About',
     ]) {
@@ -42,7 +42,10 @@ void main() {
     await app.pump(tester, const SettingsScreen());
 
     expect(find.text('Extensions', skipOffstage: false), findsNothing);
-    expect(find.text('Notifications', skipOffstage: false), findsNothing);
+    expect(
+      find.text('Notifications and widgets', skipOffstage: false),
+      findsNothing,
+    );
     expect(find.text('About', skipOffstage: false), findsOneWidget);
     debugDefaultTargetPlatformOverride = null;
   });
@@ -92,6 +95,7 @@ void main() {
       android: true,
       updates: true,
       recommendations: true,
+      performance: false,
     );
     expect(searchSettings(catalog, '  '), isEmpty);
     final found = searchSettings(catalog, 'dark mode');
@@ -104,6 +108,7 @@ void main() {
     android: true,
     updates: true,
     recommendations: false,
+    performance: false,
   ).expand((group) => group);
   for (final page in pages) {
     testWidgets('${page.title} has every setting the search names', (

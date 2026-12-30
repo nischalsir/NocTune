@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -441,7 +442,7 @@ void main() {
       expect(find.byTooltip('Save'), findsNothing);
 
       Future<void> dragFirstDown() async {
-        final handle = find.byIcon(Icons.drag_handle).first;
+        final handle = find.byIcon(CupertinoIcons.line_horizontal_3).first;
         final finger = await tester.startGesture(tester.getCenter(handle));
         await tester.pump(const Duration(milliseconds: 100));
         for (var i = 0; i < 8; i++) {
@@ -642,4 +643,216 @@ void main() {
       expect(tester.takeException(), isNull, reason: '$page');
     }
   });
+
+  group('the Material look', () {
+    final material = SettingsHarness(kept: const {'theme_style': 'material'});
+    late _Channel channel;
+
+    Future<void> pump(WidgetTester tester, Widget page) async {
+      await material.pump(
+        tester,
+        page,
+        overrides: [
+          extensionChannelProvider.overrideWithValue(channel),
+          registryFetchProvider.overrideWithValue(
+            (url) async => switch (registries['$url']) {
+              final body? => utf8.encode(body),
+              null => throw const RepositoryException(
+                'There is no registry.json there',
+              ),
+            },
+          ),
+          healthFetchProvider.overrideWithValue(
+            (check) async =>
+                health[check.url] ?? (throw const FormatException()),
+          ),
+        ],
+        settle: false,
+      );
+      await settle(tester);
+    }
+
+    setUp(() => channel = _some());
+
+    testWidgets('lists what is on the phone, then what there is to add', (
+      tester,
+    ) async {
+      await pump(tester, const ExtensionRepoScreen());
+      expect(find.text('Extensions'), findsWidgets);
+      expect(find.text('On this phone'), findsOneWidget);
+      expect(find.text('Could not start'), findsOneWidget);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
+      await settle(tester);
+      expect(find.text('To add'), findsOneWidget);
+    });
+
+    testWidgets('a tab keeps what brings that', (tester) async {
+      await pump(tester, const ExtensionRepoScreen());
+      await tester.tap(find.text('Lyrics').first);
+      await settle(tester);
+      expect(find.text('Beta'), findsOneWidget);
+      expect(find.text('Alpha'), findsNothing);
+      await tester.tap(find.text('All'));
+      await settle(tester);
+      expect(find.text('Alpha'), findsOneWidget);
+    });
+
+    testWidgets('search finds by word, and Back closes it first', (
+      tester,
+    ) async {
+      await pump(tester, const ExtensionRepoScreen());
+      await tester.tap(find.byTooltip('Search extensions...'));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), 'jelly');
+      await settle(tester);
+      expect(find.text('Jellyfin'), findsOneWidget);
+      expect(find.text('Alpha'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'zzz');
+      await settle(tester);
+      expect(find.text('No extensions found'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Alpha'), findsOneWidget);
+    });
+
+    testWidgets('installs one, and says when that failed', (tester) async {
+      await pump(tester, const ExtensionRepoScreen());
+      await tester.tap(find.byTooltip('Search extensions...'));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), 'jelly');
+      await settle(tester);
+      channel.fails = PlatformException(code: 'x', message: 'No connection');
+      await tester.tap(find.byTooltip('Install'));
+      await settle(tester);
+      expect(find.text("Couldn't get Jellyfin: No connection"), findsOneWidget);
+      await tester.tap(find.byTooltip('Install'));
+      await settle(tester);
+      expect(channel.maps.last['id'], 'jellyfin');
+      expect(find.byTooltip('Install'), findsNothing);
+    });
+
+    testWidgets('updates one from its row', (tester) async {
+      channel.latest['beta'] = '2.1.0';
+      await pump(tester, const ExtensionRepoScreen());
+      expect(find.text('Version 2.1.0 is ready'), findsOneWidget);
+      expect(find.text('1 update is ready'), findsOneWidget);
+      await tester.tap(find.text('Update').last);
+      await settle(tester);
+      expect(channel._of('beta')['version'], '2.1.0');
+      expect(find.text('Version 2.1.0 is ready'), findsNothing);
+    });
+
+    testWidgets('a row opens its page, which switches and removes it', (
+      tester,
+    ) async {
+      await pump(tester, const ExtensionRepoScreen());
+      await tester.tap(find.text('Beta'));
+      await settle(tester);
+      expect(find.text('Version 2.0.0'), findsOneWidget);
+      expect(find.text('Brings lyrics.'), findsOneWidget);
+      await tester.tap(find.byType(Switch));
+      await settle(tester);
+      expect(channel._of('beta')['enabled'], isFalse);
+      await tester.tap(find.byTooltip('Remove'));
+      await settle(tester);
+      await tester.tap(find.widgetWithText(PillButton, 'Remove'));
+      await settle(tester);
+      expect(channel.maps.map((map) => map['id']), isNot(contains('beta')));
+      expect(find.text('Version 2.0.0'), findsNothing);
+      expect(find.text('Alpha'), findsOneWidget);
+    });
+
+    testWidgets('a page keeps the settings and the quality', (tester) async {
+      await pump(tester, const ExtensionDetailPage(extensionId: 'alpha'));
+      await tester.scrollUntilVisible(
+        find.text('Safe'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await settle(tester);
+      await tester.tap(find.byType(Switch).last);
+      await settle(tester);
+      expect(channel.saved['alpha'], containsPair('safe', true));
+    });
+
+    testWidgets('a repository is added and removed in the sheet', (
+      tester,
+    ) async {
+      registries['https://raw.githubusercontent.com/user/repo/HEAD/registry.json'] =
+          jsonEncode({
+            'name': 'Friends',
+            'extensions': [
+              {
+                'id': 'delta',
+                'display_name': 'Delta',
+                'version': '1.2.0',
+                'tags': ['playlists'],
+                'download_url': 'https://example.com/delta.ext',
+                'sha256': 'a' * 64,
+              },
+            ],
+          });
+      await pump(tester, const ExtensionRepoScreen());
+      Future<void> open() async {
+        await tester.tap(find.byTooltip('Repositories'));
+        await settle(tester);
+      }
+
+      await open();
+      expect(find.text('Built-in repository'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'https://example.com/no');
+      await tester.tap(find.text('Add'));
+      await settle(tester);
+      expect(find.text('There is no registry.json there'), findsOneWidget);
+      await tester.enterText(
+        find.byType(TextField),
+        'https://github.com/user/repo',
+      );
+      await tester.tap(find.text('Add'));
+      await settle(tester);
+      expect(find.text('Built-in repository'), findsNothing);
+      // What only its repository's tags tell gets a tab too.
+      expect(find.text('Playlists'), findsOneWidget);
+
+      await open();
+      expect(find.text('Friends'), findsOneWidget);
+      await tester.tap(find.byTooltip('Remove Friends'));
+      await settle(tester);
+      await tester.tap(find.widgetWithText(PillButton, 'Remove'));
+      await settle(tester);
+      expect(find.text('Friends'), findsNothing);
+    });
+
+    testWidgets('nothing overflows with large text on a small phone', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final page in const [
+        ExtensionRepoScreen(),
+        ExtensionDetailPage(extensionId: 'alpha'),
+        ExtensionDetailPage(extensionId: 'gamma'),
+        ExtensionDetailPage(extensionId: 'deezer'),
+      ]) {
+        channel = _some();
+        await pump(tester, page);
+        tester.view.physicalSize = const Size(320, 568);
+        await settle(tester);
+        await tester.drag(
+          find.byType(Scrollable).first,
+          const Offset(0, -3000),
+        );
+        await settle(tester);
+        expect(tester.takeException(), isNull, reason: '$page');
+      }
+    });
+  });
+}
+
+/// Past every animation but the picture's own, which never ends.
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 30; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
 }

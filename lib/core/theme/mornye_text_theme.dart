@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 
 import '../../third_party/spotiflac/mornye_theme.dart';
+import 'app_look.dart';
 import 'noc_palette.dart';
 import 'noc_theme.dart';
 
@@ -66,7 +67,10 @@ class MornyeType extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Theme(
-    data: Theme.of(context).copyWith(textTheme: mornyeTextTheme(context.noc)),
+    // The Material look has a type scale of its own.
+    data: context.isMaterialLook
+        ? Theme.of(context)
+        : Theme.of(context).copyWith(textTheme: mornyeTextTheme(context.noc)),
     child: child,
   );
 }
@@ -76,6 +80,12 @@ class MornyeType extends StatelessWidget {
 ThemeData mornyeGlassTheme(ThemeData app, {required double glassClarity}) {
   final palette = app.extension<NocPalette>()!;
   final base = MornyeTheme.build(app.brightness, glassClarity: glassClarity);
+  // The Material look has its own surfaces, shapes and type.
+  if (app.extension<MaterialLook>() != null) {
+    return app.copyWith(
+      extensions: [...base.extensions.values, ...app.extensions.values],
+    );
+  }
   return base.copyWith(
     colorScheme: base.colorScheme.copyWith(primary: palette.accent),
     textTheme: base.textTheme.apply(fontFamily: nocFontFamily),

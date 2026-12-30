@@ -12,9 +12,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../data/models/playlist.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
+import '../../third_party/mornye/material/look_icon.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
 import '../../third_party/mornye/search_rows.dart';
 import '../../third_party/mornye/search_sort.dart';
 import '../../third_party/mornye/settings_rows.dart';
@@ -28,6 +31,183 @@ import '../library/smart_playlists.dart';
 import '../library/track_menu.dart';
 import 'online_results.dart';
 import 'search_screen.dart' show SearchCategory;
+
+/// What a search found: in the library, and at the online source beside it.
+class SearchFound {
+  const SearchFound({
+    required this.artists,
+    required this.albums,
+    required this.playlists,
+    required this.smartPlaylists,
+    required this.songs,
+    required this.onlineSongs,
+    required this.onlineAlbums,
+    required this.onlineArtists,
+    required this.loading,
+    required this.error,
+    required this.request,
+  });
+
+  /// A song of each artist and album, by their names.
+  final Map<String, Track> artists;
+  final Map<String, Track> albums;
+  final List<Playlist> playlists;
+  final List<SmartPlaylist> smartPlaylists;
+  final List<Track> songs;
+
+  final List<ExtensionTrackResult> onlineSongs;
+
+  /// Albums and playlists.
+  final List<ExtensionTrackResult> onlineAlbums;
+  final List<ExtensionTrackResult> onlineArtists;
+
+  /// Whether an answer is on its way, here or online.
+  final bool loading;
+
+  /// Why the online source gave none.
+  final Object? error;
+
+  /// What the online source was asked.
+  final ExtensionSearchRequest request;
+
+  bool get hasLocal =>
+      songs.isNotEmpty ||
+      albums.isNotEmpty ||
+      artists.isNotEmpty ||
+      playlists.isNotEmpty ||
+      smartPlaylists.isNotEmpty;
+
+  bool get hasOnline =>
+      onlineSongs.isNotEmpty ||
+      onlineAlbums.isNotEmpty ||
+      onlineArtists.isNotEmpty;
+}
+
+/// Looks a search up for the page that shows it.
+class SearchFinder {
+  SearchSort sort = SearchSort.defaultOrder;
+
+  /// What was found last. It stays while the next letters are looked up, so
+  /// the page does not empty between them.
+  List<Track>? _local;
+  List<ExtensionTrackResult> _online = const [];
+  Object? _asked;
+
+  /// Asks which order the results stand in. True when one was chosen.
+  Future<bool> chooseSort(BuildContext context) async {
+    final chosen = await showSettingsChoices<SearchSort>(
+      context,
+      title: tr('Sort results'),
+      selected: sort,
+      choices: [
+        for (final sort in SearchSort.values)
+          (value: sort, icon: sort.icon, title: sort.label, subtitle: null),
+      ],
+    );
+    if (chosen == null) return false;
+    sort = chosen;
+    return true;
+  }
+
+  /// What the library and [source] have. [onlineQuery] is [query] once the
+  /// typing has paused; without a [source] only the library is searched.
+  SearchFound find(
+    WidgetRef ref, {
+    required String query,
+    required String onlineQuery,
+    required SearchCategory category,
+    required String? source,
+  }) {
+    final local = ref.watch(searchResultsProvider(query));
+    final request = (
+      query: onlineQuery,
+      filter: category.filterId,
+      providerId: source ?? '',
+    );
+    final online = source == null || category == SearchCategory.playlists
+        ? const AsyncValue<List<ExtensionTrackResult>>.data([])
+        : ref.watch(extensionFilteredSearchProvider(request));
+    if (_asked != (category, source)) _online = const [];
+    _asked = (category, source);
+    if (local.hasValue) _local = local.requireValue;
+    if (online.hasError) {
+      _online = const [];
+    } else if (online.hasValue && !online.isLoading) {
+      _online = online.requireValue;
+    }
+    final loading = online.isLoading || (_local == null && !local.hasError);
+
+    bool shows(SearchCategory kind) =>
+        category == SearchCategory.all || category == kind;
+
+    final wanted = query.toLowerCase();
+    final artists = <String, Track>{};
+    final albums = <String, Track>{};
+    for (final track in ref.watch(allTracksProvider).value ?? <Track>[]) {
+      void add(Map<String, Track> found, String? raw) {
+        final name = raw?.trim() ?? '';
+        if (name.isNotEmpty && name.toLowerCase().contains(wanted)) {
+          found.putIfAbsent(name, () => track);
+        }
+      }
+
+      if (shows(SearchCategory.artists)) add(artists, track.artist);
+      if (shows(SearchCategory.albums)) add(albums, track.album);
+    }
+    final playlists = !shows(SearchCategory.playlists)
+        ? const <Playlist>[]
+        : [
+            for (final playlist
+                in ref.watch(playlistsProvider).value ?? const <Playlist>[])
+              if (playlist.name.toLowerCase().contains(wanted)) playlist,
+          ];
+    final smartPlaylists = !shows(SearchCategory.playlists)
+        ? const <SmartPlaylist>[]
+        : [
+            for (final playlist in ref.watch(smartPlaylistsProvider))
+              if (playlist.name.toLowerCase().contains(wanted)) playlist,
+          ];
+    final songs = !shows(SearchCategory.songs)
+        ? const <Track>[]
+        : sort.apply(
+            _local ?? const <Track>[],
+            title: (track) => track.title,
+            artist: (track) => track.displayArtist,
+            duration: (track) => track.duration,
+            date: (track) => track.year?.toString() ?? '',
+          );
+
+    // Not every source keeps to the category it is asked for.
+    final found = sort.apply(
+      [..._online],
+      title: (item) => item.title,
+      artist: (item) => item.artist,
+      duration: (item) => item.duration,
+      date: (item) => item.releaseDate,
+    );
+    return SearchFound(
+      artists: artists,
+      albums: albums,
+      playlists: playlists,
+      smartPlaylists: smartPlaylists,
+      songs: songs,
+      onlineSongs: [
+        if (shows(SearchCategory.songs)) ...found.where((item) => item.isTrack),
+      ],
+      onlineAlbums: [
+        if (shows(SearchCategory.albums))
+          ...found.where((item) => item.isAlbum || item.isPlaylist),
+      ],
+      onlineArtists: [
+        if (shows(SearchCategory.artists))
+          ...found.where((item) => item.isArtist),
+      ],
+      loading: loading,
+      error: online.isLoading ? null : online.error,
+      request: request,
+    );
+  }
+}
 
 /// What the library and [source] have for a search.
 class SearchResults extends ConsumerStatefulWidget {
@@ -61,140 +241,66 @@ class _SearchResultsState extends ConsumerState<SearchResults> {
   /// is asked for.
   static const _few = 5;
 
-  SearchSort _sort = SearchSort.defaultOrder;
+  final _finder = SearchFinder();
   bool _allLocal = false;
-
-  /// What was found last. It stays while the next letters are looked up, so
-  /// the page does not empty between them.
-  List<Track>? _local;
-  List<ExtensionTrackResult> _online = const [];
 
   @override
   void didUpdateWidget(SearchResults old) {
     super.didUpdateWidget(old);
     if (old.query != widget.query) _allLocal = false;
-    if (old.source != widget.source || old.category != widget.category) {
-      _online = const [];
-    }
   }
 
   Future<void> _chooseSort() async {
-    final chosen = await showSettingsChoices<SearchSort>(
-      context,
-      title: 'Sort results',
-      selected: _sort,
-      choices: [
-        for (final sort in SearchSort.values)
-          (value: sort, icon: sort.icon, title: sort.label, subtitle: null),
-      ],
-    );
-    if (chosen != null && mounted) setState(() => _sort = chosen);
+    if (await _finder.chooseSort(context) && mounted) setState(() {});
   }
-
-  List<ExtensionTrackResult> _sorted(Iterable<ExtensionTrackResult> found) =>
-      _sort.apply(
-        found.toList(),
-        title: (item) => item.title,
-        artist: (item) => item.artist,
-        duration: (item) => item.duration,
-        date: (item) => item.releaseDate,
-      );
 
   @override
   Widget build(BuildContext context) {
     final SearchResults(:query, :category, :source, :onPlayed) = widget;
-    final local = ref.watch(searchResultsProvider(query));
-    final request = (
-      query: widget.onlineQuery,
-      filter: category.filterId,
-      providerId: source ?? '',
+    final found = _finder.find(
+      ref,
+      query: query,
+      onlineQuery: widget.onlineQuery,
+      category: category,
+      source: source,
     );
-    final online = source == null || category == SearchCategory.playlists
-        ? const AsyncValue<List<ExtensionTrackResult>>.data([])
-        : ref.watch(extensionFilteredSearchProvider(request));
-    if (local.hasValue) _local = local.requireValue;
-    if (online.hasError) {
-      _online = const [];
-    } else if (online.hasValue && !online.isLoading) {
-      _online = online.requireValue;
-    }
-    final loading = online.isLoading || (_local == null && !local.hasError);
-
-    bool shows(SearchCategory kind) =>
-        category == SearchCategory.all || category == kind;
-
-    final wanted = query.toLowerCase();
-    final artists = <String, Track>{};
-    final albums = <String, Track>{};
-    for (final track in ref.watch(allTracksProvider).value ?? <Track>[]) {
-      void add(Map<String, Track> found, String? raw) {
-        final name = raw?.trim() ?? '';
-        if (name.isNotEmpty && name.toLowerCase().contains(wanted)) {
-          found.putIfAbsent(name, () => track);
-        }
-      }
-
-      if (shows(SearchCategory.artists)) add(artists, track.artist);
-      if (shows(SearchCategory.albums)) add(albums, track.album);
-    }
+    final SearchFound(
+      :artists,
+      :albums,
+      :songs,
+      onlineSongs: foundSongs,
+      onlineAlbums: foundAlbums,
+      onlineArtists: foundArtists,
+      :hasLocal,
+      :hasOnline,
+      :loading,
+      :error,
+      :request,
+    ) = found;
     final playlists = [
-      if (shows(SearchCategory.playlists)) ...[
-        for (final playlist
-            in ref.watch(playlistsProvider).value ?? const <Playlist>[])
-          if (playlist.name.toLowerCase().contains(wanted)) _playlist(playlist),
-        for (final playlist in ref.watch(smartPlaylistsProvider))
-          if (playlist.name.toLowerCase().contains(wanted))
-            _smartPlaylist(playlist),
-      ],
+      ...found.playlists.map(_playlist),
+      ...found.smartPlaylists.map(_smartPlaylist),
     ];
-    final songs = !shows(SearchCategory.songs)
-        ? const <Track>[]
-        : _sort.apply(
-            _local ?? const <Track>[],
-            title: (track) => track.title,
-            artist: (track) => track.displayArtist,
-            duration: (track) => track.duration,
-            date: (track) => track.year?.toString() ?? '',
-          );
-
-    // Not every source keeps to the category it is asked for.
-    final found = _sorted(_online);
-    final foundSongs = [
-      if (shows(SearchCategory.songs)) ...found.where((item) => item.isTrack),
-    ];
-    final foundAlbums = [
-      if (shows(SearchCategory.albums))
-        ...found.where((item) => item.isAlbum || item.isPlaylist),
-    ];
-    final foundArtists = [
-      if (shows(SearchCategory.artists))
-        ...found.where((item) => item.isArtist),
-    ];
-    final hasLocal =
-        songs.isNotEmpty ||
-        albums.isNotEmpty ||
-        artists.isNotEmpty ||
-        playlists.isNotEmpty;
-    final hasOnline =
-        foundSongs.isNotEmpty ||
-        foundAlbums.isNotEmpty ||
-        foundArtists.isNotEmpty;
 
     if (!hasLocal && !hasOnline) {
       if (loading) {
-        return const SliverToBoxAdapter(
-          child: MornyeSearchSkeleton(label: 'Searching…'),
+        return SliverToBoxAdapter(
+          child: MornyeSearchSkeleton(label: tr('Searching…')),
         );
       }
-      if (!online.hasError) {
+      if (error == null) {
         return MornyeSearchMessage(
           icon: CupertinoIcons.doc_text_search,
-          title: 'No matches',
+          title: tr('No matches'),
           message: category == SearchCategory.playlists
-              ? 'None of your playlists matches "$query".'
+              ? tr('None of your playlists matches "{query}".', {
+                  'query': query,
+                })
               : source == null
-              ? 'Nothing in your library matches "$query".'
-              : 'Nothing was found for "$query".',
+              ? tr('Nothing in your library matches "{query}".', {
+                  'query': query,
+                })
+              : tr('Nothing was found for "{query}".', {'query': query}),
         );
       }
     }
@@ -207,9 +313,11 @@ class _SearchResultsState extends ConsumerState<SearchResults> {
         child: first && (hasLocal || hasOnline)
             ? MornyeResultHeading.sorted(
                 title,
-                action: _sort == SearchSort.defaultOrder ? 'Sort' : _sort.label,
+                action: _finder.sort == SearchSort.defaultOrder
+                    ? tr('Sort')
+                    : _finder.sort.label,
                 onAction: _chooseSort,
-                actionActive: _sort != SearchSort.defaultOrder,
+                actionActive: _finder.sort != SearchSort.defaultOrder,
               )
             : MornyeResultHeading(title),
       );
@@ -218,12 +326,12 @@ class _SearchResultsState extends ConsumerState<SearchResults> {
     return SliverMainAxisGroup(
       slivers: [
         if (hasLocal) ...[
-          heading('In your library'),
+          heading(tr('In your library')),
           _localCard(artists, albums, playlists, songs),
         ],
         for (final (title, found) in [
-          ('Artists', foundArtists),
-          ('Albums', foundAlbums),
+          (tr('Artists'), foundArtists),
+          (tr('Albums'), foundAlbums),
         ])
           if (found.isNotEmpty) ...[
             heading(title),
@@ -234,7 +342,7 @@ class _SearchResultsState extends ConsumerState<SearchResults> {
             ),
           ],
         if (foundSongs.isNotEmpty) ...[
-          heading('Songs'),
+          heading(tr('Songs')),
           MornyeResultCard(
             itemCount: foundSongs.length,
             itemBuilder: (context, index) => OnlineSongRow(
@@ -245,18 +353,18 @@ class _SearchResultsState extends ConsumerState<SearchResults> {
             ),
           ),
         ],
-        if (online.hasError && !online.isLoading)
+        if (error != null)
           SliverToBoxAdapter(
             child: MornyeSearchError(
-              title: 'Search unavailable',
-              message: extensionError(online.error!),
+              title: tr('Search unavailable'),
+              message: extensionError(error),
               onRetry: () =>
                   ref.invalidate(extensionFilteredSearchProvider(request)),
             ),
           )
-        else if (online.isLoading && !hasOnline)
-          const SliverToBoxAdapter(
-            child: MornyeSearchSkeleton(label: 'Searching…', rows: 4),
+        else if (loading && !hasOnline)
+          SliverToBoxAdapter(
+            child: MornyeSearchSkeleton(label: tr('Searching…'), rows: 4),
           ),
       ],
     );
@@ -300,7 +408,7 @@ class _SearchResultsState extends ConsumerState<SearchResults> {
           child: CupertinoButton(
             onPressed: () => setState(() => _allLocal = true),
             child: Text(
-              'Show all $count',
+              tr('Show all {count}', {'count': count}),
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w600,
                 color: theme.colorScheme.primary,
@@ -317,7 +425,11 @@ class _SearchResultsState extends ConsumerState<SearchResults> {
     return MornyeResultRow(
       cover: ResultCover(path: track.artPath, round: artist),
       title: name,
-      subtitle: artist ? 'Artist' : 'Album · ${track.displayArtist}',
+      subtitle: artist
+          ? tr('Artist')
+          : tr('Album · {displayArtist}', {
+              'displayArtist': track.displayArtist,
+            }),
       onTap: () =>
           _open(GroupScreen(group: group, name: name, artPath: track.artPath)),
     );
@@ -328,20 +440,22 @@ class _SearchResultsState extends ConsumerState<SearchResults> {
         ? const _PlaylistIcon(CupertinoIcons.music_note_list)
         : ResultCover(path: playlist.cover),
     title: playlist.name,
-    subtitle: 'Playlist · ${songCount(playlist.trackCount)}',
+    subtitle: tr('Playlist · {songCount}', {
+      'songCount': songCount(playlist.trackCount),
+    }),
     onTap: () => _open(PlaylistScreen(playlist: playlist)),
   );
 
   Widget _smartPlaylist(SmartPlaylist playlist) => MornyeResultRow(
     cover: const _PlaylistIcon(CupertinoIcons.wand_stars),
     title: playlist.name,
-    subtitle: 'Smart playlist',
+    subtitle: tr('Smart playlist'),
     onTap: () => _open(SmartPlaylistScreen(playlist: playlist)),
   );
 
   void _open(Widget page) {
     widget.onPlayed();
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+    Navigator.of(context).push(SteadyPageRoute<void>(builder: (_) => page));
   }
 }
 
@@ -361,7 +475,7 @@ class _PlaylistIcon extends StatelessWidget {
         color: colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(MornyeResultRow.coverRadius),
       ),
-      child: Icon(icon, size: 24, color: colors.onSurfaceVariant),
+      child: LookIcon(icon, size: 24, color: colors.onSurfaceVariant),
     );
   }
 }

@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../core/audio_format.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../data/models/track.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../settings/settings_page_frame.dart';
 import 'delete_track.dart';
@@ -21,7 +23,7 @@ class DuplicatesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final found = ref.watch(duplicatesProvider);
     return SettingsPageFrame(
-      title: 'Duplicates',
+      title: tr('Duplicates'),
       slivers: [
         if (found.value case final sets?)
           SliverList.builder(
@@ -36,31 +38,37 @@ class DuplicatesScreen extends ConsumerWidget {
             child: Center(child: CupertinoActivityIndicator()),
           ),
         ],
-        error: (error, _) => [
+        error: (_, _) => [
           EmptyState(
-            icon: Icons.error_outline_rounded,
-            title: "Couldn't check for duplicates",
-            message: '$error',
+            icon: CupertinoIcons.exclamationmark_circle,
+            title: tr("Couldn't check for duplicates"),
+            message: tr(
+              'Something went wrong while reading it. Close the app and open '
+              'it again.',
+            ),
             action: PillButton(
-              label: 'Try again',
+              label: tr('Try again'),
               onTap: () => ref.invalidate(duplicatesProvider),
             ),
           ),
         ],
         data: (sets) => sets.isEmpty
-            ? const [
+            ? [
                 EmptyState(
-                  icon: Icons.done_all_rounded,
-                  title: 'No duplicates found',
-                  message: 'No two tracks share a title, artist and length.',
+                  icon: CupertinoIcons.checkmark_circle,
+                  title: tr('No duplicates found'),
+                  message: tr(
+                    'No two tracks share a title, artist and length.',
+                  ),
                 ),
               ]
-            : const [
+            : [
                 SettingsInfoCard(
-                  message:
-                      'These tracks share a title, artist and length. Delete '
-                      "the copies you don't want; NocTune asks before it "
-                      'removes a file.',
+                  message: tr(
+                    'These tracks share a title, artist and length. Delete '
+                    "the copies you don't want; NocTune asks before it "
+                    'removes a file.',
+                  ),
                 ),
               ],
       ),
@@ -88,8 +96,8 @@ class _Copies extends ConsumerWidget {
               title: qualityLabel(track),
               subtitle: track.uri,
               trailing: IconButton(
-                tooltip: 'Delete this copy',
-                icon: Icon(
+                tooltip: tr('Delete this copy'),
+                icon: LookIcon(
                   CupertinoIcons.trash,
                   size: 20,
                   color: Theme.of(context).colorScheme.error,

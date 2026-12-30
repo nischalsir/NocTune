@@ -1,9 +1,14 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/kept_options.dart';
 import '../../core/theme/noc_palette.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../third_party/mornye/action_button.dart';
+import '../../third_party/mornye/material/look_icon.dart';
+import 'download_options.dart';
 import 'extension_controller.dart';
 import 'extension_models.dart';
 import 'extension_provider_icon.dart';
@@ -37,6 +42,24 @@ const _kBuiltInYouTubeDownloader = InstalledExtension(
   ],
 );
 
+/// The service the listener chose for downloads, while it is there and on.
+InstalledExtension? downloadServiceOf(
+  ExtensionState state,
+  KeptOptions options,
+) => state.enabledDownloadExtensions
+    .where((it) => it.id == options.of(DownloadOptions.service))
+    .firstOrNull;
+
+/// The quality chosen for [service], or its first.
+ExtensionQualityOption? downloadQualityOf(
+  InstalledExtension service,
+  KeptOptions options,
+) =>
+    service.qualityOptions
+        .where((it) => it.id == options.of(DownloadOptions.quality))
+        .firstOrNull ??
+    service.qualityOptions.firstOrNull;
+
 /// Opens a Mornye-style modal bottom sheet to choose which download extension
 /// (when multiple are enabled) and which audio format / quality mode (`FLAC`,
 /// `Hi-Res FLAC`, `AAC 320 kbps`, `M4A`, `MP3`, etc.) to use before downloading
@@ -49,6 +72,21 @@ Future<ExtensionDownloadSelection?> showExtensionDownloadPicker(
   required String coverUrl,
   required String recommendedProviderId,
 }) {
+  final options = ref.read(keptOptionsProvider);
+  final chosen = downloadServiceOf(
+    ref.read(extensionControllerProvider),
+    options,
+  );
+  if (chosen != null && !options.of(DownloadOptions.ask)) {
+    if (downloadQualityOf(chosen, options) case final quality?) {
+      return Future.value((
+        providerId: chosen.id,
+        providerName: chosen.displayName,
+        qualityId: quality.id,
+        qualityLabel: quality.label,
+      ));
+    }
+  }
   return showModalBottomSheet<ExtensionDownloadSelection>(
     context: context,
     useRootNavigator: true,
@@ -58,7 +96,7 @@ Future<ExtensionDownloadSelection?> showExtensionDownloadPicker(
       title: title,
       artist: artist,
       coverUrl: coverUrl,
-      recommendedProviderId: recommendedProviderId,
+      recommendedProviderId: chosen?.id ?? recommendedProviderId,
     ),
   );
 }
@@ -128,16 +166,16 @@ class _DownloadFormatPickerSheetState
     if (ext != null && ext.qualityOptions.isNotEmpty) {
       return ext.qualityOptions;
     }
-    return const [
+    return [
       ExtensionQualityOption(
         id: 'LOSSLESS',
-        label: 'FLAC Lossless',
-        description: '16-bit / 44.1 kHz lossless FLAC audio',
+        label: tr('FLAC Lossless'),
+        description: tr('16-bit / 44.1 kHz lossless FLAC audio'),
       ),
       ExtensionQualityOption(
         id: 'HIGH',
-        label: 'High Quality (320 kbps)',
-        description: 'AAC / M4A or MP3 320 kbps',
+        label: tr('High Quality (320 kbps)'),
+        description: tr('AAC / M4A or MP3 320 kbps'),
       ),
     ];
   }
@@ -145,20 +183,20 @@ class _DownloadFormatPickerSheetState
   IconData _qualityIcon(String id, String label) {
     final s = '$id $label'.toLowerCase();
     if (s.contains('hi-res') || s.contains('hires') || s.contains('24')) {
-      return Icons.hd_rounded;
+      return CupertinoIcons.waveform;
     }
     if (s.contains('flac') || s.contains('lossless')) {
-      return Icons.high_quality_rounded;
+      return CupertinoIcons.hifispeaker;
     }
-    return Icons.audiotrack_rounded;
+    return CupertinoIcons.music_note;
   }
 
   String _formatBadge(String id, String label) {
     final s = '$id $label'.toLowerCase();
-    if (s.contains('flac') || s.contains('lossless')) return 'FLAC';
+    if (s.contains('flac') || s.contains('lossless')) return tr('FLAC');
     if (s.contains('aac') || s.contains('m4a')) return 'M4A';
-    if (s.contains('mp3')) return 'MP3';
-    if (s.contains('opus') || s.contains('best')) return 'M4A / OPUS';
+    if (s.contains('mp3')) return tr('MP3');
+    if (s.contains('opus') || s.contains('best')) return tr('M4A / OPUS');
     return id.toUpperCase();
   }
 
@@ -276,15 +314,15 @@ class _DownloadFormatPickerSheetState
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.info_outline_rounded,
+                        LookIcon(
+                          CupertinoIcons.info,
                           size: 18,
                           color: palette.accent,
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            '${originExt.displayName} only supports search & metadata and cannot download audio directly. Select a download extension below to download with your permission.',
+                            tr('{displayName} only supports search & metadata and cannot download audio directly. Select a download extension below to download with your permission.', {'displayName': originExt.displayName}),
                             style: text.bodySmall?.copyWith(
                               color: palette.textPrimary,
                             ),
@@ -297,7 +335,7 @@ class _DownloadFormatPickerSheetState
                 ],
                 if (allAvailableDownloaders.isNotEmpty) ...[
                   Text(
-                    'Download extension',
+                    tr('Download extension'),
                     style: text.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -309,7 +347,7 @@ class _DownloadFormatPickerSheetState
                       children: [
                         for (final ext in allAvailableDownloaders)
                           Padding(
-                            padding: const EdgeInsets.only(right: 8),
+                            padding: const EdgeInsetsDirectional.only(end: 8),
                             child: MornyeChoiceChip(
                               key: ValueKey('picker-provider-${ext.id}'),
                               leading: ExtensionProviderIcon(
@@ -331,7 +369,7 @@ class _DownloadFormatPickerSheetState
                   const SizedBox(height: 14),
                 ],
                 Text(
-                  'Select format & quality',
+                  tr('Select format & quality'),
                   style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 10),
@@ -353,19 +391,19 @@ class _DownloadFormatPickerSheetState
                           ),
                         ListTile(
                           key: ValueKey('picker-quality-${q.id}'),
-                          leading: Icon(
+                          leading: LookIcon(
                             _qualityIcon(q.id, q.label),
                             color: palette.accent,
                           ),
                           title: Text(
-                            q.label,
+                            tr(q.label),
                             style: text.titleSmall?.copyWith(
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                           subtitle: q.description.isNotEmpty
                               ? Text(
-                                  q.description,
+                                  tr(q.description),
                                   style: text.bodySmall?.copyWith(
                                     color: palette.textSecondary,
                                   ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/first_entrance.dart';
 import '../../data/models/track.dart';
 import '../../third_party/mornye/action_button.dart';
@@ -15,6 +16,27 @@ import 'library_view.dart';
 import 'scan/add_music_actions.dart';
 import 'song_filter.dart';
 import 'song_rows.dart';
+
+/// Asks how the songs are ordered. [apply] runs the change, for a page that
+/// shows it its own way.
+Future<void> chooseSongSort(
+  BuildContext context,
+  WidgetRef ref, {
+  void Function(VoidCallback change)? apply,
+}) async {
+  final chosen = await showSettingsChoices<TrackOrder>(
+    context,
+    title: tr('Sort songs'),
+    selected: ref.read(trackOrderProvider),
+    choices: [
+      for (final (:order, :label, :icon) in songSorts)
+        (value: order, icon: icon, title: tr(label), subtitle: null),
+    ],
+  );
+  if (chosen == null) return;
+  void change() => ref.read(trackOrderProvider.notifier).set(chosen);
+  apply == null ? change() : apply(change);
+}
 
 /// Every song in the library: shuffled with one tap, sorted, filtered and
 /// searched, as rows under headings or as covers.
@@ -33,19 +55,6 @@ class _SongsPageState extends ConsumerState<SongsPage> {
   void dispose() {
     _selection.dispose();
     super.dispose();
-  }
-
-  Future<void> _sort(BuildContext context, TrackOrder order) async {
-    final chosen = await showSettingsChoices<TrackOrder>(
-      context,
-      title: 'Sort songs',
-      selected: order,
-      choices: [
-        for (final (:order, :label, :icon) in songSorts)
-          (value: order, icon: icon, title: label, subtitle: null),
-      ],
-    );
-    if (chosen != null) ref.read(trackOrderProvider.notifier).set(chosen);
   }
 
   @override
@@ -69,14 +78,14 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       child: EntranceScope(
         id: 'library-tracks',
         child: LibraryPage(
-          title: 'Songs',
-          searchHint: 'Search songs',
+          title: tr('Songs'),
+          searchHint: tr('Search songs'),
           onSearch: (query) => setState(() => _query = query),
           actions: [
             if (tracks.isNotEmpty)
               (
-                icon: CupertinoIcons.checkmark_circle,
-                label: 'Select songs',
+                icon: CupertinoIcons.list_bullet,
+                label: tr('Select songs'),
                 onPressed: (_) => _selection.start(),
               ),
           ],
@@ -92,8 +101,11 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                   if (found.isEmpty)
                     LibraryEmpty(
                       icon: CupertinoIcons.search,
-                      title: 'No matches',
-                      message: 'Nothing in your library matches "$_query".',
+                      title: tr('No matches'),
+                      message: tr(
+                        'Nothing in your library matches "{query}".',
+                        {'query': _query},
+                      ),
                     )
                   else
                     SongRows(
@@ -107,8 +119,8 @@ class _SongsPageState extends ConsumerState<SongsPage> {
             return librarySlivers(value, (tracks) {
               final label = songSorts
                   .where((sort) => sort.order == order)
-                  .firstOrNull
-                  ?.label;
+                  .map((sort) => tr(sort.label))
+                  .firstOrNull;
               return [
                 if (tracks.isNotEmpty)
                   SliverToBoxAdapter(
@@ -118,7 +130,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                       ),
                       child: MornyeActionButton(
                         icon: CupertinoIcons.shuffle,
-                        label: 'Shuffle',
+                        label: tr('Shuffle'),
                         kind: MornyeActionKind.tonal,
                         onPressed: () =>
                             playCollection(ref, tracks, shuffled: true),
@@ -130,7 +142,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                     child: LibraryListBar(
                       count: songCount(tracks.length),
                       sort: label ?? order.sort.label,
-                      onSort: () => _sort(context, order),
+                      onSort: () => chooseSongSort(context, ref),
                       grid: grid,
                       onGrid: () => ref
                           .read(libraryViewProvider.notifier)
@@ -138,20 +150,22 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                     ),
                   ),
                 if (tracks.isEmpty && filters > 0)
-                  const LibraryEmpty(
+                  LibraryEmpty(
                     icon: CupertinoIcons.line_horizontal_3_decrease,
-                    title: 'No songs match the filter',
-                    message: 'Change the filter to see more of your library.',
+                    title: tr('No songs match the filter'),
+                    message: tr(
+                      'Change the filter to see more of your library.',
+                    ),
                   )
                 else if (tracks.isEmpty)
-                  const LibraryEmpty(
+                  LibraryEmpty(
                     icon: CupertinoIcons.music_note,
-                    title: 'No music yet',
-                    message: 'Add music to see your songs here.',
+                    title: tr('No music yet'),
+                    message: tr('Add music to see your songs here.'),
                     action: AddMusicActions(),
                   )
                 else
-                  for (final (:label, :first, tracks: some) in _sections(
+                  for (final (:label, :first, tracks: some) in songSections(
                     tracks,
                     sectionOf,
                   ))
@@ -185,7 +199,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
 }
 
 /// [tracks] cut where the heading over them changes.
-List<({String? label, int first, List<Track> tracks})> _sections(
+List<({String? label, int first, List<Track> tracks})> songSections(
   List<Track> tracks,
   String? Function(Track track) sectionOf,
 ) {

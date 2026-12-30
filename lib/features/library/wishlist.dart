@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../data/models/track.dart';
 import '../../third_party/mornye/playlist_file.dart';
@@ -106,7 +107,7 @@ LibraryAction wishAction(BuildContext context, WidgetRef ref, WishedSong song) {
   final wished = wishlist.has(song);
   return libraryAction(
     wished ? CupertinoIcons.star_slash : CupertinoIcons.star,
-    wished ? 'Remove from wishlist' : 'Add to wishlist',
+    wished ? tr('Remove from wishlist') : tr('Add to wishlist'),
     () {
       wished ? wishlist.remove([song]) : wishlist.add([song]);
       ScaffoldMessenger.of(context)
@@ -115,8 +116,8 @@ LibraryAction wishAction(BuildContext context, WidgetRef ref, WishedSong song) {
           SnackBar(
             content: Text(
               wished
-                  ? 'Removed from your wishlist'
-                  : 'On your wishlist: ${song.title}',
+                  ? tr('Removed from your wishlist')
+                  : tr('On your wishlist: {song}', {'song': song.title}),
             ),
           ),
         );
@@ -147,13 +148,14 @@ class WishlistPage extends ConsumerWidget {
   ) async {
     final sure = await confirmSetting(
       context,
-      title: 'Remove songs you have?',
+      title: tr('Remove songs you have?'),
       message: [
-        '${songCount(owned.length)} on your wishlist '
-            '${owned.length == 1 ? 'is' : 'are'} already in your library. '
-            'Only the wishlist changes. Your files stay.',
+        tr(
+          '{count, plural, =1{1 song on your wishlist is already in your library. Only the wishlist changes. Your files stay.} other{{count} songs on your wishlist are already in your library. Only the wishlist changes. Your files stay.}}',
+          {'count': owned.length},
+        ),
       ],
-      confirm: 'Remove',
+      confirm: tr('Remove'),
     );
     if (sure) ref.read(wishlistProvider.notifier).remove(owned);
   }
@@ -170,23 +172,24 @@ class WishlistPage extends ConsumerWidget {
     final colors = Theme.of(context).colorScheme;
 
     return LibraryPage(
-      title: 'Wishlist',
+      title: tr('Wishlist'),
       actions: [
         if (had.isNotEmpty)
           (
             icon: CupertinoIcons.checkmark_seal,
-            label: 'Remove songs you have (${had.length})',
+            label: tr('Remove songs you have ({had})', {'had': had.length}),
             onPressed: (context) => _removeOwned(context, ref, had),
           ),
       ],
       slivers: (context) => [
         if (songs.isEmpty)
-          const LibraryEmpty(
+          LibraryEmpty(
             icon: CupertinoIcons.star,
-            title: 'Nothing on your wishlist',
-            message:
-                'Hold a song you find in Search, or open its menu, to add it '
-                'here.',
+            title: tr('Nothing on your wishlist'),
+            message: tr(
+              'Hold a song you find in Search, or open its menu, to add it '
+              'here.',
+            ),
           )
         else
           SliverList.builder(
@@ -210,19 +213,19 @@ class WishlistPage extends ConsumerWidget {
                     if (mine != null)
                       libraryAction(
                         CupertinoIcons.play_fill,
-                        'Play',
+                        tr('Play'),
                         () => playCollection(ref, [mine]),
                       ),
                     libraryAction(
                       CupertinoIcons.search,
-                      'Search for it',
+                      tr('Search for it'),
                       search,
                     ),
                   ],
                   [
                     libraryAction(
                       CupertinoIcons.star_slash,
-                      'Remove from wishlist',
+                      tr('Remove from wishlist'),
                       () => wishlist.remove([song]),
                       destructive: true,
                     ),
@@ -239,7 +242,7 @@ class WishlistPage extends ConsumerWidget {
                 title: song.title,
                 subtitle: [
                   if (song.artist.isNotEmpty) song.artist,
-                  if (mine != null) 'In your library',
+                  if (mine != null) tr('In your library'),
                 ].join(' · '),
                 chevron: false,
                 onTap: mine == null
@@ -254,8 +257,11 @@ class WishlistPage extends ConsumerWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
               child: Text(
-                '${songCount(songs.length)}. A tap searches for a song. Hold '
-                'one for more.',
+                tr(
+                  '{songCount}. A tap searches for a song. Hold '
+                  'one for more.',
+                  {'songCount': songCount(songs.length)},
+                ),
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: colors.onSurfaceVariant),
               ),

@@ -423,6 +423,26 @@ class AutoplayRanker {
     });
   }
 
+  /// The log, for a backup. The model learns again from it.
+  Future<List<Map<String, Object?>>> backup() async => [
+    for (final row in await _readRows()) {...row}..remove('id'),
+  ];
+
+  /// Puts the log of a [backup] in the place of this one.
+  Future<void> restore(List<Object?> rows) async {
+    await reset();
+    await (_writing = _writing.then((_) async {
+      final batch = (await _open()).batch();
+      for (final row in rows) {
+        if (row case {'at': int _, 'reward': num _, 'weight': num _, 'parts': String _}) {
+          batch.insert('outcomes', {for (final key in const ['at', 'reward', 'weight', 'parts']) key: row[key]});
+        }
+      }
+      await batch.commit(noResult: true);
+    }));
+    await train();
+  }
+
   Future<List<Map<String, Object?>>> _readRows() async {
     await flush();
     return (await _open()).query('outcomes', orderBy: 'id');

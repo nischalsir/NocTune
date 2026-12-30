@@ -10,8 +10,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme/mornye_text_theme.dart';
+import '../../core/tr.dart';
 import '../../third_party/mornye/action_button.dart';
 import '../../third_party/mornye/glass_sheet.dart';
+import '../../third_party/mornye/material/choice_group.dart';
 import '../../third_party/mornye/smart_playlist.dart';
 import '../../third_party/spotiflac/mornye_chrome.dart';
 
@@ -36,7 +38,7 @@ Future<SmartRule?> showSmartRuleSheet(
       child: MornyeType(
         child: MornyeScrollableSheet(
           builder: (context, controller) => MornyeSheetFrame(
-            title: 'Rule',
+            title: tr('Rule'),
             child: _SmartRuleForm(
               fields: fields,
               rule: rule,
@@ -175,18 +177,20 @@ class _SmartRuleFormState extends State<_SmartRuleForm> {
         ),
       ),
     );
-    Widget chips(List<(String, bool, VoidCallback)> options) => Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final (label, selected, onTap) in options)
-          MornyeFilterChip(
-            label: label,
-            selected: selected,
-            glass: false,
-            onTap: onTap,
-          ),
-      ],
+    Widget chips(List<(String, bool, VoidCallback)> options) => AppChoiceChipGroup(
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final (label, selected, onTap) in options)
+            MornyeFilterChip(
+              label: label,
+              selected: selected,
+              glass: false,
+              onTap: onTap,
+            ),
+        ],
+      ),
     );
 
     final numeric = _operator.input != SmartRuleInput.text;
@@ -217,7 +221,7 @@ class _SmartRuleFormState extends State<_SmartRuleForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          label('Field'),
+          label(tr('Field')),
           chips([
             for (final option in widget.fields)
               (
@@ -227,7 +231,7 @@ class _SmartRuleFormState extends State<_SmartRuleForm> {
               ),
           ]),
           const SizedBox(height: 16),
-          label('Condition'),
+          label(tr('Condition')),
           chips([
             for (final option in _field.operators)
               (
@@ -240,15 +244,15 @@ class _SmartRuleFormState extends State<_SmartRuleForm> {
             const SizedBox(height: 16),
             field(
               _first,
-              _operator.input == SmartRuleInput.days ? 'Days' : 'Value',
+              _operator.input == SmartRuleInput.days ? tr('Days') : tr('Value'),
             ),
           ] else if (_operator.values == 2) ...[
             const SizedBox(height: 16),
             Row(
               spacing: 12,
               children: [
-                Expanded(child: field(_first, 'From')),
-                Expanded(child: field(_second, 'To')),
+                Expanded(child: field(_first, tr('From'))),
+                Expanded(child: field(_second, tr('To'))),
               ],
             ),
           ],
@@ -256,7 +260,7 @@ class _SmartRuleFormState extends State<_SmartRuleForm> {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                'The first year is after the last',
+                tr('The first year is after the last'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.error,
                 ),
@@ -272,7 +276,7 @@ class _SmartRuleFormState extends State<_SmartRuleForm> {
           const SizedBox(height: 24),
           MornyeActionButton(
             icon: CupertinoIcons.checkmark,
-            label: 'Done',
+            label: tr('Done'),
             onPressed: _rule == null ? null : _done,
           ),
         ],

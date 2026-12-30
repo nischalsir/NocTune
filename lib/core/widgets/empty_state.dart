@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../third_party/mornye/material/look_icon.dart';
 import '../theme/noc_palette.dart';
 
 /// Centred message for empty, error and permission-denied screens, with an
@@ -32,7 +33,7 @@ class EmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 44, color: context.noc.textTertiary),
+              LookIcon(icon, size: 44, color: context.noc.textTertiary),
               const SizedBox(height: 16),
               Text(title, style: text.titleLarge, textAlign: TextAlign.center),
               const SizedBox(height: 8),

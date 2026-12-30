@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/tags/tag_editor.dart';
 import '../../core/theme/mornye_text_theme.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../data/models/track.dart';
 import '../../third_party/mornye/action_button.dart';
@@ -47,7 +48,7 @@ Future<void> editSongInfo(
           content: Text(
             error is TagException
                 ? error.message
-                : "This song's file can't be read.",
+                : tr("This song's file can't be read."),
           ),
         ),
       );
@@ -64,7 +65,7 @@ Future<void> editSongInfo(
   container.invalidate(lyricsProvider);
   messenger
     ..hideCurrentSnackBar()
-    ..showSnackBar(const SnackBar(content: Text('Song info saved')));
+    ..showSnackBar(SnackBar(content: Text(tr('Song info saved'))));
 }
 
 /// The sheet with [track]'s info, of which the file has [written]. True once
@@ -83,7 +84,7 @@ Future<bool?> showSongInfoSheet(
       child: MornyeType(
         child: MornyeScrollableSheet(
           builder: (context, controller) => MornyeSheetFrame(
-            title: 'Edit song info',
+            title: tr('Edit song info'),
             subtitle: track.fileName,
             child: SongInfoForm(
               track: track,
@@ -203,7 +204,7 @@ class _SongInfoFormState extends State<SongInfoForm> {
         pictureFormat(picture).extension != 'webp';
     setState(() {
       if (usable) _cover = picture;
-      _error = usable ? null : "That picture can't be used as a cover.";
+      _error = usable ? null : tr("That picture can't be used as a cover.");
     });
   }
 
@@ -233,9 +234,9 @@ class _SongInfoFormState extends State<SongInfoForm> {
     if (_saving) return;
     final leave = await confirmSetting(
       context,
-      title: 'Discard changes?',
-      message: const ["What you changed hasn't been saved."],
-      confirm: 'Discard',
+      title: tr('Discard changes?'),
+      message: [tr("What you changed hasn't been saved.")],
+      confirm: tr('Discard'),
     );
     if (leave && mounted) Navigator.of(context).pop();
   }
@@ -253,10 +254,10 @@ class _SongInfoFormState extends State<SongInfoForm> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.only(left: 4),
+              padding: const EdgeInsetsDirectional.only(start: 4),
               child: ExcludeSemantics(
                 child: Text(
-                  _labels[tag]!,
+                  tr(_labels[tag]!),
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: colors.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
@@ -266,7 +267,7 @@ class _SongInfoFormState extends State<SongInfoForm> {
               ),
             ),
             Semantics(
-              label: _labels[tag],
+              label: tr(_labels[tag]!),
               child: CupertinoTextField(
                 controller: _fields[tag],
                 enabled: !_saving,
@@ -343,13 +344,15 @@ class _SongInfoFormState extends State<SongInfoForm> {
                           children: [
                             MornyeActionButton(
                               icon: CupertinoIcons.photo,
-                              label: hasCover ? 'Change cover' : 'Add cover',
+                              label: hasCover
+                                  ? tr('Change cover')
+                                  : tr('Add cover'),
                               kind: MornyeActionKind.tonal,
                               onPressed: _saving ? null : _pickCover,
                             ),
                             if (hasCover)
                               MornyeActionButton(
-                                label: 'Remove cover',
+                                label: tr('Remove cover'),
                                 kind: MornyeActionKind.glass,
                                 onPressed: _saving
                                     ? null
@@ -405,7 +408,7 @@ class _SongInfoFormState extends State<SongInfoForm> {
                   ),
                 MornyeActionButton(
                   icon: CupertinoIcons.checkmark,
-                  label: _saving ? 'Saving…' : 'Save',
+                  label: _saving ? tr('Saving…') : tr('Save'),
                   onPressed: _saving || !_changes ? null : _save,
                 ),
               ],

@@ -14,14 +14,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/kept_options.dart';
+import '../../core/theme/app_look.dart';
 import '../../core/theme/mornye_text_theme.dart';
 import '../../core/theme/noc_palette.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/noc_backdrop.dart';
 import '../../core/widgets/status_bar_shade.dart';
 import '../../data/models/playlist.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
 import '../../third_party/mornye/library_rows.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
 import '../../third_party/mornye/motion.dart';
 import '../../third_party/mornye/rewind/rewind_card.dart';
 import '../../third_party/mornye/settings_rows.dart';
@@ -33,15 +37,18 @@ import '../profile/profile_avatar.dart';
 import '../settings/settings_controller.dart';
 import 'collection_screen.dart';
 import 'groups_page.dart';
+import 'library_matches.dart';
+import 'library_options.dart';
 import 'library_page.dart';
+import 'library_sections_page.dart';
 import 'library_selection.dart';
 import 'library_tiles.dart';
 import 'library_view.dart';
+import 'material_library_screen.dart';
 import 'playlists_page.dart';
 import 'scan/add_music_actions.dart';
 import 'scan/scan_banner.dart';
 import 'scan/scan_controller.dart';
-import 'smart_playlists.dart';
 import 'song_rows.dart';
 import 'songs_page.dart';
 import 'wishlist.dart';
@@ -49,16 +56,27 @@ import 'wishlist.dart';
 /// The library: its sections as rows, which the listener can hide and put in
 /// their own order, over the albums added last. The search looks through all
 /// of it. The profile picture at the top opens Settings.
-class LibraryScreen extends ConsumerStatefulWidget {
+class LibraryScreen extends StatelessWidget {
   const LibraryScreen({super.key, required this.onOpenSettings});
 
   final VoidCallback onOpenSettings;
 
   @override
-  ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
+  Widget build(BuildContext context) => context.isMaterialLook
+      ? MaterialLibraryScreen(onOpenSettings: onOpenSettings)
+      : _GlassLibrary(onOpenSettings: onOpenSettings);
 }
 
-class _LibraryScreenState extends ConsumerState<LibraryScreen>
+class _GlassLibrary extends ConsumerStatefulWidget {
+  const _GlassLibrary({required this.onOpenSettings});
+
+  final VoidCallback onOpenSettings;
+
+  @override
+  ConsumerState<_GlassLibrary> createState() => _GlassLibraryState();
+}
+
+class _GlassLibraryState extends ConsumerState<_GlassLibrary>
     with SingleTickerProviderStateMixin {
   /// How many albums are shown under the sections.
   static const _recentAlbums = 40;
@@ -127,57 +145,27 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     });
   }
 
-  void _moveSection(List<LibrarySection> listed, int from, int to) {
-    final moved = [...listed];
-    moved.insert(to, moved.removeAt(from));
-    ref
-        .read(libraryViewProvider.notifier)
-        .change(
-          (view) => view.copyWith(
-            order: [
-              ...moved,
-              // One this device doesn't offer keeps to the end.
-              for (final section in view.order)
-                if (!moved.contains(section)) section,
-            ],
-          ),
-        );
+  @override
+  void initState() {
+    super.initState();
+    final options = ref.read(keptOptionsProvider);
+    var start = options.of(LibraryOptions.startSection);
+    if (start == LibraryOptions.lastUsed) {
+      start = options.of(LibraryOptions.lastSection);
+    }
+    final section = LibrarySection.values.asNameMap()[start];
+    if (section == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _open(section, at: Duration.zero);
+    });
   }
 
-  /// Shows or hides [section]; the last one shown stays.
-  void _toggleSection(List<LibrarySection> listed, LibrarySection section) =>
-      ref.read(libraryViewProvider.notifier).change((view) {
-        final hidden = {...view.hidden};
-        if (!hidden.remove(section)) hidden.add(section);
-        return listed.every(hidden.contains)
-            ? view
-            : view.copyWith(hidden: hidden);
-      });
-
-  void _open(LibrarySection section) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => switch (section) {
-        LibrarySection.playlists => const PlaylistsPage(),
-        LibrarySection.favourites => const FavouritesScreen(),
-        LibrarySection.artists => GroupsPage(
-          section: section,
-          group: TrackGroup.artist,
-        ),
-        LibrarySection.albums => const AlbumsPage(),
-        LibrarySection.tracks => const SongsPage(),
-        LibrarySection.genres => GroupsPage(
-          section: section,
-          group: TrackGroup.genre,
-        ),
-        LibrarySection.folders => GroupsPage(
-          section: section,
-          group: TrackGroup.folder,
-        ),
-        LibrarySection.wishlist => const WishlistPage(),
-        LibrarySection.downloads => const ExtensionDownloadsScreen(),
-      },
-    ),
-  );
+  void _open(LibrarySection section, {Duration? at}) {
+    ref
+        .read(keptOptionsProvider.notifier)
+        .set(LibraryOptions.lastSection, section.name);
+    Navigator.of(context).push(_SectionRoute(section, time: at));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -222,7 +210,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                   child: SettingsSearchField(
                     controller: _field,
                     focusNode: _focus,
-                    hint: 'Search songs, artists, albums…',
+                    hint: tr('Search songs, artists, albums…'),
                     onChanged: _searchChanged,
                   ),
                 ),
@@ -257,7 +245,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   Widget _titleRow(BuildContext context, double top) => Padding(
     // The picture has 6 of its own around it.
-    padding: EdgeInsets.fromLTRB(homeInset, top + 6, homeInset - 6, 16),
+    padding: EdgeInsetsDirectional.fromSTEB(homeInset, top + 6, homeInset - 6, 16),
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 56),
       child: Row(
@@ -266,7 +254,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             child: Semantics(
               header: true,
               child: Text(
-                'Library',
+                tr('Library'),
                 key: const ValueKey('library-title'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -325,7 +313,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         sliver: SliverReorderableList(
           itemCount: sections.length,
           onReorderStart: (_) => HapticFeedback.selectionClick(),
-          onReorderItem: (from, to) => _moveSection(offered, from, to),
+          onReorderItem: (from, to) => moveLibrarySection(ref, offered, from, to),
           proxyDecorator: (child, _, _) => Material(
             color: context.noc.glassSolid,
             borderRadius: BorderRadius.circular(12),
@@ -342,12 +330,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
               checked: !hidden.contains(section),
               badge: badge,
               onOpen: () => _open(section),
-              onToggle: () => _toggleSection(offered, section),
+              onToggle: () => toggleLibrarySection(ref, offered, section),
               onMoveUp: index > 0
-                  ? () => _moveSection(offered, index, index - 1)
+                  ? () => moveLibrarySection(ref, offered, index, index - 1)
                   : null,
               onMoveDown: index < sections.length - 1
-                  ? () => _moveSection(offered, index, index + 1)
+                  ? () => moveLibrarySection(ref, offered, index, index + 1)
                   : null,
             );
             if (section != LibrarySection.downloads) {
@@ -380,10 +368,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             if (Theme.of(context).platform == TargetPlatform.android)
               action(
                 CupertinoIcons.arrow_clockwise,
-                'Scan for music',
+                tr('Scan for music'),
                 scan.scan,
               ),
-            action(CupertinoIcons.doc, 'Import files', scan.importFiles),
+            action(CupertinoIcons.doc, tr('Import files'), scan.importFiles),
           ],
         ),
       ),
@@ -393,11 +381,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   List<Widget> _recentlyAdded(BuildContext context) {
     final tracks = ref.watch(allTracksProvider).value;
     if (tracks != null && tracks.isEmpty) {
-      return const [
+      return [
         LibraryEmpty(
           icon: CupertinoIcons.music_note,
-          title: 'No music yet',
-          message: 'Add music to see your library here.',
+          title: tr('No music yet'),
+          message: tr('Add music to see your library here.'),
           action: AddMusicActions(),
         ),
       ];
@@ -411,7 +399,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         .toList();
     if (albums.isEmpty) return const [];
     return [
-      const SliverToBoxAdapter(child: _Heading('Recently Added')),
+      SliverToBoxAdapter(child: _Heading(tr('Recently Added'))),
       CoverGrid(
         itemCount: albums.length,
         itemBuilder: (_, index, width) =>
@@ -448,32 +436,10 @@ class _LibraryResults extends ConsumerWidget {
   final String query;
   final LibrarySelection selection;
 
-  /// Most of one kind shown before the songs, which are all listed.
-  static const _limit = 6;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final wanted = query.toLowerCase();
-    List<TrackGroupSummary> groups(TrackGroup group) =>
-        (ref.watch(trackGroupsProvider(group)).value ??
-                const <TrackGroupSummary>[])
-            .where((summary) => summary.name.toLowerCase().contains(wanted))
-            .take(_limit)
-            .toList();
-    final playlists =
-        (ref.watch(sortedPlaylistsProvider).value ?? const <Playlist>[])
-            .where((playlist) => playlist.name.toLowerCase().contains(wanted))
-            .take(_limit)
-            .toList();
-    final smart = ref
-        .watch(smartPlaylistsProvider)
-        .where((playlist) => playlist.name.toLowerCase().contains(wanted))
-        .take(_limit)
-        .toList();
-    final artists = groups(TrackGroup.artist);
-    final albums = groups(TrackGroup.album);
-    final genres = groups(TrackGroup.genre);
-    final songs = ref.watch(searchResultsProvider(query));
+    final (:playlists, :smart, :artists, :albums, :genres, :songs) =
+        watchLibraryMatches(ref, query);
     if (songs.hasValue &&
         [
           songs.requireValue,
@@ -485,8 +451,10 @@ class _LibraryResults extends ConsumerWidget {
         ].every((found) => found.isEmpty)) {
       return LibraryEmpty(
         icon: CupertinoIcons.search,
-        title: 'No matches',
-        message: 'Nothing in your library matches "$query".',
+        title: tr('No matches'),
+        message: tr('Nothing in your library matches "{query}".', {
+          'query': query,
+        }),
       );
     }
     Widget heading(LibrarySection section) => SliverToBoxAdapter(
@@ -539,4 +507,36 @@ class _LibraryResults extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// One section's page. The one the Library starts on is there at once.
+class _SectionRoute extends SteadyPageRoute<void> {
+  _SectionRoute(LibrarySection section, {this.time})
+    : super(
+        builder: (_) => switch (section) {
+          LibrarySection.playlists => const PlaylistsPage(),
+          LibrarySection.favourites => const FavouritesScreen(),
+          LibrarySection.artists => GroupsPage(
+            section: section,
+            group: TrackGroup.artist,
+          ),
+          LibrarySection.albums => const AlbumsPage(),
+          LibrarySection.tracks => const SongsPage(),
+          LibrarySection.genres => GroupsPage(
+            section: section,
+            group: TrackGroup.genre,
+          ),
+          LibrarySection.folders => GroupsPage(
+            section: section,
+            group: TrackGroup.folder,
+          ),
+          LibrarySection.wishlist => const WishlistPage(),
+          LibrarySection.downloads => const ExtensionDownloadsScreen(),
+        },
+      );
+
+  final Duration? time;
+
+  @override
+  Duration get transitionDuration => time ?? super.transitionDuration;
 }

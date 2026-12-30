@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import '../../core/app_log.dart';
+import '../../core/tr.dart';
 
 /// How many automatic backups a folder keeps; older ones are deleted.
 const autoBackupKeep = 3;
@@ -24,9 +25,17 @@ String _two(int value) => value.toString().padLeft(2, '0');
 
 /// The file name of an automatic backup made at [time], such as
 /// `NocTune-auto-2026-12-09-0815.json`. Names sort in time order.
-String autoBackupFileName(DateTime time) =>
-    'NocTune-auto-${time.year.toString().padLeft(4, '0')}-${_two(time.month)}-'
-    '${_two(time.day)}-${_two(time.hour)}${_two(time.minute)}.json';
+String autoBackupFileName(DateTime time) => tr(
+  'NocTune-auto-{year}-{two}-'
+  '{two2}-{two3}{two4}.json',
+  {
+    'year': time.year.toString().padLeft(4, '0'),
+    'two': _two(time.month),
+    'two2': _two(time.day),
+    'two3': _two(time.hour),
+    'two4': _two(time.minute),
+  },
+);
 
 /// Whether [name] is an automatic backup's file name. Only these files are
 /// ever deleted from the folder.

@@ -3,11 +3,10 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See lib/third_party/mornye/LICENSE and COPYING. Changed for NocTune:
-// the downloads widget and the app's own cover shape are left out.
+// covers come from OutsideCovers, which keeps them.
 
 package com.nischalpandey.noctune.widget
 
-import com.nischalpandey.noctune.R
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.WallpaperManager
@@ -34,27 +33,32 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.graphics.ColorUtils
+import com.nischalpandey.noctune.R
+import com.nischalpandey.noctune.inAppLanguage
 import java.text.NumberFormat
 import kotlin.math.min
 import org.json.JSONObject
 
-/** Bottom sheet that styles one widget, previewing the real widget live. */
+/** Bottom sheet that styles one player or downloads widget, previewing the real widget live. */
 class PlayerWidgetConfigurationActivity : Activity() {
     companion object {
         private const val EDIT_DEFAULTS = "com.nischalpandey.noctune.EDIT_PLAYER_WIDGET_DEFAULTS"
+        private const val EDIT_DOWNLOADS_DEFAULTS = "com.nischalpandey.noctune.EDIT_DOWNLOADS_WIDGET_DEFAULTS"
 
         /** The tallest the preview grows, in dp; a taller widget is drawn smaller. */
         private const val PREVIEW_MAX_HEIGHT = 220
 
-        private fun provider(context: Context) = ComponentName(context, PlayerWidgetProvider::class.java)
+        private fun provider(context: Context, downloads: Boolean) = ComponentName(
+            context, if (downloads) DownloadQueueWidgetProvider::class.java else PlayerWidgetProvider::class.java,
+        )
 
         /** Launchers can omit the Edit shortcut even on reconfigurable widgets. */
-        fun openFromSettings(activity: Activity) {
+        fun openFromSettings(activity: Activity, downloads: Boolean) {
             val manager = AppWidgetManager.getInstance(activity)
-            val ids = manager.getAppWidgetIds(provider(activity)).sortedArray()
+            val ids = manager.getAppWidgetIds(provider(activity, downloads)).sortedArray()
             fun open(id: Int) {
                 activity.startActivity(Intent(activity, PlayerWidgetConfigurationActivity::class.java).apply {
-                    if (id == PlayerWidgetStyle.DEFAULTS) action = EDIT_DEFAULTS
+                    if (id == PlayerWidgetStyle.DEFAULTS) action = if (downloads) EDIT_DOWNLOADS_DEFAULTS else EDIT_DEFAULTS
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 })
             }
@@ -67,7 +71,7 @@ class PlayerWidgetConfigurationActivity : Activity() {
                 activity.getString(R.string.player_widget_instance, index + 1, width, height)
             }
             AlertDialog.Builder(activity)
-                .setTitle(R.string.player_widget_select)
+                .setTitle(if (downloads) R.string.download_widget_select else R.string.player_widget_select)
                 .setItems(labels.toTypedArray()) { _, index -> open(ids[index]) }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
@@ -75,12 +79,13 @@ class PlayerWidgetConfigurationActivity : Activity() {
     }
 
     private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+    private var downloads = false
     private var theme = "artwork"
     private var showArtist = true
     private var showNext = true
     private var transparency = 0
     private var look = PLAYER_WIDGET_COVERS
-    private var shape = CoverShape.SHAPES.id
+    private var shape = ""
     private var cover: Bitmap? = null
     private lateinit var state: JSONObject
     private lateinit var sheet: View
@@ -89,24 +94,46 @@ class PlayerWidgetConfigurationActivity : Activity() {
     private val segments = mutableListOf<Pair<String, TextView>>()
     private val shapes = mutableListOf<Pair<String, LinearLayout>>()
 
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(base.inAppLanguage())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setResult(RESULT_CANCELED)
         widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         val defaults = widgetId == PlayerWidgetStyle.DEFAULTS
-        if (defaults && intent.action != EDIT_DEFAULTS) { finish(); return }
+        if (defaults && intent.action != EDIT_DEFAULTS && intent.action != EDIT_DOWNLOADS_DEFAULTS) { finish(); return }
         val manager = AppWidgetManager.getInstance(this)
+        downloads = if (defaults) {
+            intent.action == EDIT_DOWNLOADS_DEFAULTS
+        } else {
+            manager.getAppWidgetInfo(widgetId)?.provider == provider(this, downloads = true)
+        }
         state = PlayerWidgetProvider.state(this)
         cover = PlayerWidgetProvider.cover(this, state, loaded)
-        val style = PlayerWidgetStyle.read(PlayerWidgetProvider.preferences(this), widgetId)
-        theme = style.theme
-        showArtist = style.artist
-        showNext = style.next
-        transparency = style.transparency
-        look = style.look
-        shape = CoversWidget.shape(style).id
+        if (downloads) {
+            val style = DownloadWidgetStyle.read(DownloadQueueWidgetProvider.preferences(this), widgetId)
+            theme = style.theme
+            transparency = style.transparency
+            shape = style.shape
+        } else {
+            val style = PlayerWidgetStyle.read(PlayerWidgetProvider.preferences(this), widgetId)
+            theme = style.theme
+            showArtist = style.artist
+            showNext = style.next
+            transparency = style.transparency
+            look = style.look
+            shape = style.shape
+        }
 
         setContentView(R.layout.widget_player_configure)
+        if (downloads) {
+            findViewById<TextView>(R.id.config_title).setText(R.string.download_widget_name)
+            findViewById<TextView>(R.id.config_description).setText(R.string.download_widget_customize)
+            for (id in intArrayOf(R.id.config_layout_title, R.id.config_looks, R.id.config_look_description)) {
+                findViewById<View>(id).visibility = View.GONE
+            }
+            findViewById<View>(R.id.config_artist_row).visibility = View.GONE
+        }
         sheet = findViewById(R.id.config_sheet)
         preview = findViewById(R.id.config_preview)
         val bottomPadding = sheet.paddingBottom
@@ -124,11 +151,19 @@ class PlayerWidgetConfigurationActivity : Activity() {
         findViewById<View>(R.id.config_scrim).setOnClickListener { finish() }
 
         val themes = findViewById<LinearLayout>(R.id.config_themes)
-        val colors = listOf(
-            "artwork" to R.string.player_widget_artwork,
-            "light" to R.string.player_widget_light,
-            "dark" to R.string.player_widget_dark,
-        )
+        val colors = if (downloads) {
+            listOf(
+                "system" to R.string.download_widget_colors_system,
+                "artwork" to R.string.player_widget_artwork,
+                "dark" to R.string.player_widget_dark,
+            )
+        } else {
+            listOf(
+                "artwork" to R.string.player_widget_artwork,
+                "light" to R.string.player_widget_light,
+                "dark" to R.string.player_widget_dark,
+            )
+        }
         colors.forEachIndexed { index, (key, label) ->
             val tile = themeTile(key, getString(label))
             themes.addView(tile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -170,6 +205,7 @@ class PlayerWidgetConfigurationActivity : Activity() {
 
         val cuts = findViewById<LinearLayout>(R.id.config_shapes)
         listOf(
+            "" to R.string.player_widget_shape_app,
             CoverShape.SHAPES.id to R.string.player_widget_shape_shapes,
             CoverShape.ROUNDED.id to R.string.player_widget_shape_rounded,
             CoverShape.CIRCLE.id to R.string.player_widget_shape_circle,
@@ -197,16 +233,21 @@ class PlayerWidgetConfigurationActivity : Activity() {
         val save = findViewById<TextView>(R.id.config_save)
         val canPin = defaults && Build.VERSION.SDK_INT >= 26 &&
             runCatching { manager.isRequestPinAppWidgetSupported }.getOrDefault(false)
-        val manual = R.string.player_widget_manual
+        val manual = if (downloads) R.string.download_widget_manual else R.string.player_widget_manual
         if (defaults) {
             save.setText(if (canPin) R.string.player_widget_add else R.string.player_widget_save_defaults)
-            findViewById<TextView>(R.id.config_description).setText(if (canPin) R.string.player_widget_new else manual)
+            val new = if (downloads) R.string.download_widget_new else R.string.player_widget_new
+            findViewById<TextView>(R.id.config_description).setText(if (canPin) new else manual)
         }
         save.setOnClickListener {
-            style().save(PlayerWidgetProvider.preferences(this), widgetId)
+            if (downloads) {
+                downloadStyle().save(DownloadQueueWidgetProvider.preferences(this), widgetId)
+            } else {
+                style().save(PlayerWidgetProvider.preferences(this), widgetId)
+            }
             if (defaults) {
                 if (canPin && Build.VERSION.SDK_INT >= 26) {
-                    val provider = provider(this)
+                    val provider = provider(this, downloads)
                     if (!runCatching { manager.requestPinAppWidget(provider, null, null) }.getOrDefault(false)) {
                         Toast.makeText(this, manual, Toast.LENGTH_LONG).show()
                     }
@@ -216,7 +257,11 @@ class PlayerWidgetConfigurationActivity : Activity() {
             }
             val app = applicationContext
             val id = widgetId
-            PlayerWidgetProvider.widgetExecutor.execute { PlayerWidgetProvider.update(app, intArrayOf(id)) }
+            if (downloads) {
+                DownloadQueueWidgetProvider.redraw(app)
+            } else {
+                PlayerWidgetProvider.widgetExecutor.execute { PlayerWidgetProvider.update(app, intArrayOf(id)) }
+            }
             setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
             finish()
         }
@@ -244,6 +289,8 @@ class PlayerWidgetConfigurationActivity : Activity() {
 
     private fun style() = PlayerWidgetStyle(theme, showArtist, transparency, look, shape, showNext)
 
+    private fun downloadStyle() = DownloadWidgetStyle(theme, transparency, shape)
+
     /** Draws the preview again once covers that it lacks have loaded. */
     private val loaded: () -> Unit = {
         runOnUiThread {
@@ -260,7 +307,11 @@ class PlayerWidgetConfigurationActivity : Activity() {
         // Layouts differ by size, so the preview is the widget at its own size.
         val (width, height) = previewSize(available)
         val scale = playerWidgetPreviewScale(width, height, available, PREVIEW_MAX_HEIGHT)
-        val views = PlayerWidgetProvider.render(this, state, cover, style(), width, height, loaded = loaded)
+        val views = if (downloads) {
+            DownloadQueueWidgetProvider.render(this, downloadStyle(), width, height, null, loaded)
+        } else {
+            PlayerWidgetProvider.render(this, state, cover, style(), width, height, loaded = loaded)
+        }
         val widget = views.apply(this, preview).apply {
             pivotX = 0f
             pivotY = 0f
@@ -277,11 +328,11 @@ class PlayerWidgetConfigurationActivity : Activity() {
                 (width * scale * density).toInt(), (height * scale * density).toInt(), Gravity.CENTER_HORIZONTAL,
             ),
         )
-        val covers = look == PLAYER_WIDGET_COVERS
+        val covers = downloads || look == PLAYER_WIDGET_COVERS
         for (id in intArrayOf(R.id.config_shape_title, R.id.config_shapes)) {
             findViewById<View>(id).visibility = if (covers) View.VISIBLE else View.GONE
         }
-        findViewById<View>(R.id.config_next_row).visibility = if (covers) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.config_next_row).visibility = if (covers && !downloads) View.VISIBLE else View.GONE
         val detail = getString(
             when (look) {
                 PLAYER_WIDGET_CLASSIC -> R.string.player_widget_layout_classic_description
@@ -321,12 +372,17 @@ class PlayerWidgetConfigurationActivity : Activity() {
         }
     }
 
-    /** The shape itself, with its label below. */
+    /** The shape itself, with its label below; the app's own when [key] is empty. */
     private fun shapeTile(key: String, label: String): LinearLayout {
-        val cut = CoverShape.parse(key) ?: CoverShape.SHAPES
+        val cut = CoverShape.parse(key) ?: OutsideLook.read(this).shape
         val accent = getColor(R.color.widgetAccent)
         val picture = OutsideArt.sheet(this, 48f, 48f) { canvas ->
             canvas.drawPath(cut.path(SoftShape.COOKIE9, 24f, 24f, 23f), OutsideArt.fill(accent))
+            if (key.isEmpty()) {
+                OutsideArt.icon(
+                    this, canvas, R.drawable.ic_stat_noctune, 24f, 24f, 24f, getColor(R.color.widgetOnAccent),
+                )
+            }
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -363,7 +419,8 @@ class PlayerWidgetConfigurationActivity : Activity() {
 
     /** A swatch drawn from the theme's real palette, with its label below. */
     private fun themeTile(key: String, label: String): LinearLayout {
-        val colors = PlayerWidgetProvider.palette(this, key, PlayerWidgetProvider.seed(this, state))
+        val palette = if (key == "system") if (OutsideArt.isDark(this)) "dark" else "light" else key
+        val colors = PlayerWidgetProvider.palette(this, palette, PlayerWidgetProvider.seed(this, state))
         val swatch = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER

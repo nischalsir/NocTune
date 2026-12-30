@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../app/providers.dart';
+import '../../../core/tr.dart';
 import '../../../data/models/track.dart';
 import 'hires_report.dart';
 import 'spectral_cutoff.dart';
@@ -145,12 +146,18 @@ class SongLoudness {
 class UnsupportedAudioException implements Exception {
   const UnsupportedAudioException(this.codec);
   final String codec;
+
+  @override
+  String toString() => 'NocTune cannot read this kind of audio: $codec';
 }
 
 /// Reading the song failed.
 class AudioAnalysisException implements Exception {
   const AudioAnalysisException(this.message);
   final String message;
+
+  @override
+  String toString() => message;
 }
 
 /// Work on a song that can be given up. [result] then never completes.
@@ -188,12 +195,12 @@ class AudioAnalysisService {
       track.id != 0 &&
       !track.uri.startsWith('http');
 
-  File _cacheFile(Track track) => File(
+  File _cacheFile(Track track, [String kind = 'bin']) => File(
     p.join(
       cacheDir,
       // A file that was replaced has another size, so its analysis is not
       // taken for the new one's.
-      '${sha1.convert(utf8.encode('${track.uri}|${track.sizeBytes}'))}.bin',
+      '${sha1.convert(utf8.encode('${track.uri}|${track.sizeBytes}'))}.$kind',
     ),
   );
 
@@ -216,7 +223,7 @@ class AudioAnalysisService {
     return AnalysisRequest(
       request.result.then((map) async {
         final analysis = await compute(_finish, map);
-        unawaited(_keep(track, analysis));
+        unawaited(_keep(_cacheFile(track), () => compute(_encode, analysis)));
         return analysis;
       }),
       request.cancel,
@@ -227,9 +234,31 @@ class AudioAnalysisService {
   AnalysisRequest<HiResCheckResult> inspect(Track track) {
     final request = _invoke(track, 'inspect');
     return AnalysisRequest(
-      request.result.then(HiResCheckResult.fromJson),
+      request.result.then((map) {
+        unawaited(
+          _keep(_cacheFile(track, 'report'), () async {
+            // Not JSON, which has no word for the level of silence.
+            final bytes = const StandardMessageCodec().encodeMessage(map)!;
+            return bytes.buffer.asUint8List(0, bytes.lengthInBytes);
+          }),
+        );
+        return HiResCheckResult.fromJson(map);
+      }),
       request.cancel,
     );
+  }
+
+  /// What [inspect] found on an earlier look, or null.
+  Future<HiResCheckResult?> cachedReport(Track track) async {
+    try {
+      final bytes = await _cacheFile(track, 'report').readAsBytes();
+      final kept = const StandardMessageCodec().decodeMessage(
+        ByteData.sublistView(bytes),
+      );
+      return HiResCheckResult.fromJson((kept as Map).cast());
+    } on Object {
+      return null; // An unreadable file is only a missing one.
+    }
   }
 
   /// How loud the song is in LUFS; null for silence and for one that can't
@@ -248,7 +277,7 @@ class AudioAnalysisService {
     final found = await _invoke(track, 'loudness').result;
     final lufs = AudioAnalysis._level(found['lufs']);
     if (found['whole'] != true) {
-      throw const AudioAnalysisException('The song could not be read whole.');
+      throw AudioAnalysisException(tr('The song could not be read whole.'));
     }
     return lufs == null
         ? null
@@ -266,7 +295,13 @@ class AudioAnalysisService {
     required String to,
     required String format,
     required int bitrate,
+    int maxBits = 0,
+    int maxRate = 0,
+    String dither = 'none',
   }) => _invoke(track, 'convert', {
+    'maxBits': maxBits,
+    'maxRate': maxRate,
+    'dither': dither,
     'to': to,
     'format': format,
     'bitrate': bitrate,
@@ -282,12 +317,14 @@ class AudioAnalysisService {
   }
 
   /// [seconds] of the song at [uri] from [offset] seconds on, as 16-bit mono
-  /// at 11025 Hz; null where it can't be read.
+  /// at 11025 Hz; null where it can't be read. A [whole] song is read beside
+  /// shorter parts of others.
   Future<Uint8List?> window(
     String uri,
     double offset,
     double seconds, {
     int rate = 11025,
+    bool whole = false,
   }) async {
     try {
       return await _channel.invokeMethod<Uint8List>('window', {
@@ -296,6 +333,7 @@ class AudioAnalysisService {
         'offsetMs': (offset * 1000).round(),
         'seconds': seconds,
         'rate': rate,
+        'whole': whole,
       });
     } on Exception {
       return null;
@@ -329,12 +367,16 @@ class AudioAnalysisService {
   }
 
   /// How much the kept analyses take, in bytes.
-  Future<int> cacheBytes() async {
+  Future<({int files, int bytes})> cacheSize() async {
+    final files = await _files();
     var total = 0;
-    for (final file in await _files()) {
+    for (final file in files) {
       total += (await file.stat()).size;
     }
-    return total;
+    return (
+      files: files.where((file) => file.path.endsWith('.bin')).length,
+      bytes: total,
+    );
   }
 
   Future<void> clearCache() async {
@@ -390,13 +432,12 @@ class AudioAnalysisService {
     ];
   }
 
-  Future<void> _keep(Track track, AudioAnalysis analysis) async {
+  Future<void> _keep(File file, Future<List<int>> Function() read) async {
     try {
       await Directory(cacheDir).create(recursive: true);
-      final file = _cacheFile(track);
       // Written beside it first, so a kept file is always a whole one.
       final part = File('${file.path}.part');
-      await part.writeAsBytes(await compute(_encode, analysis));
+      await part.writeAsBytes(await read());
       await part.rename(file.path);
       final kept = [
         for (final file in await _files()) (file, await file.stat()),

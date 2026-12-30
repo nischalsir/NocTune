@@ -140,6 +140,10 @@ void main() {
       expect(timer.state.value.active, isFalse);
       // Whatever is played next is as loud as ever.
       expect(gains.last, 1);
+      // It says it was the one to pause, until music plays again.
+      expect(timer.pausedMusic.value, isTrue);
+      timer.played();
+      expect(timer.pausedMusic.value, isFalse);
     });
 
     testWidgets('turned off while fading, the music comes back', (

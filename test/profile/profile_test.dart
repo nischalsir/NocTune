@@ -10,6 +10,7 @@ import 'package:noctune/core/theme/noc_palette.dart';
 import 'package:noctune/core/theme/noc_theme.dart';
 import 'package:noctune/features/profile/profile_card.dart';
 import 'package:noctune/features/profile/user_profile.dart';
+import 'package:noctune/third_party/mornye/profile/profile_edit_page.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -48,7 +49,11 @@ void main() {
   ) async {
     await tester.runAsync(() async {
       final first = container();
-      expect(first.read(userProfileProvider), (name: '', photoPath: null));
+      expect(first.read(userProfileProvider), (
+        name: '',
+        photoPath: null,
+        shape: null,
+      ));
       final edit = first.read(userProfileProvider.notifier);
       await edit.save(name: '  Asha ', photo: await _picture(8, 8));
 
@@ -93,11 +98,14 @@ void main() {
     );
     await tester.tap(find.text('Set up your profile'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit profile'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Asha');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Asha'), findsOneWidget);
-    expect(find.text('Edit profile'), findsOneWidget);
+    expect(find.byType(ProfileEditPage), findsNothing);
+    expect(find.text('Asha'), findsWidgets);
   });
 }

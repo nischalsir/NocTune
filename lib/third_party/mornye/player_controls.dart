@@ -11,6 +11,9 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
+import '../../core/tr.dart';
+import 'loud_volume_guard.dart';
+import 'material/look_icon.dart';
 import 'playback_button.dart';
 import 'player_slider.dart';
 
@@ -38,11 +41,13 @@ class MornyeTransport extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 32),
       child: Row(
+        // As on any player: back is on the left in every language.
+        textDirection: TextDirection.ltr,
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           MornyePlaybackButton(
             icon: CupertinoIcons.backward_fill,
-            tooltip: 'Previous',
+            tooltip: tr('Previous'),
             color: Colors.white,
             onPressed: onPrevious,
           ),
@@ -50,7 +55,7 @@ class MornyeTransport extends StatelessWidget {
             icon: playing
                 ? CupertinoIcons.pause_fill
                 : CupertinoIcons.play_fill,
-            tooltip: playing ? 'Pause' : 'Play',
+            tooltip: playing ? tr('Pause') : tr('Play'),
             color: Colors.white,
             iconSize: play,
             padding: EdgeInsets.all((68 - play) / 2),
@@ -59,7 +64,7 @@ class MornyeTransport extends StatelessWidget {
           ),
           MornyePlaybackButton(
             icon: CupertinoIcons.forward_fill,
-            tooltip: 'Next',
+            tooltip: tr('Next'),
             color: Colors.white,
             onPressed: onNext,
           ),
@@ -76,11 +81,19 @@ class MornyeVolumeRow extends StatefulWidget {
     super.key,
     required this.volume,
     required this.onChanged,
+    this.label,
+    this.loudFrom,
+    this.confirmLoud,
   });
 
   /// From 0 to 1, or null while it isn't known.
   final double? volume;
   final Future<void> Function(double volume) onChanged;
+  final String? label;
+
+  /// Going over this from below asks [confirmLoud] first; null never asks.
+  final double? loudFrom;
+  final Future<bool> Function()? confirmLoud;
 
   @override
   State<MornyeVolumeRow> createState() => _MornyeVolumeRowState();
@@ -91,6 +104,24 @@ class _MornyeVolumeRowState extends State<MornyeVolumeRow> {
   double? _pending;
   bool _dragging = false;
   bool _writing = false;
+  final _loud = LoudVolumeGuard();
+
+  /// Sets [value] as far as it may go without asking.
+  void _request(double value) {
+    final step = _loud.request(
+      from: _preview ?? widget.volume ?? value,
+      to: value,
+      level: widget.loudFrom,
+    );
+    _set(step.value);
+    if (step.ask) unawaited(_confirm());
+  }
+
+  Future<void> _confirm() async {
+    final confirmed = await widget.confirmLoud?.call() ?? true;
+    final target = _loud.answer(confirmed: confirmed);
+    if (target != null && mounted) _set(target);
+  }
 
   void _set(double value) {
     setState(() => _preview = value);
@@ -125,26 +156,30 @@ class _MornyeVolumeRowState extends State<MornyeVolumeRow> {
           padding: const EdgeInsets.symmetric(horizontal: 28),
           child: Row(
             children: [
-              Icon(CupertinoIcons.speaker_fill, size: 16, color: faint),
+              LookIcon(CupertinoIcons.speaker_fill, size: 16, color: faint),
               const SizedBox(width: 10),
               Expanded(
                 child: Semantics(
-                  label: 'Volume',
+                  label: widget.label ?? tr('Volume'),
                   child: MornyePlayerSlider(
                     value: value,
                     activeColor: Colors.white.withValues(alpha: 0.70),
                     inactiveColor: Colors.white.withValues(alpha: 0.12),
-                    onChangeStart: (_) => _dragging = true,
-                    onChanged: _set,
+                    onChangeStart: (_) {
+                      _dragging = true;
+                      _loud.startGesture();
+                    },
+                    onChanged: _request,
                     onChangeEnd: (value) {
                       _dragging = false;
-                      _set(value);
+                      // While asking, the guard already holds the finger's.
+                      if (!_loud.asking) _request(value);
                     },
                   ),
                 ),
               ),
               const SizedBox(width: 10),
-              Icon(CupertinoIcons.speaker_3_fill, size: 16, color: faint),
+              LookIcon(CupertinoIcons.speaker_3_fill, size: 16, color: faint),
             ],
           ),
         ),
@@ -178,7 +213,7 @@ class MornyeFooterButton extends StatelessWidget {
       disabledForegroundColor: Colors.white38,
       backgroundColor: Colors.white.withValues(alpha: selected ? 0.16 : 0),
     ),
-    icon: Icon(icon, size: 24),
+    icon: LookIcon(icon, size: 24),
     onPressed: onPressed,
   );
 }

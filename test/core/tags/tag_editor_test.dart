@@ -38,6 +38,8 @@ void main() {
     TagField.lyrics: 'One line\nand another',
     TagField.trackGain: '-6.50 dB',
     TagField.trackPeak: '0.988000',
+    TagField.mood: 'Dreamy',
+    TagField.bpm: '96',
   };
 
   final files = {
@@ -88,6 +90,16 @@ void main() {
       expect(_holds(written, cover), isFalse);
     });
   }
+
+  test('an album says how many tracks and discs it has', () {
+    for (final (file, bytes) in files.values) {
+      final source = save(file, bytes);
+      final target = p.join(folder.path, 'new_$file');
+      const numbers = {TagField.trackNumber: '7/12', TagField.discNumber: '2/3'};
+      writeTagsTo(source, target, const TagEdit(fields: numbers));
+      expect(readAlbumTotals(target), (tracks: 12, discs: 3), reason: file);
+    }
+  });
 
   for (final name in ['m4a', 'm4a with its index first']) {
     test('$name: the index still points at the sound', () {
@@ -164,6 +176,26 @@ void main() {
       const TagEdit(fields: {TagField.trackNumber: '4'}),
     );
     expect(readTagFields(target)[TagField.trackNumber], '4/12');
+  });
+
+  test('a total that comes with a number is written where there was none', () {
+    for (final MapEntry(:key, value: (file, bytes)) in files.entries) {
+      String edited(String path, String number) {
+        final target = p.join(folder.path, '${number.length}_$file');
+        writeTagsTo(
+          path,
+          target,
+          TagEdit(fields: {TagField.trackNumber: number}),
+        );
+        return target;
+      }
+
+      final none = edited(save(file, bytes), '');
+      final first = edited(none, '4/9');
+      expect(readTagFields(first)[TagField.trackNumber], '4/9', reason: key);
+      final second = edited(first, '5/123');
+      expect(readTagFields(second)[TagField.trackNumber], '5/9', reason: key);
+    }
   });
 
   test('other files are refused and damaged ones too', () {

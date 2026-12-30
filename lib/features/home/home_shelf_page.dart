@@ -1,9 +1,12 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../core/theme/mornye_text_theme.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/noc_backdrop.dart';
+import '../../core/widgets/song_artwork.dart';
 import '../../data/models/track.dart';
 import '../library/track_menu.dart';
 import '../playback/online_plays.dart';
@@ -67,20 +70,20 @@ class HomeShelfPage extends StatelessWidget {
                   ),
                 ],
               ),
-              Positioned(
+              PositionedDirectional(
                 top: inset.top + 8,
-                left: homeInset,
+                start: homeInset,
                 child: HomeRoundButton(
-                  Icons.arrow_back_ios_new_rounded,
-                  label: 'Back',
+                  CupertinoIcons.back,
+                  label: tr('Back'),
                   onTap: () => Navigator.of(context).maybePop(),
                   blurBackdrop: true,
                 ),
               ),
               if (actions.isNotEmpty)
-                Positioned(
+                PositionedDirectional(
                   top: inset.top + 8,
-                  right: homeInset,
+                  end: homeInset,
                   child: Row(spacing: 12, children: actions),
                 ),
             ],
@@ -174,7 +177,7 @@ class TopPicksPage extends ConsumerWidget {
     }
 
     return HomeShelfPage(
-      title: 'Top Picks for You',
+      title: tr('Top Picks for You'),
       slivers: [
         if (mixes.isNotEmpty) ...group('Made for You', mixes),
         if (albums.isNotEmpty) ...group('From your Library', albums),
@@ -209,6 +212,7 @@ class RecentlyPlayedTile extends ConsumerWidget {
     ];
     return HomeShelfTile(
       artPath: track.artPath,
+      cover: SongArtwork(track, size: size, radius: homeCoverRadius),
       title: track.title,
       subtitle: track.displayArtist,
       size: size,
@@ -240,7 +244,7 @@ class RecentlyPlayedPage extends ConsumerWidget {
     );
     final scale = MediaQuery.textScalerOf(context).scale(1);
     return HomeShelfPage(
-      title: 'Recently Played',
+      title: tr('Recently Played'),
       slivers: [
         _ShelfGrid(
           itemCount: tracks.length,

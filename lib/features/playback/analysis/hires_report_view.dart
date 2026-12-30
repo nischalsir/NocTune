@@ -9,6 +9,8 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/noc_theme.dart';
+import '../../../core/tr.dart';
+import '../../../third_party/mornye/material/look_icon.dart';
 import 'hires_report.dart';
 
 /// The report of a whole-file inspection: the outcome, the spectrum it was
@@ -33,13 +35,18 @@ class HiResReportView extends StatelessWidget {
         if (report.spectrumDb.length > 1) ...[
           const SizedBox(height: 16),
           Text(
-            'Average spectrum',
+            tr('Average spectrum'),
             style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
           ),
           const SizedBox(height: 6),
           Semantics(
-            label:
-                'Average spectrum, content up to ${(result.cutoffFrequencyHz / 1000).toStringAsFixed(1)} kHz',
+            label: tr(
+              'Average spectrum, content up to {cutoffFrequencyHz} kHz',
+              {
+                'cutoffFrequencyHz': (result.cutoffFrequencyHz / 1000)
+                    .toStringAsFixed(1),
+              },
+            ),
             child: SizedBox(
               height: 132,
               width: double.infinity,
@@ -136,7 +143,7 @@ class HiResLevelIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Icon(
+    return LookIcon(
       iconOf(level),
       color: colorOf(Theme.of(context).colorScheme, level),
       size: size,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 
 import '../../data/repositories/library_repository.dart';
+import 'online_plays.dart' show isOnlineTrack;
 import 'playback_mapping.dart';
 
 /// Keeps the library's listening data in step with playback: play counts,
@@ -48,7 +49,8 @@ class PlayHistoryRecorder {
   int? _resumedId;
   int? _lengthUnknownId;
 
-  /// The song from the internet that is current, until its play is counted.
+  /// The song from the internet that is current, and its item until its play
+  /// is counted.
   MediaItem? _onlineItem;
   String? _onlineSong;
 
@@ -64,24 +66,28 @@ class PlayHistoryRecorder {
 
   void _onItem(MediaItem? item) {
     final id = item?.extras?[kTrackIdExtra] as int?;
+    final song = switch (item) {
+      final item? when id == null && isOnlineTrack(mediaItemToTrack(item)) =>
+        item.extras?[kFolderExtra] as String?,
+      _ => null,
+    };
+    if (id != _currentId || song != _onlineSong) _saveListened();
+    if (song != _onlineSong) {
+      _onlineSong = song;
+      _onlineItem = song == null ? null : item;
+    }
     if (id != _currentId) {
-      _saveListened();
       _currentId = id;
       // Loading the same track again later counts as another play.
       _countedId = id != null && id == _resumedId ? id : null;
       if (id != null) _resumedId = null;
       _lengthUnknownId = item?.duration == null ? id : null;
-      _startListening();
     }
+    _startListening();
     final duration = item?.duration;
     if (id != null && id == _lengthUnknownId && duration != null) {
       _lengthUnknownId = null;
       _repository.setDuration(id, duration);
-    }
-    final song = id != null ? null : item?.extras?[kFolderExtra] as String?;
-    if (song != _onlineSong) {
-      _onlineSong = song;
-      _onlineItem = song == null ? null : item;
     }
     _recordPlay();
   }
@@ -92,7 +98,9 @@ class PlayHistoryRecorder {
     final online = _onlineItem;
     if (_playing && online != null && _recording()) {
       _onlineItem = null;
-      _onOnlinePlay?.call(online, _now());
+      final at = _now();
+      _repository.recordOnlinePlay(mediaItemToTrack(online), at);
+      _onOnlinePlay?.call(online, at);
     }
     final id = _currentId;
     if (!_playing || id == null || id == _countedId || !_recording()) return;
@@ -101,17 +109,21 @@ class PlayHistoryRecorder {
   }
 
   void _startListening() {
-    if (_playing && _currentId != null) _listeningSince ??= _now();
+    if (_playing && (_currentId ?? _onlineSong) != null) {
+      _listeningSince ??= _now();
+    }
   }
 
   // Called on pause, skip or track change, so only the time that was
   // actually listened to is added, and each stretch only once.
   void _saveListened() {
-    final id = _currentId;
     final listened = unsaved;
     _listeningSince = null;
-    if (id != null && listened > Duration.zero && _recording()) {
+    if (listened <= Duration.zero || !_recording()) return;
+    if (_currentId case final id?) {
       _repository.addListenedTime(id, listened);
+    } else if (_onlineSong case final song?) {
+      _repository.addOnlineListenedTime(song, listened);
     }
   }
 

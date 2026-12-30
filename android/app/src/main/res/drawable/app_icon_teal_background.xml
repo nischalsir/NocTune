@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by tool/generate_app_icon.dart. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <gradient
+                android:angle="315"
+                android:endColor="#FF040A0B"
+                android:startColor="#FF112A30" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <gradient
+                android:centerX="0.95"
+                android:centerY="0.95"
+                android:endColor="#0040C8E0"
+                android:gradientRadius="90%"
+                android:startColor="#5740C8E0"
+                android:type="radial" />
+        </shape>
+    </item>
+</layer-list>

@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../data/models/playlist.dart' show OnlinePlay;
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
 import '../../third_party/mornye/rewind/rewind_history.dart';
@@ -18,6 +19,7 @@ List<ListeningDayRow> listeningDayRows({
   required Iterable<({int trackId, DateTime at})> log,
   required Iterable<Track> library,
   required Map<int, Duration> perPlay,
+  Iterable<OnlinePlay> online = const [],
 }) {
   // A play is only counted after a while, so less than that is an average
   // over plays from before time was kept.
@@ -51,10 +53,31 @@ List<ListeningDayRow> listeningDayRows({
       time.inMilliseconds,
     );
   }();
+  // A song from the internet has no id in the library. It gets one below
+  // zero, which leads to no song there.
+  final songs = <String, ListeningTrack>{};
+  final streamed = <(String, String), (int, int)>{};
+  for (final play in online) {
+    if (play.listened <= Duration.zero) continue;
+    songs[play.song] = ListeningTrack(
+      key: songs[play.song]?.key ?? -1 - songs.length,
+      title: play.title,
+      artist: play.artist ?? '',
+      album: play.album ?? '',
+      artwork: play.cover,
+      online: play.song,
+    );
+    final day = (listeningDay(play.at), play.song);
+    final (time, count) = streamed[day] ?? (0, 0);
+    streamed[day] = (time + play.listened.inMilliseconds, count + 1);
+  }
   return [
     for (final MapEntry(key: (day, id), value: count) in plays.entries)
       if (read(id) case (final track, final time) when time > 0)
         ListeningDayRow(day, track, time * count, count),
+    for (final MapEntry(key: (day, song), value: (time, count))
+        in streamed.entries)
+      ListeningDayRow(day, songs[song]!, time, count),
   ]..sort((a, b) => a.day.compareTo(b.day));
 }
 
@@ -66,6 +89,7 @@ Future<List<ListeningDayRow>> _readDays(LibraryRepository repository) async =>
       ),
       library: await repository.tracks(),
       perPlay: await repository.listenedPerPlay(),
+      online: await repository.onlinePlays(),
     );
 
 /// Every day of listening so far. It is read once, not after each song, and

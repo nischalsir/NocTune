@@ -3,8 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See lib/third_party/mornye/LICENSE. Changed for NocTune:
-// works on NocTune's queue and library, only after the library's own songs,
-// and has no randomness setting.
+// works on NocTune's queue and library, only after the library's own songs.
 
 import 'dart:async';
 import 'dart:math';
@@ -130,6 +129,7 @@ class Autoplay {
     }
     Future<List<MixSong>> rank(Iterable<Track> tracks) async {
       final candidates = [for (final track in tracks) songOfTrack(track)];
+      final variety = handler.options.value.autoplayRandomness;
       return await learning?.pick(
             session: session,
             candidates: candidates,
@@ -137,6 +137,7 @@ class Autoplay {
             dismissed: handler.dismissedAutoplay,
             random: _random,
             limit: limit,
+            variety: variety,
           ) ??
           rankAutoplayTracks(
             session: session,
@@ -145,6 +146,7 @@ class Autoplay {
             random: _random,
             limit: limit,
             extra: (song) => plays[song.source] ?? 0,
+            variety: variety,
           );
     }
 

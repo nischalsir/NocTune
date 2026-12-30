@@ -6,6 +6,7 @@ import '../../app/providers.dart';
 import '../../core/audio_format.dart';
 import '../../core/loudness_tags.dart';
 import '../../core/tags/tag_editor.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../data/models/track.dart';
@@ -32,27 +33,27 @@ Future<void> showSongTools(
   final changeable = songs.where(SongFiles.canChange).toList();
   final chosen = await showSettingsChoices<_Tool>(
     context,
-    title: 'File tools',
+    title: tr('File tools'),
     choices: [
       if (changeable.isNotEmpty) ...[
-        const (
+        (
           value: _Tool.loudness,
           icon: CupertinoIcons.waveform,
-          title: 'Add loudness tags',
-          subtitle: 'Measures the sound and writes ReplayGain tags',
+          title: tr('Add loudness tags'),
+          subtitle: tr('Measures the sound and writes ReplayGain tags'),
         ),
-        const (
+        (
           value: _Tool.plain,
           icon: CupertinoIcons.minus_circle,
-          title: 'Remove loudness tags',
-          subtitle: 'Takes ReplayGain tags out again',
+          title: tr('Remove loudness tags'),
+          subtitle: tr('Takes ReplayGain tags out again'),
         ),
       ],
-      const (
+      (
         value: _Tool.convert,
         icon: CupertinoIcons.arrow_2_squarepath,
-        title: 'Convert',
-        subtitle: 'Saves a copy in another format',
+        title: tr('Convert'),
+        subtitle: tr('Saves a copy in another format'),
       ),
     ],
   );
@@ -67,7 +68,7 @@ Future<void> showSongTools(
 /// Works through [songs] one at a time under a dialog that says how far it
 /// is. [work] gets a way to be given up. Returns how many were done and why
 /// the first that failed did.
-Future<({int done, bool stopped, String? failure})> _runThrough(
+Future<({int done, bool stopped, String? failure})> runThroughSongs(
   BuildContext context, {
   required String title,
   required List<Track> songs,
@@ -89,7 +90,7 @@ Future<({int done, bool stopped, String? failure})> _runThrough(
           title: title,
           actions: [
             PillButton(
-              label: 'Stop',
+              label: tr('Stop'),
               onTap: () {
                 stopped = true;
                 giveUp?.call();
@@ -108,7 +109,13 @@ Future<({int done, bool stopped, String? failure})> _runThrough(
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  if (songs.length > 1) Text('${index + 1} of ${songs.length}'),
+                  if (songs.length > 1)
+                    Text(
+                      tr('{number} of {total}', {
+                        'number': index + 1,
+                        'total': songs.length,
+                      }),
+                    ),
                   const SizedBox(height: 12),
                   LinearProgressIndicator(
                     value: songs.length > 1 ? index / songs.length : null,
@@ -138,7 +145,9 @@ Future<({int done, bool stopped, String? failure})> _runThrough(
     } on AudioAnalysisException catch (error) {
       failure ??= '${song.title}: ${error.message}';
     } on UnsupportedAudioException {
-      failure ??= "${song.title}: NocTune can't decode this song.";
+      failure ??= tr("{song}: NocTune can't decode this song.", {
+        'song': song.title,
+      });
     }
   }
   if (!stopped && navigator.mounted) {
@@ -149,7 +158,7 @@ Future<({int done, bool stopped, String? failure})> _runThrough(
   return (done: done, stopped: stopped, failure: failure);
 }
 
-void _tell(ScaffoldMessengerState messenger, String text) {
+void tellAbout(ScaffoldMessengerState messenger, String text) {
   if (!messenger.mounted) return;
   messenger
     ..hideCurrentSnackBar()
@@ -158,7 +167,7 @@ void _tell(ScaffoldMessengerState messenger, String text) {
 
 /// Has the phone ask about [songs]. False, once said why, when they can't
 /// be changed.
-Future<bool> _mayChange(
+Future<bool> mayChangeSongs(
   ScaffoldMessengerState messenger,
   SongFiles files,
   List<Track> songs,
@@ -166,7 +175,7 @@ Future<bool> _mayChange(
   try {
     return await files.mayChange(songs);
   } on SongFileException catch (error) {
-    _tell(messenger, error.message);
+    tellAbout(messenger, error.message);
     return false;
   }
 }
@@ -184,28 +193,29 @@ Future<void> _addLoudness(
   final navigator = Navigator.of(context, rootNavigator: true);
   final sure = await confirmSetting(
     context,
-    title: 'Add loudness tags',
+    title: tr('Add loudness tags'),
     message: [
-      'NocTune measures ${songCount(songs.length)} and writes ReplayGain tags '
-          'into ${songs.length == 1 ? 'its file' : 'their files'}. The sound '
-          'itself stays as it is.',
+      tr(
+        '{count, plural, =1{NocTune measures 1 song and writes ReplayGain tags into its file. The sound itself stays as it is.} other{NocTune measures {count} songs and writes ReplayGain tags into their files. The sound itself stays as it is.}}',
+        {'count': songs.length},
+      ),
     ],
-    confirm: 'Add tags',
+    confirm: tr('Add tags'),
     destructive: false,
   );
-  if (!sure || !await _mayChange(messenger, files, songs)) return;
+  if (!sure || !await mayChangeSongs(messenger, files, songs)) return;
   if (!navigator.mounted) return;
 
   // Every song that was measured, by its place on the phone.
   final measured = <String, SongLoudness>{};
-  final result = await _runThrough(
+  final result = await runThroughSongs(
     navigator.context,
-    title: 'Measuring loudness',
+    title: tr('Measuring loudness'),
     songs: songs,
     work: (song) => AnalysisRequest(() async {
       final loudness = await analysis.measureLoudness(song);
       if (loudness == null) {
-        throw const SongFileException('There is only silence in it.');
+        throw SongFileException(tr('There is only silence in it.'));
       }
       await files.change(
         song,
@@ -244,9 +254,9 @@ Future<void> _addLoudness(
         edits[track.uri] = TagEdit(fields: albumGainTags(lufs, peak));
       }
     }
-    await _runThrough(
+    await runThroughSongs(
       navigator.context,
-      title: 'Writing album loudness',
+      title: tr('Writing album loudness'),
       songs: [
         for (final tracks in complete)
           for (final track in tracks)
@@ -256,15 +266,18 @@ Future<void> _addLoudness(
           AnalysisRequest(files.change(song, edits[song.uri]!), () {}),
     );
   }
-  _tell(
+  tellAbout(
     messenger,
     result.failure ??
-        'Loudness tags added to ${_share(result.done, songs.length)}',
+        tr('Loudness tags added to {share}', {
+          'share': _share(result.done, songs.length),
+        }),
   );
 }
 
-String _share(int done, int all) =>
-    done == all ? songCount(all) : '$done of ${songCount(all)}';
+String _share(int done, int all) => done == all
+    ? songCount(all)
+    : tr('{done} of {songs}', {'done': done, 'songs': songCount(all)});
 
 String _albumKey(Track track) =>
     '${track.album?.trim()}|${track.albumArtist?.trim() ?? track.folder}'
@@ -280,28 +293,33 @@ Future<void> _removeLoudness(
   final navigator = Navigator.of(context, rootNavigator: true);
   final sure = await confirmSetting(
     context,
-    title: 'Remove loudness tags?',
+    title: tr('Remove loudness tags?'),
     message: [
-      'ReplayGain tags are taken out of ${songCount(songs.length)}. The sound '
-          'itself stays as it is.',
+      tr(
+        'ReplayGain tags are taken out of {songCount}. The sound '
+        'itself stays as it is.',
+        {'songCount': songCount(songs.length)},
+      ),
     ],
-    confirm: 'Remove tags',
+    confirm: tr('Remove tags'),
   );
-  if (!sure || !await _mayChange(messenger, files, songs)) return;
+  if (!sure || !await mayChangeSongs(messenger, files, songs)) return;
   if (!navigator.mounted) return;
-  final result = await _runThrough(
+  final result = await runThroughSongs(
     navigator.context,
-    title: 'Removing loudness tags',
+    title: tr('Removing loudness tags'),
     songs: songs,
     work: (song) => AnalysisRequest(
       files.change(song, const TagEdit(fields: noGainTags)),
       () {},
     ),
   );
-  _tell(
+  tellAbout(
     messenger,
     result.failure ??
-        'Loudness tags removed from ${_share(result.done, songs.length)}',
+        tr('Loudness tags removed from {share}', {
+          'share': _share(result.done, songs.length),
+        }),
   );
 }
 
@@ -317,25 +335,25 @@ Future<void> _convert(
   final lossless = songs.every((song) => isLossless(song.codec));
   final chosen = await showSettingsChoices<({SongFormat format, int bitrate})>(
     context,
-    title: 'Convert to',
+    title: tr('Convert to'),
     choices: [
       if (lossless)
-        const (
+        (
           value: (format: SongFormat.flac, bitrate: 0),
           icon: CupertinoIcons.waveform,
-          title: 'FLAC',
-          subtitle: 'Lossless, up to 24-bit',
+          title: tr('FLAC'),
+          subtitle: tr('Lossless, up to 24-bit'),
         ),
-      for (final (kbps, note) in const [
-        (320, 'Highest quality'),
-        (256, 'High quality'),
-        (192, 'Good quality, smaller'),
-        (128, 'Smallest'),
+      for (final (kbps, note) in [
+        (320, tr('Highest quality')),
+        (256, tr('High quality')),
+        (192, tr('Good quality, smaller')),
+        (128, tr('Smallest')),
       ])
         (
           value: (format: SongFormat.aac, bitrate: kbps * 1000),
           icon: CupertinoIcons.music_note,
-          title: 'AAC $kbps kbps',
+          title: tr('AAC {kbps} kbps', {'kbps': kbps}),
           subtitle: note,
         ),
     ],
@@ -343,31 +361,40 @@ Future<void> _convert(
   if (chosen == null || !navigator.mounted) return;
   final sure = await confirmSetting(
     navigator.context,
-    title: 'Convert to ${chosen.format.label}?',
+    title: tr('Convert to {chosen}?', {'chosen': chosen.format.label}),
     message: [
-      'A copy of ${songCount(songs.length)} is saved in Music/NocTune and added '
-          'to your library. The original ${songs.length == 1 ? 'stays' : 'files stay'} '
-          'as ${songs.length == 1 ? 'it is' : 'they are'}.',
+      tr(
+        '{count, plural, =1{A copy of 1 song is saved in Music/NocTune and added to your library. The original stays as it is.} other{A copy of {count} songs is saved in Music/NocTune and added to your library. The original files stay as they are.}}',
+        {'count': songs.length},
+      ),
       if (!lossless)
-        'These songs are already compressed, so a copy sounds a little worse '
-            'and is not always smaller.',
+        tr(
+          'These songs are already compressed, so a copy sounds a little worse '
+          'and is not always smaller.',
+        ),
     ],
-    confirm: 'Convert',
+    confirm: tr('Convert'),
     destructive: false,
   );
   if (!sure || !navigator.mounted) return;
-  final result = await _runThrough(
+  final result = await runThroughSongs(
     navigator.context,
-    title: 'Converting to ${chosen.format.label}',
+    title: tr('Converting to {chosen}', {'chosen': chosen.format.label}),
     songs: songs,
     work: (song) =>
         files.convert(song, format: chosen.format, bitrate: chosen.bitrate),
   );
   if (result.done == 0 && result.failure == null) return;
-  _tell(
+  tellAbout(
     messenger,
     result.failure ??
-        'Converted ${_share(result.done, songs.length)} to '
-            '${chosen.format.label}',
+        tr(
+          'Converted {share} to '
+          '{chosen}',
+          {
+            'share': _share(result.done, songs.length),
+            'chosen': chosen.format.label,
+          },
+        ),
   );
 }

@@ -43,7 +43,8 @@ class PlaybackSession {
     ];
     // Tracks removed from the library since last time simply drop out.
     final tracks = await _repository.tracksByIds(ids);
-    if (tracks.isNotEmpty) {
+    // A song picked while the app was still starting stays.
+    if (tracks.isNotEmpty && _handler.queue.value.isEmpty) {
       final current = tracks.indexWhere(
         (track) => track.id == _prefs.getInt(_trackKey),
       );
@@ -88,12 +89,17 @@ class PlaybackSession {
     _prefs.setInt(_positionKey, 0);
   }
 
+  // Told of several times a second while a song loads, so only what changed is
+  // written.
   void _onState(PlaybackState state) {
-    _prefs.setString(_repeatKey, state.repeatMode.name);
-    _prefs.setBool(
-      _shuffleKey,
-      state.shuffleMode != AudioServiceShuffleMode.none,
-    );
+    final repeat = state.repeatMode.name;
+    if (repeat != _prefs.getString(_repeatKey)) {
+      _prefs.setString(_repeatKey, repeat);
+    }
+    final shuffle = state.shuffleMode != AudioServiceShuffleMode.none;
+    if (shuffle != _prefs.getBool(_shuffleKey)) {
+      _prefs.setBool(_shuffleKey, shuffle);
+    }
     // Pausing is the moment the position most needs to be exact.
     if (_wasPlaying && !state.playing) _savePosition();
     _wasPlaying = state.playing;

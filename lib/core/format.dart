@@ -1,3 +1,5 @@
+import 'tr.dart';
+
 /// Formats a position or track length as `m:ss`, or `h:mm:ss` past an hour.
 String formatDuration(Duration duration) {
   final hours = duration.inHours;
@@ -11,8 +13,8 @@ String formatDuration(Duration duration) {
 String formatLongDuration(Duration duration) {
   final hours = duration.inHours;
   final minutes = duration.inMinutes.remainder(60);
-  if (hours == 0) return '$minutes min';
-  return '$hours h $minutes min';
+  if (hours == 0) return tr('{minutes} min', {'minutes': minutes});
+  return tr('{hours} h {minutes} min', {'hours': hours, 'minutes': minutes});
 }
 
 /// Formats a whole number with thousands separators, e.g. `19,588`.

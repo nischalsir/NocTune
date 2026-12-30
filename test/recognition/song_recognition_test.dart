@@ -203,7 +203,10 @@ void main() {
       ),
     );
     await tester.tap(find.text('Open'));
-    await tester.pump();
+    // The page's entrance leaves out its first frames, however long.
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 17));
+    }
     await tester.pump(const Duration(seconds: 1));
     await hear(tester, 4);
 

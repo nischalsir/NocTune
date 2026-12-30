@@ -12,9 +12,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 
+import '../../core/theme/app_look.dart';
+import '../mornye/glass_press.dart';
+import '../mornye/material/floating_navigation_bar.dart';
+import '../mornye/material/library_pill.dart';
+import '../mornye/material/look_icon.dart';
+import '../mornye/material/segmented_choice.dart';
+import '../mornye/selection_pill.dart';
 import 'runtime_profile_provider.dart';
 import 'mornye_theme.dart';
-import 'mornye_selection_pill.dart';
 import 'mornye_liquid_backdrop.dart';
 import 'animated_badge.dart';
 
@@ -32,30 +38,51 @@ class MornyeSegmentedControl extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (context.isMaterialLook) {
+      return MaterialSegmentedChoice(
+        labels: labels,
+        selectedIndex: selectedIndex,
+        onChanged: onChanged,
+      );
+    }
     final theme = Theme.of(context);
-    final height = MediaQuery.textScalerOf(context).scale(15) + 36;
+    // At least 56, so each choice keeps a 48 dp target inside the pill inset.
+    final height = (MediaQuery.textScalerOf(context).scale(15) + 36).clamp(
+      56.0,
+      double.infinity,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: SizedBox(
         height: height,
-        child: MornyeGlass.navigation(
-          blurEnabled: ref.watch(mornyeBlurEnabledProvider),
+        child: MornyeGlassPress(
           radius: height / 2,
-          child: MornyeSelectionPill(
-            liquidInteraction:
-                ref.watch(mornyeLiquidGlassProvider) &&
-                MornyeTheme.glassClarityOf(context) > 0.2,
-            labels: labels,
-            selectedIndex: selectedIndex,
-            onChanged: onChanged,
-            itemBuilder: (context, index, selected) => Center(
-              child: Text(
-                labels[index],
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurface,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+          child: MornyeGlass.navigation(
+            blurEnabled: ref.watch(mornyeBlurEnabledProvider),
+            radius: height / 2,
+            // A settings card is plain behind it: nothing there to blur.
+            samplesBackdrop: false,
+            child: MornyeSelectionPill(
+              // The lens is small and only there while the pill moves.
+              liquidInteraction: true,
+              contrastBlocked: ref.watch(
+                mornyeGlassContrastBlockedProvider(
+                  MediaQuery.highContrastOf(context),
+                ),
+              ),
+              outlines: ref.watch(mornyeGlassOutlinesProvider),
+              labels: labels,
+              selectedIndex: selectedIndex,
+              onChanged: onChanged,
+              itemBuilder: (context, index, selected) => Center(
+                child: Text(
+                  labels[index],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurface,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
                 ),
               ),
             ),
@@ -112,6 +139,17 @@ class MornyeGlassPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (context.isMaterialLook) {
+      return Material(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        clipBehavior: Clip.antiAlias,
+        borderRadius: BorderRadius.vertical(
+          top: firstInGroup ? Radius.circular(radius) : Radius.zero,
+          bottom: lastInGroup ? Radius.circular(radius) : Radius.zero,
+        ),
+        child: child,
+      );
+    }
     final glass = MornyeGlass.navigation(
       radius: radius,
       firstInGroup: firstInGroup,
@@ -195,6 +233,19 @@ class MornyeGlass extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (context.isMaterialLook) {
+      return FloatingChromeSurface(
+        borderRadius: BorderRadius.vertical(
+          top: firstInGroup ? Radius.circular(radius) : Radius.zero,
+          bottom: lastInGroup ? Radius.circular(radius) : Radius.zero,
+        ),
+        blur:
+            blurEnabled &&
+            samplesBackdrop &&
+            ref.watch(mornyeGlassLevelProvider) != MornyeGlassLevel.flat,
+        child: child,
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
     final clarity = MornyeTheme.glassClarityOf(context);
     final level = ref.watch(mornyeGlassLevelProvider);
@@ -202,7 +253,12 @@ class MornyeGlass extends ConsumerWidget {
         blurEnabled &&
         level != MornyeGlassLevel.flat &&
         clarity > 0 &&
-        !MediaQuery.highContrastOf(context);
+        !ref.watch(
+          mornyeGlassContrastBlockedProvider(
+            MediaQuery.highContrastOf(context),
+          ),
+        );
+    final outlines = ref.watch(mornyeGlassOutlinesProvider);
     final dark = scheme.brightness == Brightness.dark;
     final shape = BorderRadius.vertical(
       top: firstInGroup ? Radius.circular(radius) : Radius.zero,
@@ -301,13 +357,15 @@ class MornyeGlass extends ConsumerWidget {
             : null,
       ),
       child: CustomPaint(
-        foregroundPainter: _MornyeGlassRim(
-          shape: shape,
-          firstInGroup: firstInGroup,
-          lastInGroup: lastInGroup,
-          illuminated: translucent && (!useLens || highlightBorder),
-          emphasized: highlightBorder,
-        ),
+        foregroundPainter: outlines
+            ? _MornyeGlassRim(
+                shape: shape,
+                firstInGroup: firstInGroup,
+                lastInGroup: lastInGroup,
+                illuminated: translucent && (!useLens || highlightBorder),
+                emphasized: highlightBorder,
+              )
+            : null,
         child: ClipRRect(
           borderRadius: shape,
           child: useLens
@@ -316,6 +374,7 @@ class MornyeGlass extends ConsumerWidget {
                   clarity: clarity,
                   blurSigma: _blurSigmas[filterIndex],
                   refractionDepth: refractionDepth,
+                  outlines: outlines,
                   child: surface,
                 )
               : sampleBackdrop
@@ -434,6 +493,14 @@ class MornyeFilterChip extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (onTap case final onTap? when context.isMaterialLook) {
+      return LibraryPill(
+        label: label,
+        selection: selected ? 1 : 0,
+        selected: selected,
+        onTap: onTap,
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
     final content = Semantics(
       button: true,
@@ -455,7 +522,7 @@ class MornyeFilterChip extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (icon != null) ...[
-                  Icon(icon, size: 18, color: scheme.primary),
+                  LookIcon(icon, size: 18, color: scheme.primary),
                   const SizedBox(width: 8),
                 ],
                 Text(
@@ -498,7 +565,7 @@ class MornyeNavigationIcon extends StatelessWidget {
     child: Badge(
       isLabelVisible: badgeCount > 0,
       label: Text('$badgeCount'),
-      child: MornyeSelectionForeground(child: Icon(icon)),
+      child: MornyeSelectionForeground(child: LookIcon(icon)),
     ),
   );
 }
@@ -511,6 +578,7 @@ class MornyeTabBar extends StatelessWidget {
     required this.onSelected,
     required this.blurEnabled,
     this.liquidGlass = true,
+    this.refracts = true,
     this.hiddenIconIndices = const {},
     this.contentOpacity = const AlwaysStoppedAnimation(1),
   });
@@ -520,6 +588,9 @@ class MornyeTabBar extends StatelessWidget {
   final ValueChanged<int> onSelected;
   final bool blurEnabled;
   final bool liquidGlass;
+
+  /// Whether the capsule bends what is behind it, rather than only blur it.
+  final bool refracts;
   final Set<int> hiddenIconIndices;
 
   /// Fade only the foreground so the backdrop can keep sampling the page.
@@ -534,8 +605,7 @@ class MornyeTabBar extends StatelessWidget {
       blurEnabled &&
       liquidGlass &&
       MornyeTheme.glassClarityOf(context) > 0 &&
-      !MediaQuery.disableAnimationsOf(context) &&
-      !MediaQuery.highContrastOf(context);
+      !MediaQuery.disableAnimationsOf(context);
 
   /// NocTune: the bar on glass. The frosted capsule is a sibling beneath the
   /// package's tab bar, not its ancestor, so the travelling lens refracts
@@ -543,6 +613,10 @@ class MornyeTabBar extends StatelessWidget {
   Widget _glassTabs(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final labelStyle = Theme.of(context).textTheme.labelSmall;
+    // The package's bar only counts from the left. Where the language reads
+    // from the right it is given the tabs the other way round.
+    final reversed = Directionality.of(context) == TextDirection.rtl;
+    int place(int index) => reversed ? destinations.length - 1 - index : index;
     return LayoutBuilder(
       builder: (context, constraints) => SizedBox(
         // Room above and below the capsule for the lens to lift and stretch
@@ -564,6 +638,7 @@ class MornyeTabBar extends StatelessWidget {
                   strongTint: true,
                   tintOpacity: MornyeTheme.navigationOpacity(context),
                   refractionDepth: 0.45,
+                  refracts: refracts,
                   child: const SizedBox.expand(),
                 ),
               ),
@@ -572,88 +647,94 @@ class MornyeTabBar extends StatelessWidget {
                 // capsule keeps sampling the page while the bar folds.
                 child: FadeTransition(
                   opacity: contentOpacity,
-                  child: _TapOnOpenTab(
-                    inset: 6,
-                    count: destinations.length,
-                    selectedIndex: selectedIndex,
-                    onTap: onSelected,
-                    child: LiquidGlassTabBar.withImpeller(
-                      width: constraints.maxWidth,
-                      height: 64,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      selectedIndex: selectedIndex,
-                      onChanged: onSelected,
-                      style: LiquidGlassTabBar.defaultStyle.copyWith(
-                        // The capsule beneath supplies the rim, tint and blur;
-                        // this one stays clear so the lens has icons to bend.
-                        shape:
-                            const LiquidGlassShape.continuousRoundedRectangle(
-                              cornerRadius: 32,
-                              borderWidth: 0,
-                              lightIntensity: 0,
-                            ),
-                        appearance: const LiquidGlassAppearance(),
-                        refraction: const LiquidGlassRefraction(
-                          distortion: 0,
-                          chromaticAberration: 0,
-                        ),
-                      ),
-                      itemStyle: LiquidGlassTabItemStyle(
-                        selectedColor: scheme.primary,
-                        unselectedColor: scheme.onSurface,
-                        iconSize: 25,
-                        labelFontSize: 11,
-                        selectedFontWeight: FontWeight.w600,
-                        unselectedFontWeight: FontWeight.w600,
-                        iconLabelGap: 2,
-                      ),
-                      pillStyle: LiquidGlassTabPillStyle(
-                        mode: LiquidGlassPillMode.impellerOnly,
-                        color: scheme.onSurface.withValues(
-                          alpha: scheme.brightness == Brightness.dark
-                              ? 0.12
-                              : 0.08,
-                        ),
-                        animated: true,
-                        // One lens: the package's second, magnifying one
-                        // under it is left out.
-                        magnifierPill: const LiquidGlassTabMagnifierPillStyle(
-                          enabled: false,
-                        ),
-                      ),
-                      itemPadding: 6,
-                      items: [
-                        for (final (index, destination) in destinations.indexed)
-                          LiquidGlassTabBarItem(
-                            label: destination.label,
-                            iconBuilder: (context, glyph) => Opacity(
-                              opacity: hiddenIconIndices.contains(index)
-                                  ? 0
-                                  : 1,
-                              child: IconTheme(
-                                data: IconThemeData(
-                                  size: glyph.size,
-                                  color: glyph.color,
-                                ),
-                                child: destination.icon,
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: _TapOnOpenTab(
+                      inset: 6,
+                      count: destinations.length,
+                      selectedIndex: place(selectedIndex),
+                      onTap: (index) => onSelected(place(index)),
+                      child: LiquidGlassTabBar.withImpeller(
+                        width: constraints.maxWidth,
+                        height: 64,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        selectedIndex: place(selectedIndex),
+                        onChanged: (index) => onSelected(place(index)),
+                        style: LiquidGlassTabBar.defaultStyle.copyWith(
+                          // The capsule beneath supplies the rim, tint and blur;
+                          // this one stays clear so the lens has icons to bend.
+                          shape:
+                              const LiquidGlassShape.continuousRoundedRectangle(
+                                cornerRadius: 32,
+                                borderWidth: 0,
+                                lightIntensity: 0,
                               ),
-                            ),
-                            labelBuilder: (context, label) => Text(
-                              destination.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              // The capsule's height is fixed, so the labels
-                              // stop growing where they would no longer fit.
-                              textScaler: MediaQuery.textScalerOf(context)
-                                  .clamp(maxScaleFactor: 1.5),
-                              style: labelStyle?.copyWith(
-                                fontSize: label.fontSize,
-                                fontWeight: FontWeight.w600,
-                                color: label.color,
-                              ),
-                            ),
+                          appearance: const LiquidGlassAppearance(),
+                          refraction: const LiquidGlassRefraction(
+                            distortion: 0,
+                            chromaticAberration: 0,
                           ),
-                      ],
+                        ),
+                        itemStyle: LiquidGlassTabItemStyle(
+                          selectedColor: scheme.primary,
+                          unselectedColor: scheme.onSurface,
+                          iconSize: 25,
+                          labelFontSize: 11,
+                          selectedFontWeight: FontWeight.w600,
+                          unselectedFontWeight: FontWeight.w600,
+                          iconLabelGap: 2,
+                        ),
+                        pillStyle: LiquidGlassTabPillStyle(
+                          mode: LiquidGlassPillMode.impellerOnly,
+                          color: scheme.onSurface.withValues(
+                            alpha: scheme.brightness == Brightness.dark
+                                ? 0.12
+                                : 0.08,
+                          ),
+                          animated: true,
+                          // One lens: the package's second, magnifying one
+                          // under it is left out.
+                          magnifierPill: const LiquidGlassTabMagnifierPillStyle(
+                            enabled: false,
+                          ),
+                        ),
+                        itemPadding: 6,
+                        items: [
+                          for (final (index, destination)
+                              in reversed
+                                  ? destinations.indexed.toList().reversed
+                                  : destinations.indexed)
+                            LiquidGlassTabBarItem(
+                              label: destination.label,
+                              iconBuilder: (context, glyph) => Opacity(
+                                opacity: hiddenIconIndices.contains(index)
+                                    ? 0
+                                    : 1,
+                                child: IconTheme(
+                                  data: IconThemeData(
+                                    size: glyph.size,
+                                    color: glyph.color,
+                                  ),
+                                  child: destination.icon,
+                                ),
+                              ),
+                              labelBuilder: (context, label) => Text(
+                                destination.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                // The capsule's height is fixed, so the labels
+                                // stop growing where they would no longer fit.
+                                textScaler: MediaQuery.textScalerOf(context)
+                                    .clamp(maxScaleFactor: 1.5),
+                                style: labelStyle?.copyWith(
+                                  fontSize: label.fontSize,
+                                  fontWeight: FontWeight.w600,
+                                  color: label.color,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -678,6 +759,7 @@ class MornyeTabBar extends StatelessWidget {
     // Without glass: a flat capsule whose flat pill slides between tabs.
     return MornyeSelectionPill(
       selectionColor: scheme.primary,
+      liquidInteraction: !MediaQuery.highContrastOf(context),
       maskItemForeground: false,
       labels: [for (final destination in destinations) destination.label],
       selectedIndex: selectedIndex,
@@ -697,6 +779,7 @@ class MornyeTabBar extends StatelessWidget {
                 strongTint: true,
                 tintOpacity: MornyeTheme.navigationOpacity(context),
                 refractionDepth: 0.45 + 0.15 * progress,
+                refracts: refracts,
                 child: const SizedBox.expand(),
               ),
             ),

@@ -81,4 +81,6 @@ flutter {
 
 dependencies {
     implementation("org.mozilla:rhino:1.7.15")
+    // Progress in the status bar, from Android 16 on.
+    implementation("androidx.core:core:1.18.0")
 }

@@ -8,10 +8,18 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/theme/app_look.dart';
 import '../../core/theme/cover_accent.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../third_party/mornye/drag_region.dart';
 import '../../third_party/mornye/glass_press.dart';
+import '../../third_party/mornye/material/expressive_playback_transport.dart';
+import '../../third_party/mornye/material/floating_player_card.dart';
+import '../../third_party/mornye/material/look_icon.dart';
+import '../../third_party/mornye/material/mini_player_handoff.dart';
+import '../../third_party/mornye/material/player_artwork_theme.dart';
+import '../../third_party/mornye/material/player_morph.dart';
 import '../../third_party/mornye/motion.dart';
 import '../../third_party/mornye/overflow_marquee.dart';
 import '../../third_party/mornye/player_track_crossfade.dart';
@@ -72,8 +80,34 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
   /// The menu's card has taken the bar's place.
   final _lifted = ValueNotifier(false);
 
+  /// The song the Material card goes on showing as it leaves, once the queue
+  /// is cleared, and the song it showed last.
+  MediaItem? _leaving;
+  MediaItem? _lastShown;
+  bool _builtOnce = false;
+
+  /// Where a cover carried down from a Home card lands.
+  late final MiniPlayerCoverSlot _handoffSlot = (
+    bounds: () {
+      final box = miniPlayerCoverKey.currentContext?.findRenderObject();
+      return mounted && _leaving == null && box is RenderBox && box.hasSize
+          ? box.localToGlobal(Offset.zero) & box.size
+          : null;
+    },
+    radius: 10,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    context.isMaterialLook
+        ? MiniPlayerHandoff.attachSlot(this, _handoffSlot)
+        : MiniPlayerHandoff.detachSlot(this);
+  }
+
   @override
   void dispose() {
+    MiniPlayerHandoff.detachSlot(this);
     _preview?.remove();
     if (_pulled case final pulled?) Future.microtask(pulled.cancelDragUp);
     _open.dispose();
@@ -99,7 +133,7 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
     if (MediaQuery.disableAnimationsOf(context)) return;
     if (_pulled == null && _dragUp > 0) {
       final route = nowPlayingRoute();
-      if (!route.startDragUp(MediaQuery.sizeOf(context))) return;
+      if (!route.startDragUp(context)) return;
       _pulled = route;
       _open.value = 0;
       Overlay.of(context, rootOverlay: true).insert(
@@ -186,6 +220,11 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
         : handler.skipToPrevious();
   }
 
+  static final _coverAway = Listenable.merge([
+    playerCoverFlying,
+    MiniPlayerHandoff.coverAway,
+  ]);
+
   static bool _isLoading(PlaybackState? state) =>
       state?.processingState == AudioProcessingState.loading ||
       state?.processingState == AudioProcessingState.buffering;
@@ -199,7 +238,21 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
 
   @override
   Widget build(BuildContext context) {
-    final mediaItem = ref.watch(currentMediaItemProvider).value;
+    final live = ref.watch(currentMediaItemProvider).value;
+    final material = context.isMaterialLook;
+    // The Material card rises in with the first song and sinks away with the
+    // last one.
+    final arriving = _builtOnce && _lastShown == null;
+    if (live != null) {
+      _leaving = null;
+    } else if (_lastShown != null &&
+        material &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _leaving = _lastShown;
+    }
+    _builtOnce = true;
+    _lastShown = live;
+    final mediaItem = live ?? _leaving;
     if (mediaItem == null) return const SizedBox.shrink();
 
     final (isPlaying, isLoading) = ref.watch(
@@ -213,6 +266,7 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final compact = widget.compact;
+    final coverSize = material ? 44.0 : kMiniPlayerCover;
     // A moving title re-filters the glass around it, so it rests after this.
     const marqueeCycles = 2;
     final change = MediaQuery.disableAnimationsOf(context)
@@ -221,11 +275,17 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
 
     final cover = SizedBox.square(
       key: miniPlayerCoverKey,
-      dimension: kMiniPlayerCover,
-      child: ValueListenableBuilder<bool>(
-        valueListenable: playerCoverFlying,
-        builder: (context, flying, child) =>
-            Opacity(opacity: flying ? 0 : 1, child: child),
+      dimension: coverSize,
+      child: ListenableBuilder(
+        listenable: _coverAway,
+        builder: (context, child) => Opacity(
+          opacity:
+              playerCoverFlying.value ||
+                  material && MiniPlayerHandoff.coverAway.value
+              ? 0
+              : 1,
+          child: child,
+        ),
         // It fades over to the next track's.
         child: AnimatedSwitcher(
           duration: change.duration,
@@ -234,8 +294,8 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
           child: Artwork(
             key: ValueKey(mediaItem.artUri),
             path: artUriToPathOrUrl(mediaItem.artUri),
-            size: kMiniPlayerCover,
-            radius: 6,
+            size: coverSize,
+            radius: material ? 10 : 6,
           ),
         ),
       ),
@@ -257,9 +317,8 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
               revealOverflowOnly: true,
               child: Text(
                 item.title,
-                style: textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+                style: (material ? textTheme.bodyLarge : textTheme.titleSmall)
+                    ?.copyWith(fontWeight: FontWeight.w600),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -271,13 +330,17 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
               revealOverflowOnly: true,
               child: Text(
                 item.artist ?? '',
-                style: textTheme.bodySmall?.copyWith(
-                  color: Color.lerp(
-                    colorScheme.onSurfaceVariant,
-                    colorScheme.onSurface,
-                    colorScheme.brightness == Brightness.dark ? 0.7 : 0.6,
-                  ),
-                ),
+                style: material
+                    ? textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      )
+                    : textTheme.bodySmall?.copyWith(
+                        color: Color.lerp(
+                          colorScheme.onSurfaceVariant,
+                          colorScheme.onSurface,
+                          colorScheme.brightness == Brightness.dark ? 0.7 : 0.6,
+                        ),
+                      ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -303,54 +366,74 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
             if (mounted) _lifted.value = lifted;
           },
         ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: compact ? 52 : kMiniPlayerHeight,
-            ),
-            child: Row(
-              children: [
-                cover,
-                SizedBox(width: compact ? 8 : 12),
-                // A scrolling title only repaints the two lines.
-                Expanded(child: RepaintBoundary(child: titles)),
-                IconButton(
-                  color: colorScheme.onSurface,
-                  tooltip: isPlaying ? 'Pause' : 'Play',
-                  icon: isLoading
-                      ? const SizedBox.square(
-                          dimension: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2.5),
-                        )
-                      : Icon(
-                          isPlaying
-                              ? CupertinoIcons.pause_fill
-                              : CupertinoIcons.play_fill,
-                        ),
-                  onPressed: isLoading
-                      ? null
-                      : () {
-                          final handler = ref.read(audioHandlerProvider);
-                          isPlaying ? handler.pause() : handler.play();
-                        },
-                ),
-                if (!compact)
-                  IconButton(
-                    color: colorScheme.onSurface,
-                    tooltip: 'Next',
-                    icon: const Icon(CupertinoIcons.forward_fill),
-                    onPressed: () =>
-                        ref.read(audioHandlerProvider).skipToNext(),
+        child: material
+            ? _MaterialCard(
+                item: mediaItem,
+                cover: cover,
+                titles: KeyedSubtree(key: miniPlayerTitleKey, child: titles),
+                playing: isPlaying,
+                loading: isLoading,
+              )
+            : Padding(
+                padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: compact ? 52 : kMiniPlayerHeight,
                   ),
-              ],
-            ),
-          ),
-        ),
+                  child: Row(
+                    children: [
+                      cover,
+                      SizedBox(width: compact ? 8 : 12),
+                      // A scrolling title only repaints the two lines.
+                      Expanded(child: RepaintBoundary(child: titles)),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        textDirection: TextDirection.ltr,
+                        children: [
+                          IconButton(
+                            color: colorScheme.onSurface,
+                            tooltip: isPlaying ? tr('Pause') : tr('Play'),
+                            icon: isLoading
+                                ? const SizedBox.square(
+                                    dimension: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.5,
+                                    ),
+                                  )
+                                : LookIcon(
+                                    isPlaying
+                                        ? CupertinoIcons.pause_fill
+                                        : CupertinoIcons.play_fill,
+                                  ),
+                            onPressed: isLoading
+                                ? null
+                                : () {
+                                    final handler = ref.read(
+                                      audioHandlerProvider,
+                                    );
+                                    isPlaying
+                                        ? handler.pause()
+                                        : handler.play();
+                                  },
+                          ),
+                          if (!compact)
+                            IconButton(
+                              color: colorScheme.onSurface,
+                              tooltip: tr('Next'),
+                              icon: const LookIcon(CupertinoIcons.forward_fill),
+                              onPressed: () =>
+                                  ref.read(audioHandlerProvider).skipToNext(),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
       ),
     );
 
-    return Padding(
+    final bar = Padding(
       padding: EdgeInsets.only(bottom: widget.bottomPadding),
       // A player dragged shut lands on the bar, which gives a little.
       child: AnimatedBuilder(
@@ -372,12 +455,14 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
             },
             child: PlayerTrackSwipeRegion(
               child: MornyeGlassPress(
-                radius: 32,
+                radius: material ? 20 : 32,
                 child: MornyeGlass.navigation(
                   key: miniPlayerSurfaceKey,
+                  radius: material ? 20 : 32,
                   strongTint: true,
                   tintOpacity: MornyeTheme.chromeOpacity(context),
                   blurEnabled: ref.watch(mornyeBlurEnabledProvider),
+                  refracts: ref.watch(mornyeFullLiquidGlassProvider),
                   child: surface,
                 ),
               ),
@@ -385,6 +470,170 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
           ),
         ),
       ),
+    );
+    if (!material) return bar;
+    return FloatingPresence(
+      shown: live != null,
+      arriving: arriving,
+      onGone: () {
+        if (mounted) setState(() => _leaving = null);
+      },
+      child: bar,
+    );
+  }
+}
+
+/// The Material card's content once more, for the player growing out of it.
+/// It keeps still, and shows what [PlayerMorphCopy] asks for.
+class MiniPlayerCopy extends ConsumerWidget {
+  const MiniPlayerCopy({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final item = ref.watch(currentMediaItemProvider).value;
+    if (item == null) return const SizedBox.shrink();
+    final (playing, loading) = ref.watch(
+      playbackStateProvider.select(
+        (state) => (
+          state.value?.playing ?? false,
+          _MiniPlayerState._isLoading(state.value),
+        ),
+      ),
+    );
+    final copy = PlayerMorphCopy.maybeOf(context);
+    final held = copy?.held ?? true ? 1.0 : 0.0;
+    final theme = Theme.of(context);
+    Widget line(String text, TextStyle? style) => Text(
+      text,
+      style: style,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.clip,
+    );
+    return Material(
+      type: MaterialType.transparency,
+      child: _MaterialCard(
+        item: item,
+        controls: copy?.fading ?? 1,
+        cover: Opacity(
+          opacity: held,
+          child: Artwork(
+            path: artUriToPathOrUrl(item.artUri),
+            size: 44,
+            radius: 10,
+          ),
+        ),
+        titles: Opacity(
+          opacity: held,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              line(
+                item.title,
+                theme.textTheme.bodyLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              line(
+                item.artist ?? '',
+                theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        playing: playing,
+        loading: loading,
+      ),
+    );
+  }
+}
+
+/// The Material card: the player's boxed pair in the colours of the cover,
+/// and how far the song is along the lower edge.
+class _MaterialCard extends ConsumerWidget {
+  const _MaterialCard({
+    required this.item,
+    required this.cover,
+    required this.titles,
+    required this.playing,
+    required this.loading,
+    this.controls = 1,
+  });
+
+  final MediaItem item;
+  final Widget cover;
+  final Widget titles;
+  final bool playing;
+  final bool loading;
+
+  /// How much the buttons and the progress show.
+  final double controls;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final art = artUriToPathOrUrl(item.artUri);
+    final handler = ref.read(audioHandlerProvider);
+    return Stack(
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 4, 8),
+            child: Row(
+              children: [
+                cover,
+                const SizedBox(width: 12),
+                Expanded(child: RepaintBoundary(child: titles)),
+                const SizedBox(width: 4),
+                // Inset as far from the card's end as the cover is from its
+                // start. The pair alone follows the cover.
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 4, end: 6),
+                  child: Opacity(
+                    opacity: controls,
+                    child: PlayerArtworkTheme(
+                      artUri: art,
+                      child: Builder(
+                        builder: (context) => ExpressivePlaybackTransport(
+                          colorScheme: Theme.of(context).colorScheme,
+                          playing: playing,
+                          loading: loading,
+                          mini: true,
+                          playTooltip: playing ? tr('Pause') : tr('Play'),
+                          previousTooltip: '',
+                          nextTooltip: tr('Next'),
+                          onPlayPause: () =>
+                              playing ? handler.pause() : handler.play(),
+                          onPrevious: null,
+                          onNext: handler.skipToNext,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Opacity(
+            opacity: controls,
+            child: PlayerArtworkTheme(
+              artUri: art,
+              child: FloatingProgress(
+                media: item.id,
+                duration: item.duration ?? Duration.zero,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

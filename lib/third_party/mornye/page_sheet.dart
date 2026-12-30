@@ -14,12 +14,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
 import '../../core/motion.dart';
+import '../../core/theme/app_look.dart';
 import 'motion.dart';
 
 /// The page sheet's fill: the elevated grouped background, a step above the
 /// black page in dark mode so the sheet reads as a layer.
-Color mornyePageSheetColor(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
+Color mornyePageSheetColor(BuildContext context) => context.isMaterialLook
+    ? Theme.of(context).colorScheme.surface
+    : Theme.of(context).brightness == Brightness.dark
     ? const Color(0xff1c1c1e)
     : const Color(0xfff2f2f7);
 

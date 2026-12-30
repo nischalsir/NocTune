@@ -12,8 +12,11 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../../core/theme/app_look.dart';
 import '../spotiflac/mornye_chrome.dart';
 import '../spotiflac/mornye_theme.dart';
+import 'material/look_icon.dart';
+import 'material/material_popups.dart';
 import 'motion.dart';
 import 'squircle_border.dart';
 
@@ -102,6 +105,26 @@ Future<T?> showMornyeContextMenu<T>({
   Widget? preview,
   ValueChanged<bool>? onLift,
 }) {
+  if (context.isMaterialLook) {
+    return showMaterialSheet<T>(
+      context,
+      builder: (context) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const MaterialSheetHandle(),
+            if (preview != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: preview,
+              ),
+            Flexible(child: Builder(builder: builder)),
+          ],
+        ),
+      ),
+    );
+  }
   // A short window has no room for both; the menu matters more.
   final held = MediaQuery.sizeOf(context).height >= 520 ? preview : null;
   _PreviewLift? flight;
@@ -1083,7 +1106,7 @@ class MornyeMenuPreview extends StatelessWidget {
         ),
         if (onTap != null) ...[
           const SizedBox(width: 8),
-          Icon(
+          LookIcon(
             CupertinoIcons.chevron_forward,
             size: 17,
             color: scheme.onSurfaceVariant,
@@ -1101,11 +1124,13 @@ class MornyeMenuPreview extends StatelessWidget {
           onTap: onTap,
           child: flying == null
               ? DecoratedBox(
-                  decoration: ShapeDecoration(
-                    color: scheme.surfaceContainer,
-                    shape: const MornyeSquircleBorder(radius),
-                    shadows: shadows,
-                  ),
+                  decoration: context.isMaterialLook
+                      ? const BoxDecoration()
+                      : ShapeDecoration(
+                          color: scheme.surfaceContainer,
+                          shape: const MornyeSquircleBorder(radius),
+                          shadows: shadows,
+                        ),
                   child: Padding(
                     padding: const EdgeInsets.all(_inset),
                     child: Row(
@@ -1249,6 +1274,9 @@ class MornyeContextMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (context.isMaterialLook) {
+      return MaterialMenuSheet(quickActions: quickActions, groups: groups);
+    }
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final visibleGroups = groups.where((group) => group.isNotEmpty).toList();
@@ -1344,7 +1372,7 @@ class MornyeContextMenu extends StatelessWidget {
         action.leading ??
         (action.icon == null
             ? null
-            : Icon(action.icon!, size: compact ? 24 : 22, color: color));
+            : LookIcon(action.icon!, size: compact ? 24 : 22, color: color));
     final label = Text(
       action.label,
       textAlign: compact ? TextAlign.center : TextAlign.start,
@@ -1401,7 +1429,7 @@ class MornyeContextMenu extends StatelessWidget {
                     ),
                   ),
                   if (action.disclosure)
-                    Icon(
+                    LookIcon(
                       CupertinoIcons.chevron_forward,
                       size: 15,
                       color: color,

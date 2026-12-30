@@ -13,9 +13,15 @@ import 'dart:math' as math;
 import 'package:flutter/cupertino.dart' show CupertinoButton, CupertinoIcons;
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_look.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/light_effects.dart';
+import '../../core/widgets/page_in_front.dart';
 import 'action_button.dart';
 import 'decorative_phase.dart';
+import 'material/look_icon.dart';
+import 'material/page_state.dart';
+import 'material/result_rows.dart';
 import 'motion.dart';
 
 const _pageMargin = 20.0;
@@ -23,8 +29,14 @@ const _cardRadius = Radius.circular(20);
 
 /// The name of a group of results, with the page's Sort on the first one.
 class MornyeResultHeading extends StatelessWidget {
-  const MornyeResultHeading(this.title, {super.key, this.action, this.onAction})
-    : actionActive = false;
+  const MornyeResultHeading(
+    this.title, {
+    super.key,
+    this.first = false,
+    this.action,
+    this.onAction,
+  }) : actionActive = false,
+       _sorts = false;
 
   const MornyeResultHeading.sorted(
     this.title, {
@@ -32,9 +44,14 @@ class MornyeResultHeading extends StatelessWidget {
     required String this.action,
     required VoidCallback this.onAction,
     required this.actionActive,
-  });
+  }) : first = true,
+       _sorts = true;
 
   final String title;
+
+  /// Nothing stands over it but the page's tools.
+  final bool first;
+  final bool _sorts;
   final String? action;
   final VoidCallback? onAction;
 
@@ -45,6 +62,16 @@ class MornyeResultHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    if (context.isMaterialLook) {
+      return PlainResultHeading(
+        title,
+        first: first,
+        action: action,
+        actionIcon: _sorts ? Icons.sort : null,
+        onAction: onAction,
+        actionActive: actionActive,
+      );
+    }
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(_pageMargin, 16, 12, 2),
       child: ConstrainedBox(
@@ -98,6 +125,9 @@ class MornyeResultCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    if (context.isMaterialLook) {
+      return PlainResultRun(itemCount: itemCount, itemBuilder: itemBuilder);
+    }
     return SliverPadding(
       padding: const EdgeInsets.symmetric(horizontal: _pageMargin),
       sliver: SliverList.builder(
@@ -170,6 +200,18 @@ class MornyeResultRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final onHold = this.onHold;
+    if (context.isMaterialLook) {
+      return PlainResultRow(
+        cover: cover,
+        title: title,
+        subtitle: subtitle,
+        onTap: onTap,
+        onHold: onHold,
+        current: current,
+        actions: actions,
+        start: margin,
+      );
+    }
     return Semantics(
       selected: current,
       child: InkWell(
@@ -248,7 +290,7 @@ class MornyeRecentRow extends StatelessWidget {
         padding: const EdgeInsetsDirectional.fromSTEB(_pageMargin, 4, 12, 4),
         child: Row(
           children: [
-            Icon(
+            LookIcon(
               CupertinoIcons.clock,
               size: 20,
               color: colors.onSurfaceVariant,
@@ -268,10 +310,10 @@ class MornyeRecentRow extends StatelessWidget {
               padding: EdgeInsets.zero,
               minimumSize: const Size.square(44),
               onPressed: onRemove,
-              child: Icon(
+              child: LookIcon(
                 CupertinoIcons.xmark,
                 size: 16,
-                semanticLabel: 'Remove $label',
+                semanticLabel: tr('Remove {label}', {'label': label}),
                 color: colors.onSurfaceVariant,
               ),
             ),
@@ -299,6 +341,18 @@ class MornyeSearchMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    if (context.isMaterialLook) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: Padding(
+          // Above the bar and the mini-player.
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.paddingOf(context).bottom,
+          ),
+          child: PageState(icon: icon, title: title, message: message),
+        ),
+      );
+    }
     return SliverFillRemaining(
       hasScrollBody: false,
       child: Center(
@@ -322,7 +376,7 @@ class MornyeSearchMessage extends StatelessWidget {
                     shape: BoxShape.circle,
                     color: colors.surfaceContainerHighest,
                   ),
-                  child: Icon(icon, size: 40, color: colors.primary),
+                  child: LookIcon(icon, size: 40, color: colors.primary),
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -366,6 +420,19 @@ class MornyeSearchError extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    if (context.isMaterialLook) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: PageState(
+          inline: true,
+          failure: true,
+          icon: Icons.error_outline,
+          title: title,
+          message: message,
+          action: PageStateAction.retry(onPressed: onRetry),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(_pageMargin, 16, _pageMargin, 0),
       child: DecoratedBox(
@@ -381,7 +448,10 @@ class MornyeSearchError extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(CupertinoIcons.exclamationmark_circle, color: colors.error),
+              LookIcon(
+                CupertinoIcons.exclamationmark_circle,
+                color: colors.error,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -405,7 +475,7 @@ class MornyeSearchError extends StatelessWidget {
                     const SizedBox(height: 12),
                     MornyeActionButton(
                       icon: CupertinoIcons.arrow_clockwise,
-                      label: 'Retry',
+                      label: tr('Retry'),
                       kind: MornyeActionKind.tonal,
                       onPressed: onRetry,
                     ),
@@ -521,7 +591,11 @@ class MornyeSearchSkeleton extends StatelessWidget {
   final int rows;
 
   @override
-  Widget build(BuildContext context) => Semantics(
+  Widget build(BuildContext context) => context.isMaterialLook
+      ? PlainResultSkeleton(label: label, rows: rows)
+      : _glass();
+
+  Widget _glass() => Semantics(
     label: label,
     child: _Shimmer(
       child: Padding(
@@ -549,6 +623,50 @@ class MornyeSearchSkeleton extends StatelessWidget {
                   ],
                 ),
               ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// The shape of a sideways row of covers, as many as fill the screen, while
+/// its songs are looked for.
+class MornyeShelfSkeleton extends StatelessWidget {
+  const MornyeShelfSkeleton({
+    super.key,
+    required this.label,
+    required this.coverSize,
+    required this.gap,
+    required this.inset,
+    required this.radius,
+  });
+
+  /// What is going on, for assistive technology.
+  final String label;
+  final double coverSize;
+  final double gap;
+  final double inset;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: label,
+    child: _Shimmer(
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.symmetric(horizontal: inset),
+        itemCount: 6,
+        separatorBuilder: (_, _) => SizedBox(width: gap),
+        itemBuilder: (_, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _Box(width: coverSize, height: coverSize, radius: radius),
+            const SizedBox(height: 12),
+            _Box(width: coverSize * 0.7, height: 12),
+            const SizedBox(height: 8),
+            _Box(width: coverSize * 0.45, height: 10),
           ],
         ),
       ),
@@ -593,6 +711,7 @@ class _ShimmerState extends State<_Shimmer> {
     super.didChangeDependencies();
     _moves =
         !LightEffects.of(context) &&
+        isPageInFront(context) &&
         !MediaQuery.disableAnimationsOf(context) &&
         TickerMode.valuesOf(context).enabled;
     _moves ? _phase.start() : _phase.stop();

@@ -14,15 +14,18 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart' show CupertinoColors, CupertinoIcons;
 import 'package:flutter/material.dart';
 
+import '../../core/tr.dart';
+
 enum ServiceStatus {
   online('Online'),
   degraded('Degraded'),
   offline('Offline'),
   unknown('Unknown');
 
-  const ServiceStatus(this.label);
+  const ServiceStatus(this._label);
 
-  final String label;
+  final String _label;
+  String get label => tr(_label);
 
   IconData get icon => switch (this) {
     online => CupertinoIcons.check_mark_circled_solid,
@@ -88,17 +91,17 @@ class HealthCheck {
   /// extension declares are, and never one on the listener's own network.
   String? refusal(List<String> permissions) {
     final uri = Uri.tryParse(url);
-    if (uri == null || uri.host.isEmpty) return 'Its address is invalid';
-    if (!uri.isScheme('https')) return 'Its address is not secure';
+    if (uri == null || uri.host.isEmpty) return tr('Its address is invalid');
+    if (!uri.isScheme('https')) return tr('Its address is not secure');
     final host = uri.host.toLowerCase();
     final address = InternetAddress.tryParse(host);
     if (host == 'localhost' ||
         host.endsWith('.local') ||
         address != null && _isPrivate(address)) {
-      return 'Its address is on a local network';
+      return tr('Its address is on a local network');
     }
     if (method != 'GET' && method != 'HEAD') {
-      return 'It asks for more than a look';
+      return tr('It asks for more than a look');
     }
     final allowed = permissions.any((permission) {
       if (!permission.startsWith('network:')) return false;
@@ -107,7 +110,7 @@ class HealthCheck {
           domain == host ||
           domain.startsWith('*.') && host.endsWith(domain.substring(1));
     });
-    return allowed ? null : 'The extension does not declare its address';
+    return allowed ? null : tr('The extension does not declare its address');
   }
 }
 
@@ -237,7 +240,7 @@ Future<HealthResult> runHealthCheck(
     return HealthResult(
       check,
       ServiceStatus.unknown,
-      message: "It couldn't be reached",
+      message: tr("It couldn't be reached"),
     );
   }
 }
@@ -256,7 +259,10 @@ Future<HealthResult> runHealthCheck(
   if (key.isNotEmpty && services is Map) {
     final service = services[key];
     if (service is! Map) {
-      return (ServiceStatus.unknown, 'It says nothing about "$key"');
+      return (
+        ServiceStatus.unknown,
+        tr('It says nothing about "{key}"', {'key': key}),
+      );
     }
     String text(String field) => switch (service[field]) {
       final String value => value.trim(),
@@ -323,11 +329,11 @@ ServiceStatus? _word(String word) => switch (word.trim().toLowerCase()) {
 
 bool _passing(String message) {
   final text = message.toLowerCase();
-  return const [
-    'deadline exceeded',
+  return [
+    tr('deadline exceeded'),
     'timeout',
-    'timed out',
-    'temporarily unavailable',
-    'try again',
+    tr('timed out'),
+    tr('temporarily unavailable'),
+    tr('try again'),
   ].any(text.contains);
 }

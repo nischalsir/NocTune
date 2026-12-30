@@ -11,9 +11,11 @@ import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/tr.dart';
 import '../spotiflac/mornye_chrome.dart';
 import '../spotiflac/mornye_theme.dart';
 import 'action_button.dart';
+import 'material/look_icon.dart';
 import 'motion.dart';
 
 /// Something the panel can do with what is selected.
@@ -81,14 +83,14 @@ class _MornyeSelectionPanelState extends State<MornyeSelectionPanel> {
     final header = Row(
       children: [
         Tooltip(
-          message: 'Close selection',
+          message: tr('Close selection'),
           child: CupertinoButton(
             color: MornyeTheme.controlFill(context),
             borderRadius: BorderRadius.circular(28),
             padding: const EdgeInsets.all(12),
             minimumSize: const Size.square(48),
             onPressed: widget.onClose,
-            child: Icon(CupertinoIcons.xmark, color: colors.onSurface),
+            child: LookIcon(CupertinoIcons.xmark, color: colors.onSurface),
           ),
         ),
         const SizedBox(width: 12),
@@ -97,7 +99,7 @@ class _MornyeSelectionPanelState extends State<MornyeSelectionPanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${widget.count} selected',
+                tr('{count} selected', {'count': widget.count}),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleMedium?.copyWith(
@@ -119,7 +121,7 @@ class _MornyeSelectionPanelState extends State<MornyeSelectionPanel> {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           onPressed: widget.onToggleAll,
           child: Text(
-            widget.allSelected ? 'Deselect' : 'Select all',
+            widget.allSelected ? tr('Deselect') : tr('Select all'),
             style: theme.textTheme.bodyMedium?.copyWith(color: colors.primary),
           ),
         ),
@@ -177,7 +179,7 @@ class _MornyeSelectionPanelState extends State<MornyeSelectionPanel> {
                         Semantics(
                           button: true,
                           expanded: _expanded,
-                          label: 'Actions',
+                          label: tr('Actions'),
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onTap: () => setState(() => _expanded = !_expanded),

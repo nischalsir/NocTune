@@ -9,6 +9,8 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/tr.dart';
+import '../../third_party/mornye/frame_boost.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../home/recommended_page.dart';
 import '../profile/profile_card.dart';
@@ -62,18 +64,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       android: defaultTargetPlatform == TargetPlatform.android,
       updates: ref.watch(updateServiceProvider).value?.isConfigured ?? false,
       recommendations: ref.watch(hasRecommendationsProvider),
+      performance: ref.watch(frameBoostSupportedProvider),
     );
     final query = _query.text.trim();
     final found = searchSettings(catalog, query);
     const margin = EdgeInsets.fromLTRB(16, 12, 16, 12);
     return SettingsPageFrame(
-      title: 'Settings',
+      title: tr('Settings'),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
           child: SettingsSearchField(
             controller: _query,
-            hint: 'Search settings',
+            hint: tr('Search settings'),
             onChanged: (_) => setState(() {}),
           ),
         ),
@@ -89,7 +92,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(32, 48, 32, 32),
             child: Text(
-              'No settings match “$query”',
+              tr('No settings match “{query}”', {'query': query}),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),

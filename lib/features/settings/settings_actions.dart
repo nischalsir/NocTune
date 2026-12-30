@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../third_party/mornye/settings_rows.dart';
@@ -33,7 +34,7 @@ Future<bool> confirmSetting(
             onTap: () => Navigator.of(context).pop(true),
           ),
           PillButton(
-            label: 'Cancel',
+            label: tr('Cancel'),
             onTap: () => Navigator.of(context).pop(false),
           ),
         ],
@@ -70,14 +71,16 @@ Future<void> openSettingsLink(
 Future<void> clearListeningHistory(BuildContext context, WidgetRef ref) async {
   final confirmed = await confirmSetting(
     context,
-    title: 'Clear listening history?',
-    message: const [
-      'This resets every play count, the listening time and the recent, most '
-          'played and top lists on the home screen, and what autoplay '
-          "learned from your listening. It can't be undone.",
-      'Your music, favourites and playlists are not touched.',
+    title: tr('Clear listening history?'),
+    message: [
+      tr(
+        'This resets every play count, the listening time and the recent, most '
+        'played and top lists on the home screen, and what autoplay '
+        "learned from your listening. It can't be undone.",
+      ),
+      tr('Your music, favourites and playlists are not touched.'),
     ],
-    confirm: 'Clear history',
+    confirm: tr('Clear history'),
   );
   if (!confirmed || !context.mounted) return;
   final learning = ref.read(autoplayLearningProvider);
@@ -86,7 +89,7 @@ Future<void> clearListeningHistory(BuildContext context, WidgetRef ref) async {
   await learning?.reset();
   if (context.mounted) ref.invalidate(listeningDaysProvider);
   if (context.mounted) {
-    showSettingsMessage(context, 'Listening history cleared.');
+    showSettingsMessage(context, tr('Listening history cleared.'));
   }
 }
 
@@ -98,9 +101,9 @@ class ClearHistoryItem extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => SettingsItem(
     icon: CupertinoIcons.trash,
     iconColor: Theme.of(context).colorScheme.error,
-    title: 'Clear listening history',
+    title: tr('Clear listening history'),
     titleColor: Theme.of(context).colorScheme.error,
-    subtitle: 'Resets play counts and the home screen lists',
+    subtitle: tr('Resets play counts and the home screen lists'),
     showChevron: false,
     onTap: () => clearListeningHistory(context, ref),
   );
@@ -129,9 +132,11 @@ class _CheckForUpdatesItemState extends ConsumerState<CheckForUpdatesItem> {
       showSettingsMessage(
         context,
         result.checked
-            ? 'NocTune is up to date.'
-            : "Couldn't check for updates. Check your connection and try "
-                  'again.',
+            ? tr('NocTune is up to date.')
+            : tr(
+                "Couldn't check for updates. Check your connection and try "
+                'again.',
+              ),
       );
       return;
     }
@@ -141,10 +146,26 @@ class _CheckForUpdatesItemState extends ConsumerState<CheckForUpdatesItem> {
 
   @override
   Widget build(BuildContext context) => SettingsItem(
-    title: 'Check for updates',
-    subtitle: _checking ? 'Checking…' : 'Looks for a newer release now',
+    title: tr('Check for updates now'),
+    subtitle: _checking ? tr('Checking…') : tr('Looks for a newer release now'),
     busy: _checking,
     showChevron: false,
     onTap: _check,
   );
 }
+
+/// Asks before the volume goes over [level], from 0 to 1.
+Future<bool> confirmLoudVolume(BuildContext context, double level) =>
+    confirmSetting(
+      context,
+      title: tr('Turn the volume up?'),
+      message: [
+        tr(
+          'Volume above {level}% may hurt your hearing. Do you '
+          'want to continue?',
+          {'level': (level * 100).round()},
+        ),
+      ],
+      confirm: tr('Continue'),
+      destructive: false,
+    );

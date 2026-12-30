@@ -11,8 +11,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../../core/tr.dart';
 import '../../core/widgets/cover_surface.dart';
 import '../../core/widgets/light_effects.dart';
+import '../../core/widgets/page_in_front.dart';
 import '../../data/models/playlist.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
@@ -21,6 +23,7 @@ import '../../third_party/mornye/library_mixes.dart';
 import '../../third_party/mornye/mornye_album_pick.dart';
 import '../../third_party/mornye/mornye_mix_banner.dart';
 import '../../third_party/mornye/mornye_radio_pick.dart';
+import '../../third_party/mornye/opening/opening_places.dart';
 import '../../third_party/mornye/zoom_route.dart';
 import '../extensions/extension_models.dart';
 import '../library/collection_screen.dart';
@@ -126,12 +129,12 @@ class TopPickCard extends StatelessWidget {
     final (String label, Widget art, Widget page) = switch (pick) {
       MixPick(view: (:final mix, :final tracks)) => _mix(mix, tracks),
       OnlinePick(:final item) => (
-        '${item.isPlaylist ? 'Playlist' : 'Album'} ${item.title}',
+        '${item.isPlaylist ? tr('Playlist') : tr('Album')} ${item.title}',
         item.isPlaylist
             ? MornyeMixBanner(
                 seed: seed!,
                 title: item.title,
-                eyebrow: 'Playlist',
+                eyebrow: tr('Playlist'),
                 subtitle: item.artist.isNotEmpty
                     ? item.artist
                     : (item.raw['description'] as String?) ?? '',
@@ -141,18 +144,18 @@ class TopPickCard extends StatelessWidget {
             : MornyeAlbumPick(
                 artPath: item.coverUrl,
                 title: item.title,
-                eyebrow: 'Album',
+                eyebrow: tr('Album'),
                 subtitle: item.artist,
                 width: width,
               ),
         OnlineAlbumPage(album: item),
       ),
       AlbumPick(:final album) => (
-        'Album ${album.name}',
+        tr('Album {album}', {'album': album.name}),
         MornyeAlbumPick(
           artPath: album.artPath,
           title: album.name,
-          eyebrow: 'From your Library',
+          eyebrow: tr('From your Library'),
           subtitle: album.artist ?? '',
           width: width,
         ),
@@ -167,30 +170,33 @@ class TopPickCard extends StatelessWidget {
       button: true,
       label: label,
       excludeSemantics: true,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Stack(
-          children: [
-            art,
-            Positioned.fill(
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  // The page has its colour by the time it opens.
-                  onTapDown: (_) => CoverSurface.warm(switch (pick) {
-                    MixPick(:final view) => _firstCover(view.tracks),
-                    AlbumPick(:final album) => album.artPath,
-                    OnlinePick(:final item) => item.coverUrl,
-                  }),
-                  onTap: () => pushFromCard<void>(
-                    context,
-                    cardRadius: 12,
-                    builder: (_) => page,
+      child: OpeningCard(
+        corner: 12,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Stack(
+            children: [
+              art,
+              Positioned.fill(
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    // The page has its colour by the time it opens.
+                    onTapDown: (_) => CoverSurface.warm(switch (pick) {
+                      MixPick(:final view) => _firstCover(view.tracks),
+                      AlbumPick(:final album) => album.artPath,
+                      OnlinePick(:final item) => item.coverUrl,
+                    }),
+                    onTap: () => pushFromCard<void>(
+                      context,
+                      cardRadius: 12,
+                      builder: (_) => page,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -218,7 +224,7 @@ class TopPickCard extends StatelessWidget {
           : MornyeMixBanner(
               seed: seed!,
               title: title,
-              eyebrow: 'Made for You',
+              eyebrow: tr('Made for You'),
               subtitle: subtitle,
               width: width,
               drift: drift,
@@ -265,6 +271,7 @@ class TopPicksShelfState extends State<TopPicksShelf> {
     _motion =
         !MediaQuery.disableAnimationsOf(context) &&
         !LightEffects.of(context) &&
+        isPageInFront(context) &&
         TickerMode.valuesOf(context).enabled;
     final page = Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
     if (page != _page) {

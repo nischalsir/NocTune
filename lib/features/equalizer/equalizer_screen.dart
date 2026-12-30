@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/tr.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../third_party/mornye/glass_press.dart';
+import '../../third_party/mornye/material/choice_group.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../../third_party/mornye/slider.dart';
 import '../../third_party/spotiflac/mornye_chrome.dart';
@@ -28,16 +30,16 @@ class EqualizerScreen extends ConsumerWidget {
         : null;
 
     return SettingsPageFrame(
-      title: 'Equaliser',
+      title: tr('Equalizer'),
       children: [
         SettingsGroup(
           margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           children: [
             SettingsSwitchItem(
-              title: on ? 'On' : 'Off',
+              title: on ? tr('On') : tr('Off'),
               subtitle: on
-                  ? 'The sound is shaped by the settings below.'
-                  : 'Files are played as they are.',
+                  ? tr('The sound is shaped by the settings below.')
+                  : tr('Files are played as they are.'),
               value: on,
               onChanged: controller.setEnabled,
             ),
@@ -52,22 +54,27 @@ class EqualizerScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SettingsSectionHeader('Presets'),
+                SettingsSectionHeader(tr('Presets')),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(16, 4, 8, 8),
-                  child: Row(
-                    children: [
-                      for (final curve in [...builtInCurves, ...settings.saved])
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: _ShapeChip(
-                            label: curve.name!,
-                            selected: curve.name == settings.curve.name,
-                            onTap: () => controller.choose(curve),
+                  padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 8, 8),
+                  child: AppChoiceChipGroup(
+                    child: Row(
+                      children: [
+                        for (final curve in [
+                          ...builtInCurves,
+                          ...settings.saved,
+                        ])
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 8),
+                            child: _ShapeChip(
+                              label: curve.name!,
+                              selected: curve.name == settings.curve.name,
+                              onTap: () => controller.choose(curve),
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
                 SettingsGroup(
@@ -85,12 +92,16 @@ class EqualizerScreen extends ConsumerWidget {
                                         controller.setBand(bands, index, db)
                                   : null,
                             ),
-                            loading: () => const _Note(
-                              'Play a song first. The phone gives NocTune its '
-                              'equaliser bands once a song is loaded.',
+                            loading: () => _Note(
+                              tr(
+                                'Play a song first. The phone gives NocTune its '
+                                'equaliser bands once a song is loaded.',
+                              ),
                             ),
-                            error: (_, _) => const _Note(
-                              'This device has no equaliser NocTune can use.',
+                            error: (_, _) => _Note(
+                              tr(
+                                'This device has no equaliser NocTune can use.',
+                              ),
                             ),
                           ),
                     ),
@@ -106,7 +117,7 @@ class EqualizerScreen extends ConsumerWidget {
                         children: [
                           Row(
                             children: [
-                              const Expanded(child: _Label('Preamp')),
+                              Expanded(child: _Label(tr('Preamp'))),
                               _Label(formatDb(settings.preampDb), quiet: true),
                             ],
                           ),
@@ -122,10 +133,12 @@ class EqualizerScreen extends ConsumerWidget {
                             semanticFormatterCallback: formatDb,
                             onChanged: on ? controller.setPreamp : null,
                           ),
-                          const _Small(
-                            'Lower it if the sound distorts when it is loud '
-                            'or after raising bands. Raising it makes quiet '
-                            'songs louder, and can distort loud ones.',
+                          _Small(
+                            tr(
+                              'Lower it if the sound distorts when it is loud '
+                              'or after raising bands. Raising it makes quiet '
+                              'songs louder, and can distort loud ones.',
+                            ),
                           ),
                         ],
                       ),
@@ -139,7 +152,7 @@ class EqualizerScreen extends ConsumerWidget {
                     runSpacing: 8,
                     children: [
                       PillButton(
-                        label: 'Save as preset',
+                        label: tr('Save as preset'),
                         onTap: () async {
                           final name = await _askName(context);
                           if (name != null) controller.save(name);
@@ -147,10 +160,12 @@ class EqualizerScreen extends ConsumerWidget {
                       ),
                       if (savedName != null)
                         PillButton(
-                          label: 'Delete "$savedName"',
+                          label: tr('Delete "{savedName}"', {
+                            'savedName': savedName,
+                          }),
                           onTap: () => controller.delete(savedName),
                         ),
-                      PillButton(label: 'Reset', onTap: controller.reset),
+                      PillButton(label: tr('Reset'), onTap: controller.reset),
                     ],
                   ),
                 ),
@@ -201,24 +216,27 @@ class _NameDialogState extends State<_NameDialog> {
   @override
   Widget build(BuildContext context) {
     return NocDialogCard(
-      title: 'Save as preset',
+      title: tr('Save as preset'),
       actions: [
         ListenableBuilder(
           listenable: _name,
           builder: (context, _) => PillButton(
-            label: 'Save',
+            label: tr('Save'),
             filled: true,
             onTap: _usable == null ? null : _submit,
           ),
         ),
-        PillButton(label: 'Cancel', onTap: () => Navigator.of(context).pop()),
+        PillButton(
+          label: tr('Cancel'),
+          onTap: () => Navigator.of(context).pop(),
+        ),
       ],
       children: [
         TextField(
           controller: _name,
           autofocus: true,
           textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(labelText: 'Name'),
+          decoration: InputDecoration(labelText: tr('Name')),
           onSubmitted: (_) => _submit(),
         ),
       ],

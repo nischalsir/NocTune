@@ -12,8 +12,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../core/theme/noc_theme.dart' show nocFontFamily;
+import '../../core/tr.dart';
 import '../../third_party/mornye/action_button.dart';
 import '../../third_party/mornye/glass_sheet.dart';
+import '../../third_party/mornye/material/choice_group.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../../third_party/spotiflac/mornye_chrome.dart';
 import 'bpm_controls.dart';
@@ -39,7 +42,7 @@ String pitchLabel(double semitones) => switch (semitones) {
 String? tempoSummary(PlaybackTempo tempo) {
   final parts = [
     if (tempo.speed != 1) speedLabel(tempo.speed),
-    if (!tempo.keepPitch) 'Pitch follows speed',
+    if (!tempo.keepPitch) tr('Pitch follows speed'),
     if (tempo.pitch != 0)
       '${pitchLabel(tempo.pitch)} '
           '${tempo.pitch.abs() == 1 ? 'semitone' : 'semitones'}',
@@ -66,8 +69,8 @@ Future<void> showTempoSheet(BuildContext context) {
     context,
     builder: (_) => Theme(
       data: theme,
-      child: const MornyeSheetFrame(
-        title: 'Speed and pitch',
+      child: MornyeSheetFrame(
+        title: tr('Speed and pitch'),
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
           child: _TempoControls(),
@@ -107,8 +110,10 @@ class _TempoControls extends ConsumerWidget {
             margin: EdgeInsets.zero,
             children: [
               SettingsSwitchItem(
-                title: 'Remember for this song',
-                subtitle: 'Off uses the same speed and pitch for every song',
+                title: tr('Remember for this song'),
+                subtitle: tr(
+                  'Off uses the same speed and pitch for every song',
+                ),
                 value: own,
                 onChanged: (value) => ref
                     .read(songTemposProvider.notifier)
@@ -120,7 +125,7 @@ class _TempoControls extends ConsumerWidget {
           margin: EdgeInsets.zero,
           children: [
             SettingsSliderRow(
-              title: 'Speed',
+              title: tr('Speed'),
               value: tempo.speed,
               valueLabel: speedLabel,
               min: PlaybackTempo.minSpeed,
@@ -132,19 +137,21 @@ class _TempoControls extends ConsumerWidget {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final speed in _quickSpeeds)
-                    MornyeFilterChip(
-                      label: speedLabel(speed),
-                      selected: tempo.speed == speed,
-                      glass: false,
-                      onTap: () => change(tempo.copyWith(speed: speed)),
-                    ),
-                ],
+              child: AppChoiceChipGroup(
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final speed in _quickSpeeds)
+                      MornyeFilterChip(
+                        label: speedLabel(speed),
+                        selected: tempo.speed == speed,
+                        glass: false,
+                        onTap: () => change(tempo.copyWith(speed: speed)),
+                      ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -164,15 +171,16 @@ class _TempoControls extends ConsumerWidget {
             margin: EdgeInsets.zero,
             children: [
               SettingsSwitchItem(
-                title: 'Keep pitch',
-                subtitle:
-                    'Off lets the pitch follow the speed, like a record '
-                    'played faster or slower',
+                title: tr('Keep pitch'),
+                subtitle: tr(
+                  'Off lets the pitch follow the speed, like a record '
+                  'played faster or slower',
+                ),
                 value: tempo.keepPitch,
                 onChanged: (value) => change(tempo.copyWith(keepPitch: value)),
               ),
               SettingsSliderRow(
-                title: 'Pitch',
+                title: tr('Pitch'),
                 value: tempo.pitch,
                 valueLabel: pitchLabel,
                 min: -PlaybackTempo.maxPitch,
@@ -185,7 +193,7 @@ class _TempoControls extends ConsumerWidget {
           ),
         MornyeActionButton(
           icon: CupertinoIcons.arrow_counterclockwise,
-          label: 'Reset',
+          label: tr('Reset'),
           onPressed: tempo.isNormal
               ? null
               : () => change(const PlaybackTempo()),
@@ -216,8 +224,8 @@ class TempoBadge extends ConsumerWidget {
     return Semantics(
       button: true,
       label: [
-        'Speed and pitch',
-        if (own) 'Remembered for this song',
+        tr('Speed and pitch'),
+        if (own) tr('Remembered for this song'),
         ?tempoSummary(tempo),
       ].join(', '),
       excludeSemantics: true,
@@ -236,7 +244,7 @@ class TempoBadge extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 spacing: 4,
                 children: [
-                  Icon(CupertinoIcons.gauge, size: 13, color: color),
+                  LookIcon(CupertinoIcons.gauge, size: 13, color: color),
                   Text(
                     text,
                     maxLines: 1,
@@ -248,7 +256,7 @@ class TempoBadge extends ConsumerWidget {
                       color: color,
                     ),
                   ),
-                  if (own) Icon(CupertinoIcons.pin, size: 11, color: color),
+                  if (own) LookIcon(CupertinoIcons.pin, size: 11, color: color),
                 ],
               ),
             ),

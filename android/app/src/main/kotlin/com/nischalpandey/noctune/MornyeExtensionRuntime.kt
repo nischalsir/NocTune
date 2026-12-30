@@ -38,7 +38,9 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
+import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
@@ -422,7 +424,7 @@ class MornyeExtensionRuntime(private val context: Context) {
             Log.w(TAG, "Ignoring unsafe verification URL for $extId")
             return
         }
-        Log.d(TAG, "rememberVerification $extId -> $authUrl")
+        Log.d(TAG, "rememberVerification $extId")
         pendingChallenges[extId] = PendingChallenge(
             authUrl = authUrl,
             state = state,
@@ -782,6 +784,21 @@ class MornyeExtensionRuntime(private val context: Context) {
         } finally {
             staging.deleteRecursively()
         }
+    }
+
+    /** The installed files of [id] as a package [installPackage] takes. */
+    fun packExtension(id: String): ByteArray = synchronized(lock) {
+        val ext = extensions[id] ?: throw IllegalArgumentException("No such extension: $id")
+        val dir = File(installedDir, ext.id)
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            dir.walkTopDown().filter { it.isFile }.forEach { file ->
+                zip.putNextEntry(ZipEntry(file.relativeTo(dir).invariantSeparatorsPath))
+                file.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+        out.toByteArray()
     }
 
     private fun findExtensionRoot(dir: File): File? {
@@ -1525,14 +1542,20 @@ class MornyeExtensionRuntime(private val context: Context) {
         )
     }
 
-    /** The titled sections of [providerId]'s own front page, with everything in them. */
-    fun browseFeed(providerId: String): List<Map<String, Any?>> {
+    /**
+     * The titled sections of [providerId]'s own front page, with everything in them.
+     * [options] go to the extension as they are: the layouts the app can show, and the
+     * section whose whole list is wanted.
+     */
+    fun browseFeed(providerId: String, options: Map<*, *>? = null): List<Map<String, Any?>> {
         val ext = synchronized(lock) { extensions[providerId] }
             ?: throw IllegalArgumentException("Extension not found: $providerId")
         val raw = executeInExtension(ext) { cx, scope, extObj ->
             val fn = ScriptableObject.getProperty(extObj, "getHomeFeed") as? RhinoFunction
                 ?: throw IllegalStateException("${ext.displayName} has no front page")
-            jsToKotlin(fn.call(cx, scope, extObj, emptyArray<Any?>()))
+            val args = if (options == null) emptyArray<Any?>()
+                else arrayOf<Any?>(kotlinMapToJsObject(cx, scope, options))
+            jsToKotlin(fn.call(cx, scope, extObj, args))
         } as? Map<*, *> ?: return emptyList()
         if (raw["success"] == false) {
             throw IllegalStateException(raw["error"]?.toString() ?: "No front page")
@@ -1541,10 +1564,22 @@ class MornyeExtensionRuntime(private val context: Context) {
             val map = section as? Map<*, *> ?: return@mapNotNull null
             mapOf(
                 "title" to (map["title"]?.toString() ?: ""),
+                "uri" to map["uri"]?.toString(),
+                "layout" to map["layout"]?.toString(),
+                "ranked" to (map["ranked"] == true),
+                "more" to map["more"]?.toString(),
+                "total" to (map["total"] as? Number)?.toInt(),
                 "items" to (map["items"] as? List<*>).orEmpty().mapNotNull { item ->
                     (item as? Map<*, *>)?.let {
-                        normalizeTrackMap(it, ext, "track") +
-                            ("description" to (it["description"]?.toString() ?: ""))
+                        normalizeTrackMap(it, ext, "track") + mapOf(
+                            "description" to (it["description"]?.toString() ?: ""),
+                            "type" to (it["type"] ?: it["item_type"])?.toString(),
+                            "uri" to it["uri"]?.toString(),
+                            "featured_cover_url" to it["featured_cover_url"]?.toString(),
+                            "heading" to it["heading"]?.toString(),
+                            "color" to it["color"]?.toString(),
+                            "explicit" to it["explicit"]?.toString(),
+                        )
                     }
                 },
             )
@@ -1957,7 +1992,7 @@ class MornyeExtensionRuntime(private val context: Context) {
         val subLabel = if (artist.isNotBlank()) "$artist · $providerDisplayName" else providerDisplayName
         postDownloadProgressNotification(
             notificationId = notificationId,
-            title = "Downloading $title",
+            title = context.words(R.string.word_downloading, title),
             subtitle = subLabel,
             percent = 0,
             indeterminate = true,
@@ -1972,7 +2007,7 @@ class MornyeExtensionRuntime(private val context: Context) {
                 lastNotifiedAtMs = now
                 postDownloadProgressNotification(
                     notificationId = notificationId,
-                    title = "Downloading $title",
+                    title = context.words(R.string.word_downloading, title),
                     subtitle = "$subLabel · $clamped%",
                     percent = clamped,
                     indeterminate = false,
@@ -1987,7 +2022,7 @@ class MornyeExtensionRuntime(private val context: Context) {
                 val errMsg = "YouTube Music: ${err.message}"
                 postDownloadFinishedNotification(
                     notificationId = notificationId,
-                    title = "Download failed: $title",
+                    title = context.words(R.string.word_download_failed, title),
                     subtitle = errMsg,
                     success = false,
                 )
@@ -1999,8 +2034,8 @@ class MornyeExtensionRuntime(private val context: Context) {
             }
             postDownloadFinishedNotification(
                 notificationId = notificationId,
-                title = "Downloaded $title",
-                subtitle = if (artist.isNotBlank()) "$artist · YouTube Music" else "Saved via YouTube Music",
+                title = context.words(R.string.word_downloaded, title),
+                subtitle = if (artist.isNotBlank()) "$artist · YouTube Music" else context.words(R.string.word_saved_via, "YouTube Music"),
                 success = true,
             )
             return mapOf(
@@ -2285,8 +2320,8 @@ class MornyeExtensionRuntime(private val context: Context) {
                 }
                 postDownloadFinishedNotification(
                     notificationId = notificationId,
-                    title = "Downloaded $title",
-                    subtitle = if (artist.isNotBlank()) "$artist · ${ext.displayName}" else "Saved via ${ext.displayName}",
+                    title = context.words(R.string.word_downloaded, title),
+                    subtitle = if (artist.isNotBlank()) "$artist · ${ext.displayName}" else context.words(R.string.word_saved_via, ext.displayName),
                     success = true,
                 )
                 return mapOf(
@@ -2300,21 +2335,20 @@ class MornyeExtensionRuntime(private val context: Context) {
                 val challengeUrl = freshChallenge(ext.id)?.authUrl.orEmpty()
                 verificationAsked.remove()
                 if (challengeUrl.isNotBlank()) {
-                    Log.w(TAG, "VERIFY_REQUIRED for ${ext.id} ($challengeUrl)")
+                    Log.w(TAG, "VERIFY_REQUIRED for ${ext.id}")
                     val errMsg = "VERIFY_REQUIRED: ${ext.displayName} needs verification"
                     postDownloadFinishedNotification(
                         notificationId = notificationId,
-                        title = "Download failed: $title",
-                        subtitle = "Verification required for ${ext.displayName}",
+                        title = context.words(R.string.word_download_failed, title),
+                        subtitle = context.words(R.string.word_verify, ext.displayName),
                         success = false,
                     )
                     throw IllegalStateException(errMsg)
                 }
-                val errMsg = "${ext.displayName} needs a verification NocTune doesn't support. " +
-                    "Choose another provider."
+                val errMsg = context.words(R.string.word_verify_unsupported, ext.displayName)
                 postDownloadFinishedNotification(
                     notificationId = notificationId,
-                    title = "Download failed: $title",
+                    title = context.words(R.string.word_download_failed, title),
                     subtitle = errMsg,
                     success = false,
                 )
@@ -2336,8 +2370,8 @@ class MornyeExtensionRuntime(private val context: Context) {
             }
             postDownloadFinishedNotification(
                 notificationId = notificationId,
-                title = "Download failed: $title",
-                subtitle = if (needsVerification) "Verification required for ${ext.displayName}" else errMsg,
+                title = context.words(R.string.word_download_failed, title),
+                subtitle = if (needsVerification) context.words(R.string.word_verify, ext.displayName) else errMsg,
                 success = false,
             )
             throw IllegalStateException(errMsg, err)
@@ -2352,7 +2386,7 @@ class MornyeExtensionRuntime(private val context: Context) {
             val errMsg = "${ext.displayName}: Invalid download response"
             postDownloadFinishedNotification(
                 notificationId = notificationId,
-                title = "Download failed: $title",
+                title = context.words(R.string.word_download_failed, title),
                 subtitle = errMsg,
                 success = false,
             )
@@ -2379,8 +2413,8 @@ class MornyeExtensionRuntime(private val context: Context) {
             }
             postDownloadFinishedNotification(
                 notificationId = notificationId,
-                title = "Download failed: $title",
-                subtitle = if (needsVerification) "Verification required for ${ext.displayName}" else errMsg,
+                title = context.words(R.string.word_download_failed, title),
+                subtitle = if (needsVerification) context.words(R.string.word_verify, ext.displayName) else errMsg,
                 success = false,
             )
             throw IllegalStateException(errMsg)
@@ -2400,8 +2434,8 @@ class MornyeExtensionRuntime(private val context: Context) {
             }
             postDownloadFinishedNotification(
                 notificationId = notificationId,
-                title = "Downloaded $title",
-                subtitle = if (artist.isNotBlank()) "$artist · ${ext.displayName}" else "Saved via ${ext.displayName}",
+                title = context.words(R.string.word_downloaded, title),
+                subtitle = if (artist.isNotBlank()) "$artist · ${ext.displayName}" else context.words(R.string.word_saved_via, ext.displayName),
                 success = true,
             )
             return mapOf(
@@ -2414,7 +2448,7 @@ class MornyeExtensionRuntime(private val context: Context) {
         val errMsg = "${ext.displayName}: Downloaded file was empty or missing"
         postDownloadFinishedNotification(
             notificationId = notificationId,
-            title = "Download failed: $title",
+            title = context.words(R.string.word_download_failed, title),
             subtitle = errMsg,
             success = false,
         )
@@ -2425,8 +2459,7 @@ class MornyeExtensionRuntime(private val context: Context) {
     private fun downloadErrorText(provider: String, message: String?): String {
         if (message == null || !SERVER_ERROR.containsMatchIn(message)) return "$provider: $message"
         Log.w(TAG, "$provider: $message")
-        return "$provider: This download service isn't working right now. " +
-            "Try again later or choose another provider."
+        return context.words(R.string.word_service_down, provider)
     }
 
     private fun ensureDownloadNotificationChannel() {
@@ -2435,10 +2468,10 @@ class MornyeExtensionRuntime(private val context: Context) {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
                 val channel = NotificationChannel(
                     "noctune_downloads",
-                    "Downloads",
+                    context.words(R.string.word_downloads),
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
-                    description = "Shows progress for extension song and album downloads"
+                    description = context.words(R.string.word_downloads_about)
                     setShowBadge(false)
                 }
                 nm.createNotificationChannel(channel)
@@ -2605,10 +2638,13 @@ class MornyeExtensionRuntime(private val context: Context) {
         }
 
         // 2. Fetch synced/plain lyrics (from lyrics extensions or LRCLib) and save <baseName>.lrc
+        // Only FLAC files take lyrics inside them here, so others always get the file.
         var lyricsText: String? = null
-        runCatching {
+        val choices = LyricsChoices(context)
+        val takesLyrics = audioFile.extension.equals("flac", ignoreCase = true)
+        if (choices.save) runCatching {
             lyricsText = fetchLyrics(finalTitle, finalArtist, finalAlbum, durationMs)
-            if (!lyricsText.isNullOrBlank()) {
+            if (!lyricsText.isNullOrBlank() && (choices.beside || !takesLyrics)) {
                 File(outDir, "$baseName.lrc").writeText(lyricsText!!, StandardCharsets.UTF_8)
             }
         }
@@ -2622,6 +2658,12 @@ class MornyeExtensionRuntime(private val context: Context) {
             put("genre", finalGenre)
             put("release_date", finalReleaseDate)
             put("isrc", finalIsrc)
+            put("composer", pickStr("composer", "composers"))
+            put("label", pickStr("label", "record_label"))
+            put("copyright", pickStr("copyright"))
+            put("upc", pickStr("upc", "barcode"))
+            put("comment", pickStr("comment"))
+            put("album_type", pickStr("album_type", "albumType"))
             put("cover_url", finalCoverUrl)
             put("track_number", trackNumber)
             put("total_tracks", totalTracks)
@@ -2634,7 +2676,10 @@ class MornyeExtensionRuntime(private val context: Context) {
         File(outDir, "$baseName.meta.json").writeText(metaJson.toString(), StandardCharsets.UTF_8)
 
         // 4. Embed Vorbis comments + PICTURE block directly into FLAC files
-        if (audioFile.extension.equals("flac", ignoreCase = true)) {
+        val embed = context
+            .getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            .getBoolean("flutter.download_embed_tags", true)
+        if (embed && audioFile.extension.equals("flac", ignoreCase = true)) {
             runCatching {
                 embedFlacTagsAndCover(
                     flacFile = audioFile,
@@ -2653,7 +2698,7 @@ class MornyeExtensionRuntime(private val context: Context) {
                         if (discNumber > 0) add("DISCNUMBER=$discNumber")
                         if (totalDiscs > 0) add("DISCTOTAL=$totalDiscs")
                         if (finalIsrc.isNotEmpty()) add("ISRC=$finalIsrc")
-                        if (!lyricsText.isNullOrBlank()) add("LYRICS=$lyricsText")
+                        if (choices.inside && !lyricsText.isNullOrBlank()) add("LYRICS=$lyricsText")
                     },
                     coverBytes = coverBytes,
                 )
@@ -2800,16 +2845,20 @@ class MornyeExtensionRuntime(private val context: Context) {
     }
 
     /**
-     * Fetches synced or plain lyrics from enabled lyrics extensions (falling
-     * back to LRCLib if an extension calls `gobackend.getLyricsLRC`).
+     * Fetches synced or plain lyrics from the lyrics extensions and LRCLib, in
+     * the order the listener chose: the first that has any, or with "best
+     * timing first" the ones timed most closely.
      */
     fun fetchLyrics(title: String, artist: String, album: String, durationMs: Long): String? {
         if (title.isBlank()) return null
         val active = synchronized(lock) {
             extensions.values.filter { it.enabled && it.hasLyricsProvider }
         }
-        for (ext in active) {
-            val lrc = runCatching {
+        val choices = LyricsChoices(context)
+        var best: String? = null
+        for (id in choices.providers(active.map { it.id })) {
+            val ext = active.firstOrNull { it.id == id }
+            val lrc = if (ext == null) fetchLrcLibDirect(title, artist) else runCatching {
                 executeInExtension(ext) { cx, scope, extObj ->
                     val fn = (ScriptableObject.getProperty(extObj, "fetchLyrics") as? RhinoFunction)
                         ?: (ScriptableObject.getProperty(extObj, "getLyrics") as? RhinoFunction)
@@ -2833,10 +2882,11 @@ class MornyeExtensionRuntime(private val context: Context) {
                     formatLyricsResult(res)
                 }
             }.getOrNull()
-            if (!lrc.isNullOrBlank()) return lrc
+            if (lrc.isNullOrBlank()) continue
+            if (!choices.bestTiming || LyricsChoices.timing(lrc) == 2) return lrc
+            if (best == null || LyricsChoices.timing(lrc) > LyricsChoices.timing(best)) best = lrc
         }
-        // Fallback directly to LRCLib so synced lyrics work out-of-the-box just like Mornye.
-        return fetchLrcLibDirect(title, artist)
+        return best
     }
 
     private fun fetchLrcLibDirect(track: String, artist: String): String? {
@@ -3700,7 +3750,7 @@ class MornyeExtensionRuntime(private val context: Context) {
                             }
                             val (url, state) = verificationFrom(bootJson)
                             bootstrapAuthUrl = url
-                            Log.d(TAG, "bootstrap ${ext.id}: status=${bootResp.status} installId=${installId.take(8)} authUrl=$url")
+                            Log.d(TAG, "bootstrap ${ext.id}: status=${bootResp.status} installId=${installId.take(8)}")
                             if (url.isNotBlank()) rememberVerification(ext.id, url, state)
                             else verificationAsked.set(true)
                         } else if (bootResp.status in setOf(401, 403, 428)) {
@@ -3709,7 +3759,7 @@ class MornyeExtensionRuntime(private val context: Context) {
                             }.getOrNull()
                             val (url, state) = bodyJson?.let { verificationFrom(it) } ?: ("" to "")
                             bootstrapAuthUrl = url
-                            Log.d(TAG, "bootstrap ${ext.id}: status=${bootResp.status} installId=${installId.take(8)} authUrl=$url")
+                            Log.d(TAG, "bootstrap ${ext.id}: status=${bootResp.status} installId=${installId.take(8)}")
                             if (url.isNotBlank()) rememberVerification(ext.id, url, state)
                             else verificationAsked.set(true)
                         } else {
@@ -3867,7 +3917,7 @@ class MornyeExtensionRuntime(private val context: Context) {
                             .ifBlank { bootstrapAuthUrl }
                             .ifBlank { freshChallenge(ext.id)?.authUrl.orEmpty() }
                         verificationAsked.set(true)
-                        Log.w(TAG, "signedFetch ${ext.id}: status=${resp.status} VERIFY_REQUIRED authUrl=$authUrl")
+                        Log.w(TAG, "signedFetch ${ext.id}: status=${resp.status} VERIFY_REQUIRED")
                         out.put("needsVerification", true)
                             .put("code", "VERIFY_REQUIRED")
                             .put("error", "VERIFY_REQUIRED")

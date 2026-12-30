@@ -1,6 +1,8 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/tr.dart';
 import '../../../core/widgets/pill_button.dart';
 import 'scan_controller.dart';
 
@@ -24,14 +26,14 @@ class AddMusicActions extends ConsumerWidget {
       children: [
         if (isAndroid)
           PillButton(
-            icon: Icons.radar_rounded,
-            label: 'Scan this device',
+            icon: CupertinoIcons.search,
+            label: tr('Scan this device'),
             filled: true,
             onTap: busy ? null : controller.scan,
           ),
         PillButton(
-          icon: Icons.file_open_outlined,
-          label: 'Import files',
+          icon: CupertinoIcons.doc,
+          label: tr('Import files'),
           filled: !isAndroid,
           onTap: busy ? null : controller.importFiles,
         ),

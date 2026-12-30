@@ -16,8 +16,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/noc_theme.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/glass_circle.dart';
 import '../../core/widgets/glass_tap.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/mornye/motion.dart';
 import '../settings/settings_controller.dart';
 import 'cover_file.dart';
@@ -108,7 +110,7 @@ class _CoverViewerTapState extends State<CoverViewerTap> {
     if (widget.cover?.isEmpty ?? true) return widget.child;
     return Semantics(
       button: true,
-      label: 'View cover',
+      label: tr('View cover'),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => openCoverViewer(
@@ -141,7 +143,7 @@ class _CoverViewerRoute extends PopupRoute<void> {
   bool get barrierDismissible => true;
 
   @override
-  String? get barrierLabel => 'View cover';
+  String? get barrierLabel => tr('View cover');
 
   bool get _still => MediaQuery.disableAnimationsOf(navigator!.context);
 
@@ -511,7 +513,7 @@ class _CoverViewerState extends ConsumerState<CoverViewer>
     const placeholder = ColoredBox(
       color: Color(0xFF1C1C1E),
       child: Center(
-        child: Icon(CupertinoIcons.music_note_2, size: 64, color: Colors.grey),
+        child: LookIcon(CupertinoIcons.music_note_2, size: 64, color: Colors.grey),
       ),
     );
     return Stack(
@@ -570,27 +572,27 @@ class _CoverViewerState extends ConsumerState<CoverViewer>
         child: Row(
           spacing: 10,
           children: [
-            button(CupertinoIcons.xmark, 'Close', _close),
+            button(CupertinoIcons.xmark, tr('Close'), _close),
             const Spacer(),
             button(
               CupertinoIcons.share,
-              'Share cover',
+              tr('Share cover'),
               canAct
                   ? () => _act((picture) async {
                       await sharePicture(picture, _name);
                       return null;
-                    }, "The cover can't be shared")
+                    }, tr("The cover can't be shared"))
                   : null,
             ),
             button(
               CupertinoIcons.arrow_down_to_line,
-              'Save cover',
+              tr('Save cover'),
               canAct
                   ? () => _act(
                       (picture) async => await savePicture(picture, _name)
-                          ? 'Cover saved'
+                          ? tr('Cover saved')
                           : null,
-                      "The cover can't be saved",
+                      tr("The cover can't be saved"),
                     )
                   : null,
             ),
@@ -653,7 +655,7 @@ class _CoverViewerState extends ConsumerState<CoverViewer>
                               child: Semantics(
                                 image: true,
                                 label: _missing && _preview == null
-                                    ? '$_name, no cover'
+                                    ? tr('{name}, no cover', {'name': _name})
                                     : _name,
                                 child: _cut(RepaintBoundary(child: _picture())),
                               ),

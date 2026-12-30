@@ -7,18 +7,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/providers.dart';
+import '../../core/language.dart';
+import '../../core/theme/app_look.dart';
 import '../audio_output/audio_output_controller.dart';
 import '../audio_output/audio_output_settings.dart';
 import '../equalizer/equalizer_controller.dart';
 import '../equalizer/equalizer_settings.dart';
+import '../extensions/download_history.dart';
+import '../extensions/download_options.dart';
+import '../extensions/extension_controller.dart';
 import '../extensions/extension_repositories.dart';
 import '../home/home_pins.dart';
 import '../home/taste_artists_shelf.dart';
+import '../../third_party/mornye/lyrics/lyrics_output_offset_provider.dart';
+import '../library/covers.dart';
+import '../library/library_folders.dart';
+import '../library/library_options.dart';
 import '../library/library_view.dart';
 import '../library/smart_playlists.dart';
 import '../library/wishlist.dart';
 import '../lyrics/lyrics_offset.dart';
+import '../lyrics/lyrics_settings.dart';
+import '../playback/autoplay_learning.dart';
 import '../playback/playback_options.dart';
+import '../playback/system_volume.dart';
 import '../profile/user_profile.dart';
 import '../rewind/rewind.dart';
 import '../search/search_history.dart';
@@ -27,26 +39,16 @@ import 'settings_controller.dart';
 
 /// What a backup can hold; each part is there or not by itself.
 enum BackupPart {
-  settings(
-    'App settings',
-    'Appearance, player, equaliser, audio output, lyrics and Home',
-  ),
-  collections(
-    'Library collections',
-    'Favourites, playlists and their rules, imported lyrics and their '
-        'timing',
-  ),
-  history(
-    'Listening history',
-    'Every play, play counts, listening time and recent searches',
-  ),
-  profile('Profile', 'Your name and picture');
-
-  const BackupPart(this.title, this.about);
-
-  final String title;
-  final String about;
+  settings,
+  downloads,
+  collections,
+  history,
+  extensions,
+  profile,
 }
+
+/// What restoring a backup came to.
+typedef RestoreResult = ({int missingSongs, int failedExtensions});
 
 /// The file picked isn't a backup of this app, or a newer app made it.
 class NotABackupException implements Exception {
@@ -54,8 +56,7 @@ class NotABackupException implements Exception {
 }
 
 /// Writes what the user made of the app into one file, and reads it back.
-/// Music files, covers and extensions, with whatever they are signed in to,
-/// are never part of it.
+/// Music files are never part of it.
 class BackupService {
   BackupService(this._ref);
 
@@ -65,8 +66,15 @@ class BackupService {
   static const _version = 1;
 
   /// The only preferences that go into a backup or are taken from one.
-  static const _settingsKeys = [
+  static final _settingsKeys = [
     ...SettingsController.keys,
+    ...LyricsSettings.keys,
+    languageOption.key,
+    ...appLookOptions,
+    for (final option in LibraryOptions.all) option.key,
+    LibraryFolders.key,
+    for (final option in DownloadOptions.all) option.key,
+    kLyricsOutputOffsetsKey,
     'equalizer_enabled',
     'equalizer_curve',
     'equalizer_preamp',
@@ -74,10 +82,10 @@ class BackupService {
     'audio_decoder',
     'audio_output_rate',
     ...PlaybackOptions.keys,
+    FineVolume.key,
     'library_sort',
     'library_sort_ascending',
     LibraryViewController.key,
-    Wishlist.key,
     'selected_taste_artists',
     'taste_artists_prompted',
     kSelectedSearchProviderPrefKey,
@@ -88,7 +96,8 @@ class BackupService {
 
   SharedPreferences get _preferences => _ref.read(sharedPreferencesProvider);
 
-  Future<Uint8List> write(Set<BackupPart> parts) async {
+  /// Sign-ins and keys of extensions are only written with [secrets].
+  Future<Uint8List> write(Set<BackupPart> parts, {bool secrets = false}) async {
     final preferences = _preferences;
     final collections = parts.contains(BackupPart.collections);
     final history = parts.contains(BackupPart.history);
@@ -121,9 +130,23 @@ class BackupService {
         SmartPlaylists.encode(_ref.read(smartPlaylistsProvider)),
       );
       data['homePins'] = _ref.read(homePinsProvider);
+      data['wishlist'] = preferences.getString(Wishlist.key) ?? '[]';
+      data['covers'] = await _covers();
     }
     if (history) {
       data['searches'] = preferences.getStringList(_searchesKey) ?? const [];
+      if (_ref.read(autoplayLearningProvider) case final learning?) {
+        data['learning'] = await learning.backup();
+      }
+    }
+    final extensions = _ref.read(extensionControllerProvider.notifier);
+    if (parts.contains(BackupPart.downloads)) {
+      data['downloads'] = DownloadHistory.encode(
+        _ref.read(extensionControllerProvider).downloadQueue,
+      );
+    }
+    if (parts.contains(BackupPart.extensions)) {
+      data['extensions'] = await extensions.backup(secrets: secrets);
     }
     if (parts.contains(BackupPart.profile)) {
       final profile = _ref.read(userProfileProvider);
@@ -133,9 +156,52 @@ class BackupService {
         'photo': photo != null && await photo.exists()
             ? base64Encode(await photo.readAsBytes())
             : null,
+        'shape': profile.shape,
       };
     }
     return utf8.encode(jsonEncode(data));
+  }
+
+  /// The pictures the user gave to playlists, by name, and to the favourites.
+  Future<Map<String, Object?>> _covers() async {
+    Future<String?> picture(String? path) async {
+      final file = path == null ? null : File(path);
+      return file != null && await file.exists()
+          ? base64Encode(await file.readAsBytes())
+          : null;
+    }
+
+    final playlists = await _ref.read(libraryRepositoryProvider).playlists();
+    return {
+      'favourites': await picture(_ref.read(favouritesCoverProvider)),
+      'playlists': {
+        for (final playlist in playlists)
+          playlist.name: ?await picture(playlist.coverPath),
+      },
+    };
+  }
+
+  /// A cover chosen here stays.
+  Future<void> _restoreCovers(Map<String, Object?> covers) async {
+    final store = _ref.read(coverStoreProvider);
+    final repository = _ref.read(libraryRepositoryProvider);
+    if (covers['favourites'] case final String picture
+        when _ref.read(favouritesCoverProvider) == null) {
+      _ref
+          .read(favouritesCoverProvider.notifier)
+          .set(await store.keep(base64Decode(picture)));
+    }
+    if (covers['playlists'] case final Map<String, Object?> pictures) {
+      for (final playlist in await repository.playlists()) {
+        if (pictures[playlist.name] case final String picture
+            when playlist.coverPath == null) {
+          await repository.setPlaylistCover(
+            playlist.id,
+            await store.keep(base64Decode(picture)),
+          );
+        }
+      }
+    }
   }
 
   /// Which parts the backup in [bytes] has. Throws [NotABackupException].
@@ -160,15 +226,20 @@ class BackupService {
             BackupPart.collections,
           if (library is Map && library['plays'] is List) BackupPart.history,
           if (data['profile'] is Map) BackupPart.profile,
+          if (data['downloads'] is List) BackupPart.downloads,
+          if (data['extensions'] is List) BackupPart.extensions,
         },
       );
     }
     throw const NotABackupException();
   }
 
-  /// Brings back everything in [data]. Resolves to how many of its songs
-  /// aren't in this library.
-  Future<int> restore(Map<String, Object?> data) async {
+  /// Brings back everything in [data]. Its downloads are added to the ones
+  /// here, or take their place with [replaceDownloads].
+  Future<RestoreResult> restore(
+    Map<String, Object?> data, {
+    bool replaceDownloads = false,
+  }) async {
     final preferences = _preferences;
     var missing = 0;
     if (data['library'] case final Map<String, Object?> library) {
@@ -179,6 +250,26 @@ class BackupService {
       _ref.invalidate(listeningDaysProvider);
       final offsets = _ref.read(lyricsOffsetProvider.notifier);
       restored.lyricsOffsets.forEach(offsets.set);
+    }
+    // Until 2.4.1 it was with the settings.
+    if (data['wishlist'] ?? (data['settings'] as Map?)?[Wishlist.key]
+        case final String wishlist) {
+      await preferences.setString(Wishlist.key, wishlist);
+      _ref.invalidate(wishlistProvider);
+    }
+    if (data['covers'] case final Map<String, Object?> covers) {
+      await _restoreCovers(covers);
+    }
+    if (data['learning'] case final Map<String, Object?> learned) {
+      await _ref.read(autoplayLearningProvider)?.restore(learned);
+    }
+    if (data['downloads'] case final List<Object?> downloads) {
+      _ref
+          .read(extensionControllerProvider.notifier)
+          .restoreHistory(
+            DownloadHistory.decode(downloads),
+            replace: replaceDownloads,
+          );
     }
     if (data['smartPlaylists'] case final List<Object?> playlists) {
       _ref
@@ -206,9 +297,12 @@ class BackupService {
       }
       _ref
         ..invalidate(settingsProvider)
+        ..invalidate(lyricsSettingsProvider)
+        ..invalidate(lyricsOutputOffsetsProvider)
         ..invalidate(equalizerProvider)
         ..invalidate(audioOutputProvider)
         ..invalidate(playbackOptionsProvider)
+        ..invalidate(fineVolumeProvider)
         ..invalidate(trackOrderProvider)
         ..invalidate(libraryViewProvider)
         ..invalidate(tasteArtistsProvider)
@@ -217,6 +311,9 @@ class BackupService {
       final handler = _ref.read(audioHandlerProvider);
       await handler.applyAudioOutput(AudioOutputSettings.load(preferences));
       await handler.applyOptions(PlaybackOptions.load(preferences));
+      await handler.setFineVolume(
+        (FineVolume.load(preferences) ?? 100) / 100,
+      );
       // This finishes once a track is loaded, so it is not waited for.
       handler.applyEqualizer(EqualizerSettings.load(preferences)).ignore();
     }
@@ -228,16 +325,28 @@ class BackupService {
       _ref.invalidate(searchHistoryProvider);
     }
     if (data['profile'] case {'name': final String name}) {
-      final photo = (data['profile']! as Map)['photo'];
+      final {'photo': photo, 'shape': shape} = {
+        'photo': null,
+        'shape': null,
+        ...data['profile']! as Map,
+      };
       await _ref
           .read(userProfileProvider.notifier)
           .save(
             name: name,
             photo: photo is String ? await _picture(photo) : null,
             removePhoto: photo == null,
+            shape: shape is String ? shape : null,
           );
     }
-    return missing;
+    final failed = switch (data['extensions']) {
+      final List<Object?> extensions =>
+        await _ref
+            .read(extensionControllerProvider.notifier)
+            .restore(extensions),
+      _ => 0,
+    };
+    return (missingSongs: missing, failedExtensions: failed);
   }
 
   static Future<Uint8List?> _picture(String encoded) async {
@@ -274,12 +383,38 @@ class BackupService {
   }
 
   /// The settings that aren't text.
-  static const _kinds = {
+  static final _kinds = {
+    for (final option in [
+      ...LyricsSettings.all,
+      ...LibraryOptions.all,
+      ...DownloadOptions.all,
+    ])
+      option.key: ?switch (option.initial) {
+        bool() => _Kind.flag,
+        int() => _Kind.whole,
+        double() => _Kind.number,
+        _ => null,
+      },
+    'performance_mode': _Kind.flag,
     'accent_from_cover': _Kind.flag,
     'lyrics_scale': _Kind.number,
     'fold_navigation_on_scroll': _Kind.flag,
     'wave_seek_bar': _Kind.flag,
     'full_screen_cover': _Kind.flag,
+    FineVolume.key: _Kind.whole,
+    'autoplay_randomness': _Kind.number,
+    'pause_on_mute': _Kind.flag,
+    'shuffle_when_empty': _Kind.flag,
+    'skip_silence': _Kind.flag,
+    'spatial_audio': _Kind.flag,
+    'music_haptics': _Kind.flag,
+    'music_haptics_sensitivity': _Kind.number,
+    'music_haptics_strength': _Kind.number,
+    'player_cover_size': _Kind.number,
+    'player_cover_whole': _Kind.flag,
+    'player_moving_background': _Kind.flag,
+    'confirm_loud_volume': _Kind.flag,
+    'loud_volume_level': _Kind.whole,
     'auto_hide_lyrics_controls': _Kind.flag,
     'keep_screen_on_lyrics': _Kind.flag,
     'navigation_glass_clarity': _Kind.number,
@@ -290,12 +425,21 @@ class BackupService {
     'hide_status_bar': _Kind.flag,
     'show_repo_tab': _Kind.flag,
     'check_for_updates': _Kind.flag,
+    'full_liquid_glass': _Kind.flag,
+    'glass_outlines': _Kind.flag,
+    'force_blur': _Kind.flag,
+    'hero_animations': _Kind.flag,
+    'auto_update_extensions': _Kind.flag,
+    'save_download_history': _Kind.flag,
+    'preview_updates': _Kind.flag,
+    'detailed_logging': _Kind.flag,
     'stop_when_cleared': _Kind.flag,
     'record_listening': _Kind.flag,
     'equalizer_enabled': _Kind.flag,
     'equalizer_preamp': _Kind.number,
     'equalizer_saved': _Kind.list,
     'audio_output_rate': _Kind.whole,
+    'external_player': _Kind.flag,
     'autoplay': _Kind.flag,
     'level_volume': _Kind.flag,
     'level_by_album': _Kind.flag,

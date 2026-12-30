@@ -11,14 +11,28 @@ class AudioOutputChannel {
 
   final MethodChannel _channel;
 
-  Future<void> configure(AudioOutputSettings settings) async {
+  /// [skipSilence] keeps the audio at 16 bits, which skipping works on.
+  Future<void> configure(
+    AudioOutputSettings settings, {
+    bool skipSilence = false,
+  }) async {
     try {
       await _channel.invokeMethod<void>('configure', {
         'ffmpeg': settings.decoder == AudioDecoder.ffmpeg,
         'outputRate': settings.outputRateHz,
+        'skipSilence': skipSilence,
       });
     } on MissingPluginException {
       // Only Android has these choices.
+    }
+  }
+
+  /// Whether the phone may spatialize what plays. Heard at once.
+  Future<void> setSpatialAudio(bool enabled) async {
+    try {
+      await _channel.invokeMethod<void>('spatialAudio', enabled);
+    } on MissingPluginException {
+      // Only Android has this choice.
     }
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/widgets/artwork.dart';
 import '../../third_party/mornye/library_rows.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/spotiflac/mornye_theme.dart';
 import '../home/home_shelves.dart' show homeInset;
 
@@ -90,7 +91,7 @@ class CollectionRow extends StatelessWidget {
                   ),
                   if (chevron && selected == null) ...[
                     const SizedBox(width: 8),
-                    Icon(
+                    LookIcon(
                       CupertinoIcons.forward,
                       size: 18,
                       color: colors.onSurfaceVariant.withValues(alpha: 0.6),
@@ -133,7 +134,7 @@ class CollectionIcon extends StatelessWidget {
       color: MornyeTheme.controlFill(context),
       borderRadius: BorderRadius.circular(8),
     ),
-    child: Icon(
+    child: LookIcon(
       icon,
       size: size * 0.43,
       color: color ?? Theme.of(context).colorScheme.onSurfaceVariant,
@@ -189,6 +190,8 @@ class CoverTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.size,
+    this.cover,
+    this.badge,
     this.isCurrent = false,
     this.selected,
     required this.onTap,
@@ -201,6 +204,12 @@ class CoverTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final double size;
+
+  /// Drawn in place of the picture at [artPath].
+  final Widget? cover;
+
+  /// A word in the corner of the cover.
+  final String? badge;
   final bool isCurrent;
 
   /// Whether the tile is picked, while tiles are being selected.
@@ -231,7 +240,31 @@ class CoverTile extends StatelessWidget {
           children: [
             Stack(
               children: [
-                Artwork(path: artPath, size: size, radius: radius),
+                cover ?? Artwork(path: artPath, size: size, radius: radius),
+                if (badge case final badge?)
+                  PositionedDirectional(
+                    start: 4,
+                    top: 4,
+                    child: Container(
+                      constraints: BoxConstraints(maxWidth: size - 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        badge,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
                 if (selected != null)
                   PositionedDirectional(
                     end: 8,

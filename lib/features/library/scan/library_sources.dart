@@ -74,12 +74,16 @@ const _artworkMaxSize = 1000;
 
 /// Asks the platform to shrink a cover image. Returns false where the
 /// platform has no shrinker, so the caller keeps the original.
-Future<bool> shrinkArtworkOnPlatform(String source, String target) async {
+Future<bool> shrinkArtworkOnPlatform(
+  String source,
+  String target, {
+  int maxSize = _artworkMaxSize,
+}) async {
   try {
     return await _artwork.invokeMethod<bool>('downscale', {
           'source': source,
           'target': target,
-          'maxSize': _artworkMaxSize,
+          'maxSize': maxSize,
         }) ??
         false;
   } on MissingPluginException {

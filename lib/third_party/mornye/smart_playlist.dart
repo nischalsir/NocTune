@@ -7,6 +7,8 @@
 
 import 'package:flutter/foundation.dart' show immutable, listEquals;
 
+import '../../core/tr.dart';
+
 /// How a rule's value is entered, which picks its editor.
 enum SmartRuleInput {
   /// The operator says it all, as "Loved: yes".
@@ -158,32 +160,33 @@ class SmartPlaylist {
 
 /// The name of a rule field.
 String smartRuleFieldLabel(String id) => switch (id) {
-  SmartRuleFields.genre => 'Genre',
-  SmartRuleFields.year => 'Year',
-  SmartRuleFields.loved => 'Favourite',
-  SmartRuleFields.dateAdded => 'Date added',
-  SmartRuleFields.lastPlayed => 'Last played',
+  SmartRuleFields.genre => tr('Genre'),
+  SmartRuleFields.year => tr('Year'),
+  SmartRuleFields.loved => tr('Favourite'),
+  SmartRuleFields.dateAdded => tr('Date added'),
+  SmartRuleFields.lastPlayed => tr('Last played'),
   _ => id,
 };
 
 /// The short name of an operator.
 String smartRuleOperatorLabel(String id) => switch (id) {
   SmartRuleOperators.isValue => 'is',
-  SmartRuleOperators.isNot => 'is not',
+  SmartRuleOperators.isNot => tr('is not'),
   SmartRuleOperators.contains => 'contains',
-  SmartRuleOperators.notContains => 'does not contain',
+  SmartRuleOperators.notContains => tr('does not contain'),
   SmartRuleOperators.before => 'before',
   SmartRuleOperators.after => 'after',
   SmartRuleOperators.between => 'between',
-  SmartRuleOperators.inLast => 'in the last',
-  SmartRuleOperators.notInLast => 'not in the last',
+  SmartRuleOperators.inLast => tr('in the last'),
+  SmartRuleOperators.notInLast => tr('not in the last'),
   SmartRuleOperators.isTrue => 'yes',
   SmartRuleOperators.isFalse => 'no',
   SmartRuleOperators.never => 'never',
   _ => id,
 };
 
-String smartRuleDays(int days) => days == 1 ? '1 day' : '$days days';
+String smartRuleDays(int days) =>
+    tr('{count, plural, =1{1 day} other{{count} days}}', {'count': days});
 
 /// A rule as one line, such as "Genre is Rock".
 String smartRuleSentence(SmartRule rule) {
@@ -192,7 +195,11 @@ String smartRuleSentence(SmartRule rule) {
   String value(int index) =>
       index < rule.values.length ? rule.values[index] : '';
   return switch (rule.operator) {
-    SmartRuleOperators.between => '$field from ${value(0)} to ${value(1)}',
+    SmartRuleOperators.between => tr('{field} from {value} to {value2}', {
+      'field': field,
+      'value': value(0),
+      'value2': value(1),
+    }),
     SmartRuleOperators.inLast || SmartRuleOperators.notInLast =>
       '$field $operator ${smartRuleDays(int.tryParse(value(0)) ?? 0)}',
     SmartRuleOperators.isTrue ||

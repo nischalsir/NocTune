@@ -19,7 +19,17 @@ MediaItem _online(String id, {String title = 'Song'}) => MediaItem(
   extras: {kFolderExtra: 'source|$id'},
 );
 
-class _NoLibrary extends Fake implements LibraryRepository {}
+class _NoLibrary extends Fake implements LibraryRepository {
+  @override
+  Future<void> recordOnlinePlay(
+    Track song,
+    DateTime at, {
+    Duration listened = Duration.zero,
+  }) async {}
+
+  @override
+  Future<void> addOnlineListenedTime(String song, Duration listened) async {}
+}
 
 void main() {
   late SharedPreferences preferences;

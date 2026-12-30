@@ -7,9 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../core/audio_format.dart';
+import '../../core/kept_options.dart';
+import '../../core/theme/app_look.dart';
+import '../../core/tr.dart';
 import '../../data/models/playlist.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
+import 'library_options.dart';
 
 /// The parts of the library, in the order it ships. The names are saved, so
 /// renaming a value drops it from what the listener arranged.
@@ -24,9 +28,10 @@ enum LibrarySection {
   wishlist('Wishlist', CupertinoIcons.star),
   downloads('Downloads', CupertinoIcons.arrow_down_circle);
 
-  const LibrarySection(this.label, this.icon);
+  const LibrarySection(this._label, this.icon);
 
-  final String label;
+  final String _label;
+  String get label => tr(_label);
   final IconData icon;
 }
 
@@ -41,9 +46,10 @@ enum AlbumSort {
   sizeDown('Largest first', CupertinoIcons.floppy_disk),
   size('Smallest first', CupertinoIcons.floppy_disk);
 
-  const AlbumSort(this.label, this.icon);
+  const AlbumSort(this._label, this.icon);
 
-  final String label;
+  final String _label;
+  String get label => tr(_label);
   final IconData icon;
 
   List<TrackGroupSummary> apply(List<TrackGroupSummary> albums) {
@@ -386,6 +392,27 @@ final libraryViewProvider =
       LibraryViewController.new,
     );
 
+/// Whether the songs show as covers rather than rows. The Material look keeps
+/// its own choice, as it starts with covers.
+final songsAsCoversProvider = Provider<bool>(
+  (ref) => ref.watch(materialLookProvider) != null
+      ? ref.watch(
+          keptOptionsProvider.select(
+            (options) => options.of(LibraryOptions.songsAsCovers),
+          ),
+        )
+      : ref.watch(libraryViewProvider.select((view) => view.songsGrid)),
+);
+
+void setSongsAsCovers(WidgetRef ref, bool covers) =>
+    ref.read(materialLookProvider) != null
+    ? ref
+          .read(keptOptionsProvider.notifier)
+          .set(LibraryOptions.songsAsCovers, covers)
+    : ref
+          .read(libraryViewProvider.notifier)
+          .change((view) => view.copyWith(songsGrid: covers));
+
 /// The songs the filter lets through, in the chosen order.
 final filteredTracksProvider = Provider<AsyncValue<List<Track>>>((ref) {
   final filter = ref.watch(libraryViewProvider.select((view) => view.filter));
@@ -560,9 +587,9 @@ String? trackSection(Track track, TrackSort sort, DateTime now) {
     case TrackSort.fileName:
       return sectionLetter(track.fileName);
     case TrackSort.year:
-      return track.year?.toString() ?? 'Unknown year';
+      return track.year?.toString() ?? tr('Unknown year');
     case TrackSort.genre:
-      return track.genre ?? 'Unknown genre';
+      return track.genre ?? tr('Unknown genre');
     case TrackSort.dateAdded:
       final added = track.dateAdded;
       // In UTC, where every day is as long as the next.
@@ -572,10 +599,10 @@ String? trackSection(Track track, TrackSort sort, DateTime now) {
         now.day,
       ).difference(DateTime.utc(added.year, added.month, added.day)).inDays;
       return switch (days) {
-        <= 0 => 'Today',
-        1 => 'Yesterday',
-        < 7 => 'This week',
-        _ => '${_months[added.month - 1]} ${added.year}',
+        <= 0 => tr('Today'),
+        1 => tr('Yesterday'),
+        < 7 => tr('This week'),
+        _ => '${tr(_months[added.month - 1])} ${added.year}',
       };
     case TrackSort.duration || TrackSort.size:
       return null;

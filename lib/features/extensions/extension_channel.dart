@@ -136,6 +136,10 @@ class ExtensionChannel {
     return _parseExtensions(raw);
   }
 
+  /// The extension's files as a package that can be installed again.
+  Future<Uint8List?> pack(String id) =>
+      _channel.invokeMethod<Uint8List>('pack', id);
+
   Future<List<InstalledExtension>> installFromUrl(String url) async {
     if (!isSupported) return const [];
     final raw = await _channel.invokeListMethod<Object?>('installFromUrl', {
@@ -318,6 +322,26 @@ class ExtensionChannel {
     ];
   }
 
+  /// The front page of the extension called [providerId] as it sends it, or
+  /// the whole of one [section] of it. Throws when it can't be read.
+  Future<List<Map<String, Object?>>> exploreFeed(
+    String providerId, {
+    String? section,
+  }) async {
+    if (!isSupported) return const [];
+    final raw = await _channel.invokeListMethod<Object?>('browseFeed', {
+      'providerId': providerId,
+      'options': {
+        'layouts': ['moods'],
+        'section': ?section,
+      },
+    });
+    return [
+      for (final section in raw ?? const [])
+        if (section is Map<Object?, Object?>) section.cast<String, Object?>(),
+    ];
+  }
+
   /// Songs like [seeds] from the extension called [providerId]. Throws when
   /// it can't tell.
   Future<List<ExtensionTrackResult>> relatedTracks(
@@ -373,6 +397,23 @@ class ExtensionChannel {
       if (quality != null && quality.isNotEmpty) 'quality': quality,
     });
     return raw?['filePath'] as String?;
+  }
+
+  /// Whether what is downloaded now costs no mobile data.
+  Future<bool> onWifi() async {
+    if (!isSupported) return true;
+    return await _channel.invokeMethod<bool>('onWifi') ?? true;
+  }
+
+  /// Has Android's own music index take in the files at [paths], or that they
+  /// are gone.
+  Future<void> index(List<String> paths) async {
+    if (isSupported) await _channel.invokeMethod<void>('index', paths);
+  }
+
+  /// Keeps the app running for its downloads while another one is open.
+  Future<void> holdDownloads(bool hold) async {
+    if (isSupported) await _channel.invokeMethod<void>('holdDownloads', hold);
   }
 
   static int? _lastProxyPort;

@@ -2,6 +2,8 @@
 // without a device. Uses fixed sample data, never the real library.
 //
 //     flutter test tool/preview_screens.dart --dart-define=OUT=<folder>
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -56,6 +58,7 @@ import 'package:noctune/features/playback/analysis/audio_analysis.dart';
 import 'package:noctune/features/playback/analysis/hires_report.dart';
 import 'package:noctune/features/playback/analysis/spectrogram_colors.dart';
 import 'package:noctune/features/playback/audio_capabilities.dart';
+import 'package:noctune/core/kept_options.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
 import 'package:noctune/features/playback/now_playing_route.dart';
 import 'package:noctune/features/playback/now_playing_screen.dart';
@@ -69,14 +72,34 @@ import 'package:noctune/features/settings/pages/appearance_page.dart';
 import 'package:noctune/features/settings/pages/backup_page.dart';
 import 'package:noctune/features/settings/pages/notifications_page.dart';
 import 'package:noctune/features/settings/pages/playback_page.dart';
+import 'package:noctune/features/settings/places/settings_profile_card.dart';
+import 'package:noctune/third_party/mornye/profile/profile_overview.dart';
+import 'package:noctune/third_party/mornye/autoplay_taste.dart' show AutoplayTastePlay;
+import 'package:noctune/third_party/mornye/autoplay_personalization.dart' show AutoplayFeedbackKind;
+import 'package:noctune/features/profile/profile_overview_provider.dart';
+import 'package:noctune/features/settings/places/place_tile.dart';
+import 'package:noctune/features/equalizer/equalizer_screen.dart';
+import 'package:noctune/third_party/mornye/profile/profile_page.dart';
+import 'package:noctune/features/settings/pages/logs_page.dart';
+import 'package:noctune/features/settings/pages/lyrics_providers_page.dart';
+import 'package:noctune/features/settings/pages/statistics_page.dart';
+import 'package:noctune/features/settings/pages/storage_page.dart';
+import 'package:noctune/features/settings/settings_page_frame.dart';
 import 'package:noctune/features/settings/storage.dart';
+import 'package:noctune/third_party/mornye/material/settings_place.dart';
 import 'package:noctune/features/startup/startup_prompts.dart';
+import 'package:noctune/features/startup/update_dialog.dart';
 import 'package:noctune/features/startup/update_service.dart';
+import 'package:noctune/third_party/mornye/update_download.dart';
 import 'package:noctune/third_party/mornye/library_mixes.dart';
+import 'package:noctune/third_party/mornye/material/home_stage.dart';
 import 'package:noctune/third_party/mornye/switch.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'preview_feed.dart';
+
 const _out = String.fromEnvironment('OUT');
+const _material = String.fromEnvironment('LOOK') == 'material';
 // The fonts Flutter ships for Material apps; `flutter test` sets FLUTTER_ROOT.
 final _fonts =
     '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
@@ -84,7 +107,24 @@ final _fonts =
 // The playlist page asks for the repository; the previews never write to it.
 class _NoRepository extends Fake implements LibraryRepository {
   @override
-  Future<List<TrackGroupSummary>> groups(TrackGroup group) async => const [];
+  Future<String?> importedLyrics(int trackId) async => null;
+
+  static List<Track> songs = const [];
+
+  @override
+  Stream<void> get changes => const Stream.empty();
+
+  @override
+  Future<List<Track>> tracksByIds(List<int> ids) async => [
+    for (final song in songs)
+      if (ids.contains(song.id)) song,
+  ];
+
+  @override
+  Future<List<TrackGroupSummary>> groups(
+    TrackGroup group, {
+    ArtistGrouping artists = ArtistGrouping.track,
+  }) async => const [];
 }
 
 /// A year of listening to [library], more in the evenings of some months.
@@ -103,6 +143,9 @@ class _YearOfPlays extends _NoRepository {
   Future<Map<int, Duration>> listenedPerPlay() async => const {};
 
   @override
+  Future<List<OnlinePlay>> onlinePlays() async => const [];
+
+  @override
   Future<List<({int trackId, DateTime at})>> playTimes(
     DateTime start,
     DateTime end,
@@ -117,6 +160,16 @@ class _YearOfPlays extends _NoRepository {
           ),
     ];
   }
+}
+
+class _NeverPlayed extends _YearOfPlays {
+  _NeverPlayed(super.library);
+
+  @override
+  Future<List<({int trackId, DateTime at})>> playTimes(
+    DateTime start,
+    DateTime end,
+  ) async => const [];
 }
 
 /// An analysis of a song that never was: beats over a falling spectrum.
@@ -224,19 +277,25 @@ class _Storage extends Fake implements StorageService {
   bool get downloading => false;
 
   @override
-  Future<StorageUse> measure() async => (
-    bytes: const {
-      CacheKind.covers: 48300000,
-      CacheKind.analyses: 2100000,
-      CacheKind.temporary: 0,
-      CacheKind.pictures: 31000000,
-    },
-    searches: 4,
-  );
+  Future<StorageUse> measure() async => const {
+    CacheKind.covers: (files: 312, bytes: 48300000),
+    CacheKind.analyses: (files: 9, bytes: 2100000),
+    CacheKind.temporary: (files: 0, bytes: 0),
+    CacheKind.pictures: (files: 87, bytes: 31000000),
+  };
 }
 
 /// Takes the equaliser's settings and does nothing with them.
 class _SilentHandler extends Fake implements NocAudioHandler {
+  @override
+  int queueGeneration = 0;
+
+  @override
+  bool resumesSession = true;
+
+  @override
+  Duration get position => const Duration(seconds: 63);
+
   @override
   // ignore: overridden_fields
   final playbackState = BaseAudioHandler().playbackState;
@@ -269,6 +328,68 @@ class _OptionsHandler extends _SilentHandler {
     setGain: (_) {},
     setPauseAtEnd: (_) {},
   );
+}
+
+/// An online source with a fixed feed.
+/// With a few extensions installed.
+class _Shelf extends _Online {
+  const _Shelf();
+
+  static final _list = [
+    for (final map in const [
+      {
+        'id': 'deezer',
+        'displayName': 'Deezer',
+        'version': '1.3.11',
+        'latestVersion': '1.3.12',
+        'description':
+            'Deezer metadata and lossless Hi-Res downloads, with audio '
+            'quality measured from each downloaded file and complete release '
+            'metadata. It also finds songs, albums, artists and playlists, '
+            'and fills in what your own files leave out.',
+        'hasMetadataProvider': true,
+        'hasDownloadProvider': true,
+        'hasCustomSearch': true,
+        'permissions': ['network:api.deezer.com', 'storage', 'file'],
+        'urlPatterns': ['deezer.com'],
+        'qualityOptions': [
+          {'id': 'flac', 'label': 'Lossless', 'description': 'FLAC'},
+          {'id': 'mp3', 'label': 'High', 'description': 'MP3 320'},
+        ],
+        'settings': [
+          {'key': 'lyrics', 'label': 'Keep lyrics', 'type': 'boolean'},
+        ],
+      },
+      {
+        'id': 'spotify-web',
+        'displayName': 'Spotify Web',
+        'version': '2.0.0',
+        'description': 'Finds songs and names.',
+        'hasMetadataProvider': true,
+        'enabled': false,
+      },
+      {
+        'id': 'gamma',
+        'displayName': 'Gamma',
+        'version': '3.0.0',
+        'description': 'Words for your songs.',
+        'hasLyricsProvider': true,
+        'status': 'error',
+        'errorMessage': 'index.js is missing',
+      },
+    ])
+      InstalledExtension.fromMap(map),
+  ];
+
+  @override
+  Future<List<InstalledExtension>> init({required String musicDir}) async =>
+      _list;
+
+  @override
+  Future<List<InstalledExtension>> list() async => _list;
+
+  @override
+  Future<List<InstalledExtension>> checkUpdates() async => _list;
 }
 
 /// An online source with a fixed feed.
@@ -557,6 +678,8 @@ Future<void> _loadFonts() async {
   // from the asset bundle the test runner builds.
   for (final (family, asset) in const [
     ('Inter', 'assets/fonts/InterVariable.ttf'),
+    ('Google Sans Flex', 'assets/fonts/GoogleSansFlex.ttf'),
+    ('Material Symbols Rounded', 'assets/fonts/MaterialSymbolsRounded.ttf'),
     (
       'packages/cupertino_icons/CupertinoIcons',
       'packages/cupertino_icons/assets/CupertinoIcons.ttf',
@@ -604,7 +727,10 @@ void main() {
     Track track(int id, String title, String artist, String codec, int plays) =>
         Track(
           id: id,
-          uri: '/music/$title.flac',
+          // One song may be a real file, for the page that reads its tags.
+          uri: id == 1 && const bool.hasEnvironment('SONG')
+              ? const String.fromEnvironment('SONG')
+              : '/music/$title.flac',
           fileName: '$title.flac',
           folder: '/music',
           title: title,
@@ -632,14 +758,19 @@ void main() {
       track(6, 'After the Rain', 'The Quiet Hours', 'flac', 2),
       track(7, 'Harbour Lights', 'Marlowe', 'flac', 1),
     ];
+    _NoRepository.songs = tracks;
 
-    // ignore: invalid_use_of_visible_for_testing_member
     SharedPreferences.setMockInitialValues({
       'welcome_seen': true,
       'last_version_run': '1.0.0+1',
       'search_history': ['aurora vale', 'winter harbour', 'rain sounds'],
       // --dart-define=THEME=light renders the light theme instead.
       'theme_mode': const String.fromEnvironment('THEME', defaultValue: 'dark'),
+      // --dart-define=LOOK=material renders the Material look instead.
+      'theme_style': const String.fromEnvironment('LOOK', defaultValue: 'glass'),
+      // --dart-define=SLEEVES=true shows the Material search as covers.
+      'cover_search': const bool.fromEnvironment('SLEEVES'),
+      'search_history_covers': jsonEncode({'aurora vale': covers[0], 'rain sounds': covers[2]}),
     });
     final preferences = await SharedPreferences.getInstance();
     const installed = AppVersion(1, 0, 0, 1);
@@ -661,6 +792,8 @@ void main() {
     }) async {
       // --dart-define=ONLY=7_ renders only the shots with that in their name.
       if (!name.contains(const String.fromEnvironment('ONLY'))) return;
+      // Each shot starts with the songs as covers.
+      await preferences.remove('library_songs_as_covers');
       tester.view.physicalSize = const Size(780, 1688);
       tester.view.devicePixelRatio = 2;
       final key = GlobalKey();
@@ -959,7 +1092,7 @@ void main() {
       settleAfterAct: false,
       act: () async {
         finger = await tester.startGesture(
-          tester.getCenter(find.text('Library').last),
+          tester.getCenter(find.byTooltip('Library').last),
         );
         await tester.pump();
         // The lens moves on a ticker, so it needs its frames one by one.
@@ -984,6 +1117,148 @@ void main() {
             await tester.pump(const Duration(milliseconds: 300));
           }
           await tester.tap(find.text(link).last);
+          for (var i = 0; i < 40; i++) {
+            await tester.pump(const Duration(milliseconds: 17));
+          }
+        },
+      );
+    }
+    // The Material player, opened from the mini-player as on the phone.
+    Future<void> playerFrames(int count) async {
+      for (var i = 0; i < count; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 40)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> materialPlayer(
+      String name, {
+      Map<String, Object> prefs = const {},
+      Track? song,
+      bool atmos = false,
+      double pull = 0,
+      Future<void> Function()? act,
+    }) async {
+      if (!name.contains(const String.fromEnvironment('ONLY'))) return;
+      for (final MapEntry(:key, :value) in prefs.entries) {
+        keepOption(preferences, key, value);
+      }
+      await tester.pumpWidget(const SizedBox());
+      TestGesture? finger;
+      await shoot(
+        name,
+        child: const NocTuneApp(),
+        playing: song ?? tracks[0],
+        atmos: atmos,
+        settleAfterAct: false,
+        act: () async {
+          final bar = find.byKey(miniPlayerSurfaceKey);
+          if (pull > 0) {
+            finger = await tester.startGesture(tester.getCenter(bar));
+            for (var i = 0; i < 20; i++) {
+              await finger!.moveBy(Offset(0, -pull / 20));
+              await tester.pump(const Duration(milliseconds: 16));
+            }
+            return;
+          }
+          await tester.tap(bar);
+          await playerFrames(14);
+          await act?.call();
+        },
+      );
+      await finger?.up();
+      await tester.pump();
+      for (final key in prefs.keys) {
+        await preferences.remove(key);
+      }
+    }
+
+    if (_material) {
+      await materialPlayer('mp_card');
+      await materialPlayer(
+        'mp_full',
+        prefs: const {'full_screen_cover': true, 'player_cover_whole': false},
+        song: tracks[1],
+      );
+      await materialPlayer(
+        'mp_moving',
+        prefs: const {'player_moving_background': true, 'player_shows_volume': true},
+        song: tracks[2],
+      );
+      await materialPlayer('mp_pull1', pull: 120);
+      await materialPlayer('mp_pull2', pull: 330);
+      await materialPlayer(
+        'mp_lyrics',
+        act: () async {
+          await tester.tap(find.byTooltip('Show lyrics'));
+          await playerFrames(12);
+        },
+      );
+      await materialPlayer(
+        'mp_lyrics_menu',
+        act: () async {
+          await tester.tap(find.byTooltip('Show lyrics'));
+          await playerFrames(10);
+          await tester.tap(find.byTooltip('Lyrics options'));
+          await playerFrames(8);
+        },
+      );
+      await materialPlayer(
+        'mp_menu',
+        act: () async {
+          await tester.tap(find.byTooltip('More for this track'));
+          await playerFrames(10);
+        },
+      );
+      for (final (name, slim) in const [
+        ('mp_reading', false),
+        ('mp_reading_slim', true),
+      ]) {
+        await materialPlayer(
+          name,
+          prefs: {'compact_player': slim},
+          act: () async {
+            await tester.tap(find.byTooltip('Show lyrics'));
+            await playerFrames(8);
+            await tester.tap(find.byTooltip('Lyrics options'));
+            await playerFrames(8);
+            await tester.tap(find.text('Full screen'));
+            await playerFrames(16);
+          },
+        );
+      }
+      await materialPlayer(
+        'mp_sleep',
+        act: () async {
+          await tester.tap(find.byTooltip('More for this track'));
+          await playerFrames(8);
+          await tester.dragFrom(const Offset(195, 600), const Offset(0, -300));
+          await playerFrames(4);
+          await tester.tap(find.text('Sleep timer'));
+          await playerFrames(14);
+        },
+      );
+      await materialPlayer(
+        'mp_queue_half',
+        act: () async {
+          final finger = await tester.startGesture(const Offset(195, 640));
+          for (var i = 0; i < 16; i++) {
+            await finger.moveBy(const Offset(0, -14));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        },
+      );
+      await materialPlayer(
+        'mp_queue_open',
+        act: () async {
+          await tester.flingFrom(
+            const Offset(195, 640),
+            const Offset(0, -260),
+            1500,
+          );
+          await playerFrames(20);
         },
       );
     }
@@ -1141,6 +1416,239 @@ void main() {
       playing: tracks[0],
       act: () => tester.tap(find.byTooltip('Settings')),
     );
+    // The Material look's places of Settings.
+    Future<void> frames(int count, [int ms = 60]) async {
+      for (var i = 0; i < count; i++) {
+        await tester.pump(Duration(milliseconds: ms));
+      }
+    }
+
+    Future<void> openPlaces({SettingsPlace? place, String? part}) async {
+      // The navigator outlives a shot, with the pages the last one opened.
+      while (rootNavigatorKey.currentState?.canPop() ?? false) {
+        rootNavigatorKey.currentState!.pop();
+        await frames(20);
+      }
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await frames(40);
+      if (place == null) return;
+      final tile = find.byWidgetPredicate(
+        (widget) => widget is PlaceTileBox && widget.place == place,
+      );
+      await tester.ensureVisible(tile);
+      await frames(4);
+      await tester.tap(tile, warnIfMissed: false);
+      await frames(1, 16);
+      if (part == null) return;
+      await frames(40);
+      if (part.isEmpty) return;
+      await tester.tap(find.text(part).last, warnIfMissed: false);
+      await frames(40);
+    }
+
+    if (_material) {
+      for (final end in [false, true]) {
+        await shoot(
+          'sp_root${end ? '_end' : ''}',
+          child: const NocTuneApp(),
+          playing: tracks[0],
+          settleAfterAct: false,
+          act: () async {
+            await openPlaces();
+            if (!end) return;
+            await tester.drag(
+              find.byType(CustomScrollView).last,
+              const Offset(0, -900),
+            );
+            await frames(20);
+          },
+        );
+      }
+      for (final ms in [60, 140, 260]) {
+        await shoot(
+          'sp_opening_$ms',
+          child: const NocTuneApp(),
+          playing: tracks[0],
+          settleAfterAct: false,
+          act: () async {
+            await openPlaces(place: SettingsPlace.layout);
+            await frames(ms ~/ 10, 10);
+          },
+        );
+      }
+      for (final place in SettingsPlace.values) {
+        for (final part in place.parts) {
+          for (final down in [false, true]) {
+            await shoot(
+              'sq_${place.name}_${part.name}${down ? '_down' : ''}',
+              child: const NocTuneApp(),
+              playing: tracks[0],
+              settleAfterAct: false,
+              act: () async {
+                await openPlaces(
+                  place: place,
+                  part: part == place.parts.first ? '' : part.title,
+                );
+                if (!down) return;
+                await tester.dragFrom(
+                  const Offset(200, 700),
+                  const Offset(0, -600),
+                );
+                await frames(20);
+              },
+            );
+          }
+        }
+      }
+      for (final (name, page) in <(String, Widget)>[
+        ('logs', const LogsPage()),
+        ('providers', const LyricsProvidersPage()),
+        ('storage', const StoragePage()),
+        ('equalizer', const EqualizerScreen()),
+        ('statistics', const StatisticsPage()),
+        ('profile', const ProfilePage()),
+      ]) {
+        for (final down in [false, true]) {
+          await shoot(
+            'pg_$name${down ? '_down' : ''}',
+            child: const NocTuneApp(),
+            playing: tracks[0],
+            settleAfterAct: false,
+            act: () async {
+              await openPlaces();
+              final context = tester.element(find.byTooltip('Search settings'));
+              unawaited(openSettingsPage(context, page));
+              await frames(20);
+              if (!down) return;
+              await tester.dragFrom(
+                const Offset(200, 700),
+                const Offset(0, -500),
+              );
+              await frames(20);
+            },
+          );
+        }
+      }
+      for (final state in ['60', '160', '300', '', 'down', 'end', 'edit']) {
+        await shoot(
+          'mf_profile${state.isEmpty ? '' : '_$state'}',
+          child: const NocTuneApp(),
+          playing: tracks[0],
+          repository: _YearOfPlays(tracks),
+          overrides: [
+            profileRhythmProvider.overrideWith(
+              (ref) => ProfileRhythm.of([
+                for (var i = 0; i < 90; i++)
+                  AutoplayTastePlay(
+                    song: '',
+                    artist: '',
+                    at: DateTime(2026, 1, 1, (i * i ~/ 7 + 15) % 24),
+                    kind: i % 6 == 0
+                        ? AutoplayFeedbackKind.skipped
+                        : AutoplayFeedbackKind.listened,
+                    reward: 1,
+                  ),
+              ]),
+            ),
+          ],
+          settleAfterAct: false,
+          act: () async {
+            await openPlaces();
+            await tester.tap(find.byType(SettingsProfileCard));
+            await frames(1, 16);
+            final ms = int.tryParse(state);
+            if (ms != null) return frames(ms ~/ 10, 10);
+            await frames(20);
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 300)),
+            );
+            await frames(40);
+            if (state == 'edit') {
+              await tester.tap(find.byTooltip('Edit profile').last);
+              await frames(30);
+            }
+            for (
+              var i = 0;
+              i < (state == 'down' ? 1 : (state == 'end' ? 4 : 0));
+              i++
+            ) {
+              await tester.dragFrom(
+                const Offset(200, 700),
+                const Offset(0, -480),
+              );
+              await frames(20);
+            }
+          },
+        );
+      }
+      for (final state in ['', 'bar', 'year', 'month', 'down', 'end', 'none']) {
+        await shoot(
+          'mt_statistics${state.isEmpty ? '' : '_$state'}',
+          child: const NocTuneApp(),
+          playing: tracks[0],
+          repository: state == 'none'
+              ? _NeverPlayed(tracks)
+              : _YearOfPlays(tracks),
+          settleAfterAct: false,
+          act: () async {
+            await openPlaces();
+            final context = tester.element(find.byTooltip('Search settings'));
+            unawaited(openSettingsPage(context, const StatisticsPage()));
+            await frames(20);
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 300)),
+            );
+            await frames(40);
+            switch (state) {
+              case 'bar':
+                await tester.tapAt(const Offset(150, 480));
+              case 'year' || 'month':
+                await tester.tap(find.text('${DateTime.now().year}').first);
+                await frames(40);
+                if (state == 'month') {
+                  await tester.tapAt(const Offset(150, 480));
+                }
+              case 'down':
+                await tester.dragFrom(
+                  const Offset(200, 700),
+                  const Offset(0, -520),
+                );
+              case 'end':
+                await tester.dragFrom(
+                  const Offset(200, 700),
+                  const Offset(0, -520),
+                );
+                await frames(20);
+                await tester.dragFrom(
+                  const Offset(200, 700),
+                  const Offset(0, -600),
+                );
+            }
+            await frames(40);
+          },
+        );
+      }
+      for (final words in ['', 'cover', 'zzz']) {
+        await shoot(
+          'sp_search_${words.isEmpty ? 'none' : words}',
+          child: const NocTuneApp(),
+          playing: tracks[0],
+          settleAfterAct: false,
+          act: () async {
+            await openPlaces();
+            await tester.tap(find.byTooltip('Search settings'));
+            await frames(20);
+            if (words.isNotEmpty) {
+              await tester.enterText(find.byType(TextField).last, words);
+            }
+            await frames(40);
+          },
+        );
+      }
+    }
     AppLog.instance
       ..info('Library', 'Scan finished: 319 songs, 4 new')
       ..warning('Lyrics', 'No synced lyrics for Paper Lanterns')
@@ -1307,6 +1815,10 @@ void main() {
           ..idleTimeout = Duration.zero;
     Future<void> openPick(String label, {double scroll = 0}) async {
       final card = find.bySemanticsLabel(RegExp(label));
+      if (_material) {
+        await tester.tap(find.text('Aurora Vale').first);
+        return;
+      }
       while (card.evaluate().isEmpty || tester.getTopLeft(card).dx > 200) {
         await tester.drag(find.byType(TopPicksShelf), const Offset(-130, 0));
         await tester.pump(const Duration(milliseconds: 600));
@@ -1337,7 +1849,10 @@ void main() {
       (
         'home_more',
         () async {
-          await tester.drag(find.byType(TopPicksShelf), const Offset(-520, 0));
+          await tester.drag(
+            find.byType(_material ? HomeStage : TopPicksShelf),
+            const Offset(-520, 0),
+          );
         },
       ),
       ('mix', () => openPick('^Favorites Mix')),
@@ -1446,6 +1961,10 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 300));
       }
+      // Covers on their way take only so much of a long frame.
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
     }
 
     Finder inLibrary(String text) => find
@@ -1460,19 +1979,84 @@ void main() {
       String name, [
       List<Object> steps = const [],
       double drag = 0,
-    ]) => shoot(
+      String destination = 'Library',
+      ExtensionChannel channel = const _Online(),
+    ]) async {
+      // The shell's keys would carry the last shot's pages over.
+      if (name.contains(const String.fromEnvironment('ONLY'))) {
+        await tester.pumpWidget(const SizedBox());
+      }
+      await shoot(
       name,
       child: const NocTuneApp(),
       playing: tracks[0],
+      channel: channel,
       act: () async {
-        await tester.tap(find.text('Library').last, warnIfMissed: false);
+        // The Material bar names only the open tab.
+        final tab = find.byTooltip(destination);
+        await tester.tap(
+          tab.evaluate().isEmpty ? find.text(destination).last : tab.last,
+          warnIfMissed: false,
+        );
         await tester.pump(const Duration(milliseconds: 600));
+        // The page's entrance leaves out its first frame, however long.
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
         for (final step in steps) {
           switch (step) {
+            case ('wait', final int seconds):
+              for (var i = 0; i < seconds * 30; i++) {
+                await tester.pump(const Duration(milliseconds: 34));
+              }
+            case 'keys':
+              FocusManager.instance.primaryFocus?.unfocus();
+              for (var i = 0; i < 6; i++) {
+                await settleCovers();
+                await tester.pump(const Duration(milliseconds: 200));
+              }
+            case ('to', final String text):
+              await settleCovers();
+              await tester.pump(const Duration(milliseconds: 600));
+              await tester.dragUntilVisible(
+                find.text(text),
+                find.byType(CustomScrollView).last,
+                const Offset(0, -200),
+              );
+              await tester.drag(
+                find.byType(CustomScrollView).last,
+                const Offset(0, 250),
+              );
+            case ('open', final String text):
+              await settleCovers();
+              await tester.pump(const Duration(milliseconds: 600));
+              await tester.tap(find.text(text).last);
+              await settleCovers();
+            case ('at', final double y):
+              await settleCovers();
+              await tester.pump(const Duration(seconds: 1));
+              await tester.tapAt(Offset(80, y));
+              await settleCovers();
+            case ('top', final String text):
+              await settleCovers();
+              await tester.tap(find.text(text).first);
+              await settleCovers();
             case ('type', final String text):
               await tester.enterText(find.byType(TextField).last, text);
             case ('tip', final String tip):
               await tester.tap(find.byTooltip(tip).last);
+            case ('first', final String tip):
+              await tester.tap(find.byTooltip(tip).first);
+            case ('pill', final String text):
+              final pill = find.text(text);
+              if (tester.getCenter(pill).dx > 360) {
+                await tester.drag(
+                  find.byKey(const ValueKey('library-page-pills')),
+                  const Offset(-300, 0),
+                );
+              }
+              await tester.pump(const Duration(milliseconds: 600));
+              await tester.tap(find.text(text));
             case ('hold', final String text):
               await tester.longPress(inLibrary(text));
             case ('row', final String text):
@@ -1485,11 +2069,160 @@ void main() {
           await tester.pump(const Duration(milliseconds: 600));
         }
         if (drag != 0) {
+          await settleCovers();
           await tester.dragFrom(const Offset(195, 600), Offset(0, -drag));
         }
         await settleCovers();
       },
     );
+    }
+
+    // The Material Library's pages, picked by their pills.
+    if (const String.fromEnvironment('LOOK') == 'material') {
+      await library('ml_songs');
+      await library('ml_songs_down', const [], 200);
+      await library('ml_songs_list', const [('tip', 'Show as list')]);
+      await library('ml_songs_list_down', const [('tip', 'Show as list')], 420);
+      await library('ml_songs_select', const [
+        ('hold', 'Low Tide'),
+        'Select',
+      ]);
+      await library('ml_sort', const ['Title A–Z']);
+      await library('ml_menu', const [('tip', 'Add music')]);
+      await library('ml_sections', const [
+        ('tip', 'Add music'),
+        'Edit sections',
+      ]);
+      await library('ml_search', const [
+        ('first', 'Search'),
+        ('type', 'l'),
+      ]);
+      for (final page in ['Albums', 'Artists', 'Genres', 'Playlists', 'Folders']) {
+        await library('ml_${page.toLowerCase()}', [('pill', page)]);
+      }
+    }
+
+    // The Material pages of an album, an artist, a playlist and others.
+    if (const String.fromEnvironment('LOOK') == 'material') {
+      const album = [('pill', 'Albums'), ('open', 'Midnight Sessions')];
+      const artist = [('pill', 'Artists'), ('at', 300.0)];
+      const playlist = [('pill', 'Playlists'), ('open', 'Night drive')];
+      for (final (name, steps, drag) in <(String, List<Object>, double)>[
+        ('mc_album', album, 0),
+        ('mc_album_mid', album, 150),
+        ('mc_album_down', album, 420),
+        ('mc_album_end', album, 1400),
+        ('mc_album_menu', [...album, ('tip', 'Options')], 0),
+        ('mc_album_find', [...album, ('tip', 'Options'), 'Find a song', ('type', 'l')], 0),
+        ('mc_artist', artist, 0),
+        ('mc_artist_down', artist, 420),
+        ('mc_playlist', playlist, 0),
+        ('mc_playlist_mid', playlist, 200),
+        ('mc_playlist_down', playlist, 420),
+        ('mc_genre', const [('pill', 'Genres'), ('open', 'Ambient')], 0),
+        ('mc_select', [...album, ('tip', 'Options'), 'Select songs'], 0),
+      ]) {
+        await library(name, steps, drag);
+      }
+      // A song's own page.
+      const song = [('hold', 'Northern Lights'), 'Details'];
+      const gone = [('hold', 'Low Tide'), 'Details'];
+      for (final (name, steps, drag) in <(String, List<Object>, double)>[
+        ('md_song', song, 0),
+        ('md_song_mid', song, 330),
+        ('md_song_down', song, 760),
+        ('md_song_end', song, 2400),
+        ('md_song_menu', [...song, ('tip', 'Options')], 0),
+        ('md_song_far', song, 1300),
+        ('md_song_words', [...song, ('to', 'Lyrics'), 'Lights are dancing over snow'], 0),
+        ('md_song_check', [...song, 'Check'], 0),
+        ('md_song_numbers', [...song, ('to', 'All numbers'), 'All numbers'], 200),
+        ('md_gone', gone, 0),
+        ('md_gone_down', gone, 600),
+      ]) {
+        await library(name, steps, drag);
+      }
+    }
+
+    if (const String.fromEnvironment('LOOK') == 'material') {
+      for (final (name, title, drag) in const [
+        ('mo_album', ('top', 'Harbour Songs'), 0.0),
+        ('mo_album_down', ('top', 'Harbour Songs'), 420.0),
+        ('mo_artist', ('at', 480.0), 0.0),
+        ('mo_artist_down', ('at', 480.0), 420.0),
+      ]) {
+        await library(
+          name,
+          [const ('type', 'harbour'), const ('type', 'harbour'), title],
+          drag,
+          'Search',
+          _Searching(covers),
+        );
+      }
+    }
+
+    // The Material Extensions tab, one page of it at a time.
+    if (const String.fromEnvironment('LOOK') == 'material') {
+      for (final (name, steps, drag) in <(String, List<Object>, double)>[
+        ('mr_page', const [], 0),
+        ('mr_down', const [], 420),
+        ('mr_lyrics', const ['Lyrics'], 0),
+        ('mr_search', const [('tip', 'Search extensions...'), ('type', 'ly')], 0),
+        ('mr_none', const [('tip', 'Search extensions...'), ('type', 'zzz')], 0),
+        ('mr_repos', const [('tip', 'Repositories')], 0),
+        ('mr_extension', const ['Deezer'], 0),
+        ('mr_extension_down', const ['Deezer'], 500),
+        ('mr_offer', const [('tip', 'Search extensions...'), ('type', 'melon'), 'Melon Music'], 0),
+        ('mr_broken', const ['Gamma'], 0),
+      ]) {
+        await library(
+          name,
+          steps,
+          drag,
+          'Repo',
+          const _Shelf(),
+        );
+      }
+    }
+
+    // The Material Search tab, with a front page and without.
+    if (const String.fromEnvironment('LOOK') == 'material') {
+      for (final (name, steps, drag) in <(String, List<Object>, double)>[
+        ('ms_page', const [], 0),
+        ('ms_down1', const [], 560),
+        ('ms_down2', const [], 1150),
+        ('ms_down3', const [], 1750),
+        ('ms_down4', const [], 2400),
+        ('ms_recent', const [('type', '')], 0),
+        ('ms_found', const [('type', 'li')], 0),
+        ('ms_found_down', const [('type', 'li')], 420),
+        ('ms_none', const [('type', 'zzzz')], 0),
+        ('ms_source', const [('tip', 'Home feed provider')], 0),
+        ('ms_whole', const [('to', 'Quick picks'), ('tip', 'Show all: Quick picks')], 0),
+        ('ms_whole_3s', const [('to', 'Quick picks'), ('tip', 'Show all: Quick picks'), ('wait', 3)], 0),
+        ('ms_whole_6s', const [('to', 'Quick picks'), ('tip', 'Show all: Quick picks'), ('wait', 6)], 0),
+        ('ms_whole_down', const [('to', 'Quick picks'), ('tip', 'Show all: Quick picks')], 420),
+        ('ms_whole_artists', const [('to', 'Hot artists'), ('tip', 'Show all: Hot artists')], 0),
+        ('ms_whole_chart', const [('to', 'Top songs'), ('tip', 'Show all: Top songs')], 0),
+        ('ms_mood', const [('to', 'Workout'), 'Workout'], 0),
+        ('ms_mood_down', const [('to', 'Workout'), 'Workout'], 500),
+      ]) {
+        await library(name, steps, drag, 'Search', PreviewFeedChannel(covers));
+      }
+      for (final (name, steps, drag) in <(String, List<Object>, double)>[
+        ('mv_page', const [], 0),
+        ('mv_recent', const [('type', '')], 0),
+        ('mv_typing', const [('type', 'harbour')], 0),
+        ('mv_found', const [('type', 'harbour'), 'keys'], 0),
+        ('mv_second', const [('type', 'harbour'), 'keys', ('at', 560.0)], 0),
+        ('mv_down', const [('type', 'harbour'), 'keys'], 420),
+        ('mv_none', const [('type', 'zzzz'), 'keys'], 0),
+      ]) {
+        await library(name, steps, drag, 'Search', name == 'mv_page' ? PreviewFeedChannel(covers) : _Searching(covers));
+      }
+      await library('ms_own', const [], 0, 'Search');
+      await library('ms_own_down', const [], 500, 'Search');
+    }
 
     await library('17_library');
     await library('17_library_scrolled', const [], 420);
@@ -1852,9 +2585,75 @@ void main() {
         },
       );
     }
+    // The prompt of a new version: as it comes, on its way, for a version too
+    // old, and its list of changes.
+    for (final step in ['offer', 'downloading', 'ready', 'required', 'notes']) {
+      const text =
+          '### Added\n- **Material look**: A second look, in the colours of '
+          'your wallpaper.\n- **Rewind**: Your year in songs.\n- **Updates in '
+          'the app**: New versions download and install from here.\n'
+          '### Fixed\n- Covers load again after a lost connection.\n';
+      final prompt = UpdatePrompt(
+        installed: const AppVersion(2, 4, 1),
+        required: step == 'required',
+        release: ReleaseInfo(
+          version: const AppVersion(2, 6, 0),
+          url: Uri.parse('https://github.com/a/b'),
+          text: text,
+          apk: (url: Uri.parse('https://github.com/a'), size: 38 << 20, sha256: null),
+          history: const [
+            (version: AppVersion(2, 6, 0), text: text),
+            (version: AppVersion(2, 5, 0), text: '- Search as covers'),
+          ],
+        ),
+      );
+      final name = 'newver_$step';
+      if (!name.contains(const String.fromEnvironment('ONLY'))) continue;
+      await tester.pumpWidget(const SizedBox());
+      await shoot(
+        name,
+        child: const NocTuneApp(),
+        playing: tracks[0],
+        settleAfterAct: false,
+        act: () async {
+          Future<void> wait(int frames) async {
+            for (var i = 0; i < frames; i++) {
+              await tester.pump(const Duration(milliseconds: 50));
+            }
+          }
+
+          final download = UpdateDownload.instance
+            ..debugSet(prompt.release, UpdatePhase.failed);
+          unawaited(
+            showUpdateDialog(tester.element(find.byType(Scaffold).first), prompt),
+          );
+          await wait(4);
+          download.debugSet(
+            step == 'downloading' || step == 'ready' ? prompt.release : null,
+            switch (step) {
+              'downloading' => UpdatePhase.downloading,
+              'ready' => UpdatePhase.ready,
+              _ => UpdatePhase.offer,
+            },
+            received: 14 << 20,
+            total: 38 << 20,
+          );
+          await wait(50);
+          if (step == 'notes') {
+            await tester.tap(find.textContaining('See all').last, warnIfMissed: false);
+            await wait(40);
+          }
+        },
+      );
+      UpdateDownload.instance.debugSet(null, UpdatePhase.offer);
+    }
     // The card in the library, then every page of the year's Rewind.
     // 12 shares the last page, 13 lists the Rewinds in the statistics.
-    for (var page = -1; page < 14; page++) {
+    const material = String.fromEnvironment('LOOK') == 'material';
+    for (var page = -1; page < (material ? 13 : 14); page++) {
+      if ('rewind_'.contains(const String.fromEnvironment('ONLY'))) {
+        await tester.pumpWidget(const SizedBox());
+      }
       await shoot(
         'rewind_${page < 0 ? 'card' : page.toString().padLeft(2, '0')}',
         child: const NocTuneApp(),
@@ -1884,8 +2683,16 @@ void main() {
             await wait(2500);
             return;
           }
-          await tester.tap(find.text('Library').last);
+          final tab = find.byTooltip('Library');
+          await tester.tap(
+            tab.evaluate().isEmpty ? find.text('Library').last : tab.last,
+          );
           await wait(2500);
+          // The Material Library has its songs a page further.
+          if (find.byType(RewindCard).evaluate().isEmpty) {
+            await tester.tap(find.text('Songs').first);
+            await wait(2500);
+          }
           if (page < 0) {
             await tester.drag(
               find.byType(CustomScrollView).last,

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/tr.dart';
 import '../../../third_party/mornye/autoplay_ranker.dart';
 import '../../../third_party/mornye/settings_rows.dart';
 import '../../../third_party/mornye/song_analysis.dart';
@@ -12,16 +13,16 @@ import '../../playback/autoplay_learning.dart';
 import '../../playback/playback_options.dart';
 import '../settings_actions.dart';
 
-/// What autoplay may learn, how far it is, and ways to make it forget.
-class AutoplayLearningRows extends ConsumerStatefulWidget {
-  const AutoplayLearningRows({super.key});
+/// How autoplay picks songs, what it may learn, how far it is, and ways to
+/// make it forget.
+class AutoplayRows extends ConsumerStatefulWidget {
+  const AutoplayRows({super.key});
 
   @override
-  ConsumerState<AutoplayLearningRows> createState() =>
-      _AutoplayLearningRowsState();
+  ConsumerState<AutoplayRows> createState() => _AutoplayRowsState();
 }
 
-class _AutoplayLearningRowsState extends ConsumerState<AutoplayLearningRows> {
+class _AutoplayRowsState extends ConsumerState<AutoplayRows> {
   late final AutoplayLearning? _learning = ref.read(autoplayLearningProvider);
 
   @override
@@ -33,12 +34,14 @@ class _AutoplayLearningRowsState extends ConsumerState<AutoplayLearningRows> {
   Future<void> _reset() async {
     final sure = await confirmSetting(
       context,
-      title: 'Reset recommendation learning?',
-      message: const [
-        'Autoplay forgets what it learned from your listening and skips. '
-            "This can't be undone.",
+      title: tr('Reset recommendation learning?'),
+      message: [
+        tr(
+          'Autoplay forgets what it learned from your listening and skips. '
+          "This can't be undone.",
+        ),
       ],
-      confirm: 'Reset',
+      confirm: tr('Reset'),
     );
     if (sure) await _learning?.reset();
   }
@@ -46,12 +49,14 @@ class _AutoplayLearningRowsState extends ConsumerState<AutoplayLearningRows> {
   Future<void> _clear() async {
     final sure = await confirmSetting(
       context,
-      title: 'Clear song analysis?',
-      message: const [
-        'Autoplay forgets how your songs sound. While song analysis is on, '
-            'your library is analysed again.',
+      title: tr('Clear song analysis?'),
+      message: [
+        tr(
+          'Autoplay forgets how your songs sound. While song analysis is on, '
+          'your Library is analyzed again.',
+        ),
       ],
-      confirm: 'Clear',
+      confirm: tr('Clear'),
     );
     if (sure) await _learning?.analysis.clear();
   }
@@ -65,10 +70,39 @@ class _AutoplayLearningRowsState extends ConsumerState<AutoplayLearningRows> {
     return SettingsGroup(
       children: [
         SettingsSwitchItem(
-          title: 'Personalised autoplay',
-          subtitle:
-              'Learn from what you play and skip, only on this phone. Needs '
-              'listening history to be on.',
+          title: tr('Autoplay from your Library'),
+          subtitle: tr(
+            'Continue with related songs from your Library when the queue '
+            'ends.',
+          ),
+          value: options.autoplay,
+          onChanged: (value) =>
+              change((options) => options.copyWith(autoplay: value)),
+        ),
+        SettingsSliderRow(
+          title: tr('Autoplay randomness'),
+          value: options.autoplayRandomness,
+          valueLabel: (value) => '${(value * 100).round()}%',
+          min: 0,
+          max: 1,
+          divisions: 20,
+          lowLabel: tr('Least recent'),
+          highLabel: tr('More random'),
+          description: tr(
+            'Lower values favor related songs that have not played or been '
+            'suggested recently. Higher values broaden the mix. Works '
+            'with or without personalized autoplay.',
+          ),
+          onChanged: (value) =>
+              change((options) => options.copyWith(autoplayRandomness: value)),
+        ),
+        SettingsSwitchItem(
+          title: tr('Personalized autoplay'),
+          subtitle: tr(
+            'Learn from songs you listen to and skip, privately on this '
+            'device. Turning this off stops preference learning. Song '
+            'analysis and repeat prevention still work.',
+          ),
           value: options.autoplayLearning,
           onChanged: (value) =>
               change((options) => options.copyWith(autoplayLearning: value)),
@@ -77,32 +111,38 @@ class _AutoplayLearningRowsState extends ConsumerState<AutoplayLearningRows> {
           ValueListenableBuilder(
             valueListenable: learning.ranker.evaluation,
             builder: (context, evaluation, _) => SettingsItem(
-              title: 'Reset recommendation learning',
+              title: tr('Reset recommendation learning'),
               subtitle: learningSummary(evaluation),
               onTap: _reset,
             ),
           ),
         if (android) ...[
           SettingsSwitchItem(
-            title: 'Song analysis',
-            subtitle:
-                'Learn how songs sound, on this phone, for smoother picks',
+            title: tr('Song analysis'),
+            subtitle: tr(
+              'Learn how each Library song sounds, privately on this device, '
+              'so Autoplay picks songs that sound like what you play and '
+              'flow into each other.',
+            ),
             value: options.songAnalysis,
             onChanged: (value) =>
                 change((options) => options.copyWith(songAnalysis: value)),
           ),
-          if (options.songAnalysis)
-            SettingsSwitchItem(
-              title: 'Only while charging',
-              subtitle:
-                  'Analyse the library only while charging. The song that is '
-                  'playing is analysed either way.',
+          SettingsReveal(
+            visible: options.songAnalysis,
+            child: SettingsSwitchItem(
+              title: tr('Only while charging'),
+              subtitle: tr(
+                'Analyze the Library only while this phone charges. The song '
+                'playing is analyzed either way.',
+              ),
               value: options.songAnalysisOnlyWhileCharging,
               onChanged: (value) => change(
                 (options) =>
                     options.copyWith(songAnalysisOnlyWhileCharging: value),
               ),
             ),
+          ),
           if (learning != null)
             ValueListenableBuilder(
               valueListenable: learning.analysis.progress,
@@ -111,8 +151,9 @@ class _AutoplayLearningRowsState extends ConsumerState<AutoplayLearningRows> {
                       (!options.songAnalysis && progress.completed == 0)
                   ? const SizedBox.shrink()
                   : SettingsItem(
-                      title: 'Clear song analysis',
+                      title: tr('Clear song analysis'),
                       subtitle: analysisSummary(progress),
+                      footer: _AnalysisBar(progress),
                       onTap: progress.completed > 0 ? _clear : null,
                     ),
             ),
@@ -122,28 +163,60 @@ class _AutoplayLearningRowsState extends ConsumerState<AutoplayLearningRows> {
   }
 }
 
+/// How much of the library was listened to.
+class _AnalysisBar extends StatelessWidget {
+  const _AnalysisBar(this.progress);
+
+  final SongAnalysisProgress progress;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 6, bottom: 2),
+    child: ExcludeSemantics(
+      child: LinearProgressIndicator(
+        value: progress.total == 0 ? 0 : progress.completed / progress.total,
+        minHeight: 4,
+        borderRadius: BorderRadius.circular(2),
+      ),
+    ),
+  );
+}
+
 /// How far the ranking has learned the listener, and whether that ranks
 /// their latest songs better than the standard one.
 String? learningSummary(AutoplayRankEvaluation? evaluation) {
   if (evaluation == null) return null;
   final starting = evaluation.starting, learned = evaluation.learned;
   if (evaluation.tested == 0) {
-    return 'Ranking adapts to you after $autoplayRankerMinimum autoplay songs '
-        '(${evaluation.outcomes} so far)';
+    return tr(
+      'Ranking tunes to you after {minimum} Autoplay songs ({count} so far)',
+      {'minimum': autoplayRankerMinimum, 'count': evaluation.outcomes},
+    );
   }
   if (starting == null || learned == null) {
-    return 'Standard ranking until you both keep and skip recent autoplay '
-        'songs';
+    return tr(
+      'Standard ranking until you both keep and skip recent Autoplay songs',
+    );
   }
   final ours = (learned * 100).round(), standard = (starting * 100).round();
-  return evaluation.learnedWins
-      ? 'Adapted to you: $ours% accurate on your latest songs '
-            '(standard $standard%)'
-      : 'Standard ranking: adapting was not more accurate on your latest '
-            'songs ($ours% vs $standard%)';
+  return tr(
+    evaluation.learnedWins
+        ? 'Tuned to you: {learned}% accurate on your latest songs (standard '
+              '{starting}%)'
+        : 'Standard ranking: tuning was not more accurate on your latest '
+              'songs ({learned}% vs {starting}%)',
+    {'learned': ours, 'starting': standard},
+  );
 }
 
-String analysisSummary(SongAnalysisProgress progress) =>
-    '${progress.analyzed} of ${progress.total} songs analysed'
-    '${progress.skipped > 0 ? '; ${progress.skipped} skipped (missing, '
-              'unreadable or silent)' : ''}';
+String analysisSummary(SongAnalysisProgress progress) => tr(
+  progress.skipped > 0
+      ? '{analyzed} of {total} songs analyzed; {skipped} skipped (missing, '
+            'unreadable or silent)'
+      : '{analyzed} of {total} songs analyzed',
+  {
+    'analyzed': progress.analyzed,
+    'total': progress.total,
+    'skipped': progress.skipped,
+  },
+);

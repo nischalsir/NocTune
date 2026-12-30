@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'dart:convert';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,12 +21,19 @@ import 'package:noctune/features/home/home_mixes.dart';
 import 'package:noctune/features/home/home_picks.dart';
 import 'package:noctune/features/home/home_pins.dart';
 import 'package:noctune/features/home/home_screen.dart';
+import 'package:noctune/features/home/home_shortcuts.dart';
+import 'package:noctune/features/home/home_stage_section.dart';
+import 'package:noctune/features/home/material_home_sections.dart';
+import 'package:noctune/features/home/playing_pick.dart';
 import 'package:noctune/features/home/recommended_page.dart';
 import 'package:noctune/features/home/top_picks_shelf.dart';
 import 'package:noctune/features/library/scan/scan_controller.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
 import 'package:noctune/features/playback/playback_mapping.dart';
 import 'package:noctune/third_party/mornye/library_mixes.dart';
+import 'package:noctune/third_party/mornye/home_layout.dart';
+import 'package:noctune/third_party/mornye/material/home_stage.dart';
+import 'package:noctune/third_party/mornye/material/material_look_theme.dart';
 import 'package:noctune/third_party/mornye/switch.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -41,12 +51,30 @@ Track _track(int id) => Track(
 );
 
 class _Handler extends Fake implements NocAudioHandler {
+  @override
+  int queueGeneration = 0;
+
+  @override
+  bool resumesSession = true;
+
+  @override
+  Duration get position => const Duration(seconds: 63);
+
+  int _asked = 0;
+
+  @override
+  int ask() => ++_asked;
+
+  @override
+  bool isLatest(int ask) => ask == _asked;
+
   List<int>? played;
   List<String>? titles;
   int? from;
 
   @override
   Future<void> playTracks(List<Track> tracks, {int initialIndex = 0}) async {
+    queueGeneration++;
     played = [for (final track in tracks) track.id];
     titles = [for (final track in tracks) track.title];
     from = initialIndex;
@@ -83,6 +111,41 @@ class _Streams extends _Online {
   }) async {
     asked = track;
     return 'https://example.com/${track.id}';
+  }
+}
+
+/// Recommends two songs, once it is told to.
+class _Recommends extends _Streams {
+  final ready = Completer<void>();
+
+  @override
+  Future<ExtensionHomeFeed> getHomeFeed({
+    List<String> seedArtists = const [],
+    List<String> seedTracks = const [],
+    String? providerId,
+    String? chipParams,
+  }) async {
+    await ready.future;
+    return const ExtensionHomeFeed(
+      forYou: [
+        ExtensionTrackResult(
+          id: 'x',
+          title: 'Fresh one',
+          artist: 'Someone',
+          providerId: 'source',
+          providerName: 'Source',
+          itemType: 'track',
+        ),
+        ExtensionTrackResult(
+          id: 'y',
+          title: 'Fresh two',
+          artist: 'Someone else',
+          providerId: 'source',
+          providerName: 'Source',
+          itemType: 'track',
+        ),
+      ],
+    );
   }
 }
 
@@ -123,6 +186,7 @@ void main() {
     int trackCount = 20,
     ExtensionChannel channel = const _Online(),
     Map<String, Object> preferences = const {},
+    bool material = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -180,7 +244,16 @@ void main() {
           scanControllerProvider.overrideWith(_Idle.new),
         ],
         child: MaterialApp(
-          theme: buildNocTheme(brightness, NocAccent.values.first),
+          theme: material
+              ? MaterialLookTheme.build(
+                  brightness,
+                  wallpaper: null,
+                  seed: const Color(0xFFBA1A1A),
+                  pureBlack: false,
+                  softLight: false,
+                  fontFamily: null,
+                )
+              : buildNocTheme(brightness, NocAccent.values.first),
           home: LightEffects(
             on: light,
             child: Scaffold(
@@ -396,9 +469,28 @@ void main() {
       expect(find.byType(RecommendedPage), findsOneWidget);
     });
 
+    testWidgets('is a row of songs to slide through', (tester) async {
+      final channel = _Recommends();
+      await pump(tester, size: const Size(390, 1800), channel: channel);
+      expect(find.bySemanticsLabel('Finding songs for you'), findsOneWidget);
+      expect(find.byType(RecommendedEntry), findsNothing);
+
+      channel.ready.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Fresh one'), findsOneWidget);
+      await tester.tap(find.text('Fresh two'));
+      await tester.pumpAndSettle();
+      expect(handler.titles, ['Fresh one', 'Fresh two']);
+      expect(handler.from, 1);
+
+      await tester.longPress(find.text('Fresh one'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add to wishlist'), findsOneWidget);
+    });
+
     testWidgets('is there before there is a library', (tester) async {
       await pump(tester, trackCount: 0);
-      expect(find.byType(RecommendedEntry), findsOneWidget);
+      expect(find.byType(RecommendedShelf), findsOneWidget);
     });
 
     testWidgets('is left out where nothing online can be reached', (
@@ -409,7 +501,7 @@ void main() {
         size: const Size(390, 1800),
         channel: const _Online(isSupported: false),
       );
-      expect(find.byType(RecommendedEntry), findsNothing);
+      expect(find.byType(RecommendedShelf), findsNothing);
     });
   });
 
@@ -468,7 +560,7 @@ void main() {
     testWidgets('moves a section', (tester) async {
       await pump(tester, size: tall, light: true);
       await edit(tester);
-      final handle = find.byIcon(Icons.drag_handle).at(4);
+      final handle = find.byIcon(CupertinoIcons.line_horizontal_3).at(4);
       final drag = await tester.startGesture(tester.getCenter(handle));
       await tester.pump(const Duration(milliseconds: 100));
       for (var i = 0; i < 13; i++) {
@@ -675,6 +767,170 @@ void main() {
         ]),
         hasLength(HomePins.limit),
       );
+    });
+  });
+
+  group('In the Material look', () {
+    group('Home folds into its list', () {
+      const tall = Size(390, 2400);
+      Finder row(HomePart part) =>
+          find.byKey(ValueKey('home-edit-grip-${part.name}'));
+      List<Object?> order() =>
+          (jsonDecode(saved.getString('home_layout')!) as Map)['order'] as List;
+
+      Future<void> fold(WidgetTester tester) async {
+        await pump(tester, material: true, mixes: mixes, size: tall);
+        await tester.tap(find.text('Edit Home'));
+        await tester.pump();
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('from its button, and back with Done or Back', (
+        tester,
+      ) async {
+        await fold(tester);
+        expect(find.byKey(const ValueKey('home-edit-list')), findsOneWidget);
+        // The pins stand among the shortcuts, and the last song on the stage.
+        expect(row(HomePart.pins), findsNothing);
+        expect(row(HomePart.recentlyPlayed), findsNothing);
+        expect(row(HomePart.quickPlay), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('home-edit-done')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('home-edit-list')), findsNothing);
+        expect(find.byType(MaterialQuickPlay), findsOneWidget);
+
+        await tester.tap(find.text('Edit Home'));
+        await tester.pump();
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('home-edit-list')), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a row is dragged to another place', (tester) async {
+        await fold(tester);
+        final from = tester.getCenter(row(HomePart.recentlyAdded));
+        final to = tester.getCenter(row(HomePart.topPicks));
+        final finger = await tester.startGesture(from);
+        for (var i = 1; i <= 10; i++) {
+          await finger.moveTo(Offset.lerp(from, to, i / 10)!);
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await finger.up();
+        await tester.pumpAndSettle();
+        expect(order().first, 'recentlyAdded');
+      });
+
+      testWidgets('a heading that is held takes its section along', (
+        tester,
+      ) async {
+        await pump(tester, material: true, mixes: mixes, size: tall);
+        final heading = tester.getCenter(find.text('Recently added'));
+        final finger = await tester.startGesture(heading);
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('home-edit-list')), findsOneWidget);
+        for (var i = 1; i <= 10; i++) {
+          await finger.moveTo(Offset(heading.dx, heading.dy * (1 - i / 10)));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await finger.up();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+        expect(order().first, 'recentlyAdded');
+        // The page is back by itself.
+        expect(find.byKey(const ValueKey('home-edit-list')), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a switch hides its section', (tester) async {
+        await fold(tester);
+        await tester.tapAt(
+          tester.getCenter(row(HomePart.quickPlay)) + const Offset(300, 0),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('home-edit-done')));
+        await tester.pumpAndSettle();
+        expect(find.byType(MaterialQuickPlay), findsNothing);
+      });
+    });
+
+    testWidgets('has the stage, shortcuts, six songs and the newest', (
+      tester,
+    ) async {
+      await pump(tester, material: true, mixes: mixes);
+      expect(find.byType(HomeStage), findsOneWidget);
+      expect(find.text('Shuffle library'), findsOneWidget);
+      expect(find.byType(TopPicksShelf), findsNothing);
+      await tester.tap(find.bySemanticsLabel('Song 2, Artist 2').first);
+      expect(handler.from, 1);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(MaterialRecentlyAdded), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('plays a pick from its button', (tester) async {
+      await pump(tester, material: true, mixes: mixes);
+      final section = tester.element(find.byType(HomeStageSection));
+      final stage = tester.widget<HomeStage>(find.byType(HomeStage));
+      stage.picks.first.onPlay((
+        source: GlobalKey(),
+        radius: 0,
+        cover: (_, _) => const SizedBox(),
+      ));
+      await tester.pump();
+      expect(handler.played, [for (var i = 1; i <= 12; i++) i]);
+      final container = ProviderScope.containerOf(section, listen: false);
+      expect(container.read(playingPickProvider), isNotNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('keeps the shortcuts a person chose', (tester) async {
+      await pump(tester, material: true);
+      await tester.longPress(find.text('Equalizer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove shortcut'));
+      await tester.pumpAndSettle();
+      expect(find.text('Equalizer'), findsNothing);
+      await pump(
+        tester,
+        material: true,
+        preferences: {for (final key in saved.getKeys()) key: saved.get(key)!},
+      );
+      expect(find.text('Equalizer'), findsNothing);
+      expect(find.text('Shuffle library'), findsOneWidget);
+    });
+
+    testWidgets('fits a small screen with large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(
+        tester,
+        material: true,
+        mixes: mixes,
+        size: const Size(320, 560),
+        brightness: Brightness.light,
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    test('a shortcut already there trades places', () {
+      final all = HomeShortcut.defaults;
+      expect(HomeShortcut.place(all, 0, all[2]), [
+        all[2],
+        all[1],
+        all[0],
+        all[3],
+      ]);
+      expect(HomeShortcut.resolve(['none', 'loved', 'what']), hasLength(3));
     });
   });
 }

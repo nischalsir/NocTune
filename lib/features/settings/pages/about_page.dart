@@ -8,10 +8,13 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/tr.dart';
+import '../../../third_party/mornye/material/look_icon.dart';
 import '../../../third_party/mornye/settings_rows.dart';
 import '../../startup/startup_prompts.dart';
 import '../settings_actions.dart';
 import '../settings_page_frame.dart';
+import 'logs_page.dart';
 
 /// The app, its maker and what it is made with.
 class AboutPage extends ConsumerWidget {
@@ -22,70 +25,82 @@ class AboutPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final version = ref.watch(installedVersionProvider).value;
+    // Its picture stands for the card, and the log has no tile of its own.
+    final inPlace = SettingsPartScope.maybeOf(context) != null;
     return SettingsPageFrame(
-      title: 'About',
+      title: tr('About'),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: _HeaderCard(version: version?.label),
-        ),
-        const SettingsSectionHeader('Developer'),
-        const SettingsGroup(
+        if (!inPlace)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: _HeaderCard(version: version?.label),
+          ),
+        SettingsSectionHeader(tr('Developer')),
+        SettingsGroup(
           children: [
             SettingsItem(
               leading: _Initial('N'),
-              title: 'Nischal Pandey',
-              subtitle: 'Designs and builds NocTune',
+              title: tr('Nischal Pandey'),
+              subtitle: tr('Designs and builds NocTune'),
             ),
           ],
         ),
-        const SettingsSectionHeader('Links'),
-        const SettingsGroup(
+        SettingsSectionHeader(tr('Links')),
+        SettingsGroup(
           dividerIndent: 52,
           children: [
             _Link(
               icon: CupertinoIcons.camera,
-              title: 'Instagram',
+              title: tr('Instagram'),
               shown: '@cigsafternischal',
               url: 'https://instagram.com/cigsafternischal',
-              fallback: 'Instagram: @cigsafternischal',
+              fallback: tr('Instagram: @cigsafternischal'),
             ),
             _Link(
               icon: CupertinoIcons.mail,
-              title: 'Email',
+              title: tr('Email'),
               shown: 'nischalpandey.dev@gmail.com',
               url: 'mailto:nischalpandey.dev@gmail.com',
             ),
             _Link(
               icon: CupertinoIcons.chevron_left_slash_chevron_right,
-              title: 'Source code',
+              title: tr('Source code'),
               shown: 'github.com/nischalsir/NocTune',
               url: 'https://github.com/nischalsir/NocTune',
             ),
             _Link(
               icon: CupertinoIcons.exclamationmark_bubble,
-              title: 'Report a problem',
-              shown: 'Or ask for something new, on GitHub',
+              title: tr('Report a problem'),
+              shown: tr('Or ask for something new, on GitHub'),
               url: 'https://github.com/nischalsir/NocTune/issues',
               fallback: 'github.com/nischalsir/NocTune/issues',
             ),
           ],
         ),
-        const SettingsSectionHeader('App'),
+        SettingsSectionHeader(tr('App')),
         SettingsGroup(
           dividerIndent: 52,
           children: [
             SettingsItem(
               icon: CupertinoIcons.info,
-              title: 'Version',
+              title: tr('Version'),
               subtitle: version == null
-                  ? 'Reading the version…'
-                  : 'Version ${version.label} (build ${version.build})',
+                  ? tr('Reading the version…')
+                  : tr('Version {version} (build {build})', {
+                      'version': version.label,
+                      'build': version.build,
+                    }),
             ),
+            if (inPlace)
+              SettingsItem(
+                icon: Icons.article_outlined,
+                title: tr('Logs'),
+                onTap: () => openSettingsPage(context, const LogsPage()),
+              ),
             SettingsItem(
               icon: CupertinoIcons.doc_text,
-              title: 'Open-source licences',
-              subtitle: 'Software and typefaces NocTune uses',
+              title: tr('Open-source licences'),
+              subtitle: tr('Software and typefaces NocTune uses'),
               onTap: () => showLicensePage(
                 context: context,
                 applicationName: 'NocTune',
@@ -124,7 +139,7 @@ class _Link extends StatelessWidget {
     icon: icon,
     title: title,
     subtitle: shown,
-    trailing: Icon(
+    trailing: LookIcon(
       CupertinoIcons.arrow_up_right,
       size: 16,
       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -167,7 +182,7 @@ class _HeaderCard extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            'NocTune',
+            tr('NocTune'),
             style: theme.textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w700,
             ),
@@ -191,7 +206,7 @@ class _HeaderCard extends StatelessWidget {
           ],
           const SizedBox(height: 16),
           Text(
-            'A private, offline player for the music on your device',
+            tr('A private player for your music, offline and online'),
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colors.onSurfaceVariant,

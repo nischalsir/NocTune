@@ -9,7 +9,9 @@ import 'package:flutter/cupertino.dart'
     show CupertinoDynamicColor, kCupertinoModalBarrierColor;
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_look.dart';
 import '../spotiflac/mornye_chrome.dart';
+import 'material/material_popups.dart';
 import 'motion.dart';
 
 /// Opens a sheet of glass from the bottom of the screen, over everything.
@@ -17,6 +19,9 @@ Future<T?> showMornyeGlassSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
 }) {
+  if (context.isMaterialLook) {
+    return showMaterialSheet(context, builder: builder);
+  }
   final still = MediaQuery.disableAnimationsOf(context);
   return showModalBottomSheet<T>(
     context: context,
@@ -85,9 +90,13 @@ class MornyeSheetFrame extends StatelessWidget {
               header: true,
               child: Text(
                 title,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+                style: context.isMaterialLook
+                    ? theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      )
+                    : theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
               ),
             ),
           ),

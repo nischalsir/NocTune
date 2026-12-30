@@ -6,15 +6,23 @@
 // See lib/third_party/mornye/LICENSE. Changed for NocTune's tracks and player.
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/theme/app_look.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/glass_circle.dart';
 import '../../core/widgets/glass_tap.dart';
 import '../../core/widgets/play_pause_icon.dart';
+import '../../core/widgets/song_artwork.dart';
 import '../../data/models/track.dart';
+import '../../third_party/mornye/material/app_icon_button.dart';
+import '../../third_party/mornye/material/bar_back_button.dart';
+import '../../third_party/mornye/material/look_icon.dart';
+import '../../third_party/mornye/opening/opening_places.dart';
 import '../playback/now_playing_screen.dart';
 
 /// From the screen's edge to Home's title, headings and cards.
@@ -66,8 +74,8 @@ class HomeSection extends StatelessWidget {
                       children: [
                         Flexible(child: heading),
                         const SizedBox(width: 4),
-                        Icon(
-                          Icons.arrow_forward_ios_rounded,
+                        LookIcon(
+                          CupertinoIcons.forward,
                           size: 13,
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
@@ -98,11 +106,18 @@ class HomeRoundButton extends StatelessWidget {
   final bool blurBackdrop;
 
   @override
-  Widget build(BuildContext context) => GlassTap(
-    label: label,
-    onTap: onTap,
-    child: GlassCircle(icon, blurBackdrop: blurBackdrop),
-  );
+  Widget build(BuildContext context) => context.isMaterialLook
+      ? AppIconButton.filledTonal(
+          tooltip: label,
+          icon: LookIcon(icon),
+          style: barControlStyle(Theme.of(context).colorScheme),
+          onPressed: onTap,
+        )
+      : GlassTap(
+          label: label,
+          onTap: onTap,
+          child: GlassCircle(icon, blurBackdrop: blurBackdrop),
+        );
 }
 
 /// A row of tiles that scrolls sideways.
@@ -116,11 +131,13 @@ class HomeShelf extends StatelessWidget {
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
 
+  static double heightOf(BuildContext context) =>
+      homeCoverSize +
+      homeCaptionHeight * MediaQuery.textScalerOf(context).scale(1);
+
   @override
   Widget build(BuildContext context) => SizedBox(
-    height:
-        homeCoverSize +
-        homeCaptionHeight * MediaQuery.textScalerOf(context).scale(1),
+    height: heightOf(context),
     child: ListView.separated(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: homeInset),
@@ -215,10 +232,7 @@ class HomeShelfTile extends StatelessWidget {
           height: size,
           child: Align(
             alignment: AlignmentDirectional.bottomEnd,
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: coverAction,
-            ),
+            child: coverAction,
           ),
         ),
       ],
@@ -263,8 +277,8 @@ class HomeLibraryTile extends StatelessWidget {
                     ),
                     child: SizedBox.square(
                       dimension: 40,
-                      child: Icon(
-                        Icons.library_music,
+                      child: LookIcon(
+                        CupertinoIcons.music_note_list,
                         size: 20,
                         color: colors.onSurface,
                       ),
@@ -279,9 +293,12 @@ class HomeLibraryTile extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Library', style: textTheme.labelLarge),
+                          Text(tr('Library'), style: textTheme.labelLarge),
                           Text(
-                            trackCount == 1 ? '1 track' : '$trackCount tracks',
+                            tr(
+                              '{count, plural, =1{1 track} other{{count} tracks}}',
+                              {'count': trackCount},
+                            ),
                             style: textTheme.bodySmall,
                           ),
                         ],
@@ -359,46 +376,49 @@ class _QuickTile extends StatelessWidget {
       button: true,
       label: '${track.title}, ${track.displayArtist}',
       excludeSemantics: true,
-      child: ClipRRect(
-        borderRadius: radius,
-        child: SizedBox.square(
-          dimension: size,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Artwork(path: track.artPath, size: size, radius: 0),
-              // The title sits on artwork; dim its lower edge.
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x00000000), Color(0x99000000)],
-                    stops: [0.45, 1],
+      child: OpeningCard(
+        corner: homeCoverRadius,
+        child: ClipRRect(
+          borderRadius: radius,
+          child: SizedBox.square(
+            dimension: size,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                SongArtwork(track, size: size, radius: 0),
+                // The title sits on artwork; dim its lower edge.
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x00000000), Color(0x99000000)],
+                      stops: [0.45, 1],
+                    ),
                   ),
                 ),
-              ),
-              PositionedDirectional(
-                start: 8,
-                end: 8,
-                bottom: 7,
-                child: Text(
-                  track.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: Colors.white,
-                    fontSize: 13,
-                    height: 1.2,
-                    fontWeight: FontWeight.w600,
+                PositionedDirectional(
+                  start: 8,
+                  end: 8,
+                  bottom: 7,
+                  child: Text(
+                    track.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: Colors.white,
+                      fontSize: 13,
+                      height: 1.2,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-              Material(
-                type: MaterialType.transparency,
-                child: InkWell(onTap: onTap, borderRadius: radius),
-              ),
-            ],
+                Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(onTap: onTap, borderRadius: radius),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -441,7 +461,7 @@ class HomeContinueListening extends ConsumerWidget {
             padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 16, 12),
             child: Row(
               children: [
-                Artwork(path: track.artPath, size: 96, radius: 20),
+                SongArtwork(track, size: 96, radius: 20),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(
@@ -469,7 +489,7 @@ class HomeContinueListening extends ConsumerWidget {
                 ),
                 const SizedBox(width: 12),
                 Tooltip(
-                  message: playing ? 'Pause' : 'Play',
+                  message: playing ? tr('Pause') : tr('Play'),
                   child: Material(
                     color: colors.primary,
                     shape: const CircleBorder(),

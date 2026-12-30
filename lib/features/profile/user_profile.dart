@@ -9,7 +9,10 @@ import 'package:path/path.dart' as p;
 import '../../app/providers.dart';
 
 /// The listener's own name and picture. Both stay on the device.
-typedef UserProfile = ({String name, String? photoPath});
+///
+/// [UserProfile.shape] names the outline of the picture in the Material look,
+/// where it was chosen: a circle until then.
+typedef UserProfile = ({String name, String? photoPath, String? shape});
 
 final userProfileProvider = NotifierProvider<UserProfileNotifier, UserProfile>(
   UserProfileNotifier.new,
@@ -26,23 +29,27 @@ class UserProfileNotifier extends Notifier<UserProfile> {
   @override
   UserProfile build() {
     final stored = ref.watch(sharedPreferencesProvider).getString(_key);
-    if (stored == null) return (name: '', photoPath: null);
+    if (stored == null) return (name: '', photoPath: null, shape: null);
     final data = jsonDecode(stored) as Map<String, dynamic>;
     // Only the file's name is kept: iOS moves the app's folder on an update.
     final photo = data['photo'] as String?;
     return (
       name: data['name'] as String,
       photoPath: photo == null ? null : p.join(_directory.path, photo),
+      shape: data['shape'] as String?,
     );
   }
 
-  /// Saves the [name], and [photo] as a PNG if there is a new one.
+  /// Saves the [name], and [photo] as a PNG if there is a new one. Without a
+  /// [shape] the picture keeps the one it has.
   Future<void> save({
     required String name,
     Uint8List? photo,
     bool removePhoto = false,
+    String? shape,
   }) async {
     final previous = state.photoPath;
+    final outline = shape ?? state.shape;
     var path = removePhoto ? null : previous;
     if (photo != null) {
       await _directory.create(recursive: true);
@@ -63,9 +70,10 @@ class UserProfileNotifier extends Notifier<UserProfile> {
           jsonEncode({
             'name': name.trim(),
             'photo': path == null ? null : p.basename(path),
+            'shape': outline,
           }),
         );
-    state = (name: name.trim(), photoPath: path);
+    state = (name: name.trim(), photoPath: path, shape: outline);
     if (previous != null && previous != path) {
       try {
         await File(previous).delete();

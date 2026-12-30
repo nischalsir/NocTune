@@ -2,9 +2,15 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart';
 
+import '../../core/theme/app_look.dart';
 import '../../third_party/mornye/drag_region.dart';
 import '../../third_party/mornye/growing_player.dart';
+import '../../third_party/mornye/material/growing_parts.dart';
+import '../../third_party/mornye/material/material_layer.dart' show Springs;
+import '../../third_party/mornye/material/page_recede.dart';
+import '../../third_party/mornye/material/player_morph.dart';
 import '../../third_party/mornye/motion.dart';
 import '../../third_party/mornye/player_background.dart';
 
@@ -12,6 +18,9 @@ import '../../third_party/mornye/player_background.dart';
 /// its cover, which rises to become the player's.
 final miniPlayerSurfaceKey = GlobalKey();
 final miniPlayerCoverKey = GlobalKey();
+
+/// Marks the mini-player's titles, which a Material player's grow out of.
+final miniPlayerTitleKey = GlobalKey();
 
 /// Marks the cover on the player's page, where the rising one lands.
 final playerCoverKey = GlobalKey();
@@ -35,21 +44,70 @@ final miniPlayerDip = ValueNotifier<double>(0);
 /// Both hide their own meanwhile.
 final playerCoverFlying = ValueNotifier<bool>(false);
 
-typedef _MiniPlayer = ({Rect surface, Rect cover});
+typedef _MiniPlayer = ({
+  Rect surface,
+  Rect cover,
+  double radius,
+  double coverRadius,
+});
 
-_MiniPlayer? _miniPlayerNow() {
-  Rect? boundsOf(GlobalKey key) {
-    final box = key.currentContext?.findRenderObject();
-    return box is RenderBox && box.hasSize
-        ? box.localToGlobal(Offset.zero) & box.size
-        : null;
+/// Where the box marked by [key] is when the app under the player is at its
+/// full size, however far it has receded.
+Rect? _boundsOf(GlobalKey key) {
+  final box = key.currentContext?.findRenderObject();
+  if (box is! RenderBox || !box.hasSize) return null;
+  RenderObject? within;
+  RenderObject child = box;
+  for (RenderObject? above = box.parent; above != null; above = above.parent) {
+    if (above is RenderPageRecede) within = child;
+    child = above;
+  }
+  return within == null
+      ? box.localToGlobal(Offset.zero) & box.size
+      : MatrixUtils.transformRect(
+          box.getTransformTo(within),
+          Offset.zero & box.size,
+        );
+}
+
+/// The mini-player's title: where it is, and its first line of text.
+MiniPlayerTitle? _miniTitleNow() {
+  final bounds = _boundsOf(miniPlayerTitleKey);
+  if (bounds == null) return null;
+  final context = miniPlayerTitleKey.currentContext!;
+  RenderParagraph? line;
+  void find(RenderObject object) {
+    if (line != null) return;
+    if (object is RenderParagraph) {
+      line = object;
+    } else {
+      object.visitChildren(find);
+    }
   }
 
-  final surface = boundsOf(miniPlayerSurfaceKey);
-  final cover = boundsOf(miniPlayerCoverKey);
-  return surface == null || cover == null
-      ? null
-      : (surface: surface, cover: cover);
+  find(context.findRenderObject()!);
+  final size = MediaQuery.textScalerOf(context)
+      .scale(Theme.of(context).textTheme.bodyLarge?.fontSize ?? 16);
+  return (
+    bounds: bounds,
+    fontSize: size,
+    baseline:
+        line?.getDryBaseline(line!.constraints, TextBaseline.alphabetic) ??
+        size,
+  );
+}
+
+_MiniPlayer? _miniPlayerNow() {
+  final surface = _boundsOf(miniPlayerSurfaceKey);
+  final cover = _boundsOf(miniPlayerCoverKey);
+  if (surface == null || cover == null) return null;
+  final material = miniPlayerSurfaceKey.currentContext!.isMaterialLook;
+  return (
+    surface: surface,
+    cover: cover,
+    radius: material ? 20 : kPlayerSurfaceRadius,
+    coverRadius: material ? 10 : 6,
+  );
 }
 
 // Close enough to the end to stop: well under a pixel, and all but still.
@@ -65,14 +123,125 @@ const _atRest = Tolerance(distance: 0.0005, velocity: 0.005);
 /// finger; letting go closes it or settles it back, depending on how far and
 /// how fast it was moving, and carries on at the speed it had. A drag up on
 /// the mini-player opens it the same way: see [startDragUp].
+///
+/// On a phone in the Material look the player grows part by part instead:
+/// see [morphsParts].
 class NowPlayingRoute extends PageRoute<void> {
-  NowPlayingRoute({required this.child, required this.cover})
-    : super(fullscreenDialog: true);
+  NowPlayingRoute({
+    required this.child,
+    required this.cover,
+    this.miniPlayer = const SizedBox.shrink(),
+  }) : super(fullscreenDialog: true);
 
   final Widget child;
 
   /// The cover as it flies.
   final Widget cover;
+
+  /// What the Material mini-player's card shows, for a player that grows out
+  /// of it part by part.
+  final Widget miniPlayer;
+
+  /// The player [context] is in.
+  static NowPlayingRoute? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_NowPlayingScope>()?.route;
+
+  /// The same, for a gesture that must not rebuild with it.
+  static NowPlayingRoute? routeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_NowPlayingScope>()?.route;
+
+  // ---- A Material phone's player, which grows part by part ----
+
+  /// How far a player growing part by part is open; 0 while it rests either
+  /// way. The app under it recedes by this much.
+  static final growth = ValueNotifier<double>(0);
+
+  bool _parts = false;
+
+  /// The mini-player's title, for [_parts].
+  MiniPlayerTitle? _miniTitle;
+
+  /// The frame the parts of the page are drawn in; null at rest.
+  PlayerMorphFrame? get morphFrame => _frame;
+  PlayerMorphFrame? _frame;
+
+  /// Whether the page's own cover and title show, rather than the copy's.
+  bool _handedOver = false;
+
+  /// A downward drag and the spring back from it fade the controls alike.
+  bool _shrinking = false;
+
+  /// The opening spring, which carries the surface past the edges.
+  LandingSimulation? _growing;
+
+  /// The controls of the page and the page itself can both be dragged down.
+  final verticalDrags = PlayerDragGroup();
+
+  /// Whether this player grows out of the mini-player part by part.
+  bool morphsParts(BuildContext context) => _parts && _mini != null;
+
+  /// A flick down this fast closes it, in pixels a second.
+  static const _flick = 300.0;
+
+  static final _shrinkSpring = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 800,
+  );
+
+  /// How far the surface is on its way: past 1 as the opening spring lands.
+  double _geometry(double value) =>
+      value >= 1 && (_growing?.position ?? 0) > 1 ? _growing!.position : value;
+
+  Rect _windowAt(double value) =>
+      Rect.lerp(_mini!.surface, Offset.zero & _screen, _geometry(value))!;
+
+  void _showParts(double value, {required bool resting}) {
+    if (resting) {
+      _frame = null;
+      _handedOver = true;
+      growth.value = 0;
+    } else {
+      // Not back and forth around the place it hands over at.
+      _handedOver = value >= playerMorphHandOver - (_handedOver ? 0.01 : 0);
+      final mini = _mini!;
+      _frame = PlayerMorphFrame(
+        open: value,
+        window: _windowAt(value),
+        from: (
+          card: mini.surface,
+          cover: mini.cover,
+          coverRadius: mini.coverRadius,
+          title: _miniTitle,
+        ),
+        parts: playerMorphParts(this),
+        handedOver: _handedOver,
+        closing: _shrinking,
+      );
+      growth.value = value;
+    }
+    for (final part in playerMorphParts(this)) {
+      part.markNeedsPaint();
+    }
+  }
+
+  Widget _partsAt(double value, Widget page) {
+    final resting = _frame == null && value >= 1;
+    return GrowingParts(
+      route: this,
+      open: value,
+      window: resting ? Offset.zero & _screen : _windowAt(value),
+      radius: resting ? 0 : _mini!.radius * (1 - value),
+      card: _mini!.surface.size,
+      held: !_handedOver,
+      copy: miniPlayer,
+      child: page,
+    );
+  }
+
+  Widget get _page => KeyedSubtree(
+    key: _pageKey,
+    child: _NowPlayingScope(route: this, child: child),
+  );
 
   /// The page keeps its state when it moves from a drag up into the route.
   final _pageKey = GlobalKey();
@@ -160,12 +329,12 @@ class NowPlayingRoute extends PageRoute<void> {
 
   double _radiusAt(double value) {
     if (_closing case final from?) {
-      final to = kPlayerSurfaceRadius;
+      final to = _mini!.radius;
       return from.radius + (to - from.radius) * _closed(value);
     }
     return _mini == null || _sliding
         ? _surfaceAt(value).top.clamp(0.0, kPlayerSurfaceRadius)
-        : kPlayerSurfaceRadius * (1 - value);
+        : _mini!.radius * (1 - value);
   }
 
   double _opacityAt(double value) {
@@ -194,7 +363,8 @@ class NowPlayingRoute extends PageRoute<void> {
   Rect? _fullCover() {
     final background = playerBackgroundKey.currentWidget;
     return background is MornyePlayerBackground && background.artwork != null
-        ? Offset.zero & Size.square(_screen.width)
+        ? Offset.zero &
+              Size(_screen.width, background.artworkHeight ?? _screen.width)
         : null;
   }
 
@@ -220,9 +390,12 @@ class NowPlayingRoute extends PageRoute<void> {
 
   /// Prepares the page for a drag up on the mini-player, before the route is
   /// pushed. False when there is nothing to grow out of.
-  bool startDragUp(Size screen) {
+  bool startDragUp(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
     _screen = screen;
     _mini = _miniPlayerNow();
+    _parts = _mini != null && playerMorphsParts(context);
+    if (_parts) _miniTitle = _miniTitleNow();
     _miniScreen = screen;
     return _mini != null;
   }
@@ -232,15 +405,18 @@ class NowPlayingRoute extends PageRoute<void> {
 
   /// The player as a drag up has it, [open] of the way.
   Widget dragUpPreview(double open) => IgnorePointer(
-    child: GrowingPlayer(
-      surface: _surfaceAt(open),
-      radius: _radiusAt(open),
-      opacity: (open / _solidBy).clamp(0.0, 1.0),
-      cover: cover,
-      coverBounds: _coverAt(open),
-      open: open,
-      child: KeyedSubtree(key: _pageKey, child: child),
-    ),
+    child: _parts
+        ? _partsAt(open, _page)
+        : GrowingPlayer(
+            surface: _surfaceAt(open),
+            radius: _radiusAt(open),
+            opacity: (open / _solidBy).clamp(0.0, 1.0),
+            cover: cover,
+            coverBounds: _coverAt(open),
+            open: open,
+            miniCoverRadius: _mini?.coverRadius ?? 6,
+            child: _page,
+          ),
   );
 
   /// Tells the bar and the covers where a drag up has the player.
@@ -255,6 +431,7 @@ class NowPlayingRoute extends PageRoute<void> {
   void _publish(double value) {
     final mini = _mini;
     if (mini == null) return;
+    if (_parts) return _showParts(value, resting: false);
     // Under a page that slides down whole the bar is already in place: it
     // is what the page uncovers.
     final below = _sliding
@@ -277,10 +454,14 @@ class NowPlayingRoute extends PageRoute<void> {
     miniPlayerDip.value = 0;
     playerCoverFlying.value = false;
     playerFullCoverOpacity.value = 1;
+    growth.value = 0;
   }
 
   /// Puts the bar and the covers back after a drag up that opened nothing.
-  void cancelDragUp() => _reset();
+  void cancelDragUp() {
+    _frame = null;
+    _reset();
+  }
 
   // ---- The route ----
 
@@ -297,7 +478,11 @@ class NowPlayingRoute extends PageRoute<void> {
     if (_reduceMotion) return;
     final overlay = navigator?.overlay?.context.findRenderObject();
     if (overlay is RenderBox && overlay.hasSize) _screen = overlay.size;
-    _mini ??= _miniPlayerNow();
+    if (_mini == null) {
+      _mini = _miniPlayerNow();
+      _parts = _mini != null && playerMorphsParts(navigator!.context);
+      if (_parts) _miniTitle = _miniTitleNow();
+    }
     _miniScreen = _screen;
     // The controller, not [animation]: for the page's first frame, kept
     // offstage to measure it, [animation] reads as already complete.
@@ -309,6 +494,7 @@ class NowPlayingRoute extends PageRoute<void> {
   @override
   TickerFuture didPush() {
     if (_startAt > 0) controller!.value = _startAt;
+    if (_parts) _publish(_startAt);
     return super.didPush();
   }
 
@@ -328,7 +514,13 @@ class NowPlayingRoute extends PageRoute<void> {
     if (status.isCompleted) {
       _sliding = false;
       _startAt = 0;
-      _publish(1);
+      if (_parts) {
+        _growing = null;
+        _shrinking = false;
+        _showParts(1, resting: true);
+      } else {
+        _publish(1);
+      }
     } else if (status.isDismissed) {
       _reset();
     }
@@ -357,6 +549,13 @@ class NowPlayingRoute extends PageRoute<void> {
 
   @override
   Simulation createSimulation({required bool forward}) {
+    if (_parts) {
+      return forward
+          ? _growing = LandingSimulation(
+              _spring(MotionPace.spring(Springs.expressiveDefaultSpatial), 1),
+            )
+          : _spring(MotionPace.spring(_shrinkSpring), 0);
+    }
     if (forward) return _spring(MornyeMotion.standardSpring, 1);
     // A player dragged shut lands on the mini-player with its weight.
     return _draggedShut && _closing != null
@@ -377,7 +576,16 @@ class NowPlayingRoute extends PageRoute<void> {
     final mini = _miniScreen == _screen ? _miniPlayerNow() : null;
     if (mini == null) {
       _mini = null;
+      _frame = null;
       _reset();
+      return;
+    }
+    if (_parts) {
+      _mini = mini;
+      _miniTitle = _miniTitleNow();
+      _growing = null;
+      _shrinking = true;
+      _publish(_value);
       return;
     }
     final surface = _surfaceAt(_value);
@@ -406,19 +614,26 @@ class NowPlayingRoute extends PageRoute<void> {
   double get _dragRange =>
       _sliding || _mini == null ? _screen.height : dragUpRange;
 
-  void _startDrag() {
+  void startDrag() {
     if (!isActive || !isCurrent) return;
     controller?.stop();
+    if (_parts) {
+      _growing = null;
+      _shrinking = true;
+      return;
+    }
     // Caught while it still grows, it goes back the way it came.
     if (_value >= 1) _sliding = true;
   }
 
-  void _updateDrag(DragUpdateDetails details) {
+  void updateDrag(DragUpdateDetails details) {
     if (!isActive || !isCurrent) return;
     controller?.value -= (details.primaryDelta ?? 0) / _dragRange;
   }
 
-  void _endDrag([DragEndDetails? details]) {
+  void cancelDrag() => endDrag();
+
+  void endDrag([DragEndDetails? details]) {
     if (!isActive || !isCurrent) return;
     final range = _dragRange;
     // Positive when moving down.
@@ -426,12 +641,19 @@ class NowPlayingRoute extends PageRoute<void> {
     _velocity = -velocity;
     // A downward flick closes it, and so does letting go well down the page
     // while not moving back up.
-    if (velocity > _screen.height / range ||
+    if (velocity > (_parts ? _flick : _screen.height) / range ||
         (velocity >= 0 && _value < _closeBelow)) {
       _draggedShut = true;
       navigator?.pop();
     } else {
-      controller?.animateWith(_spring(MornyeMotion.standardSpring, 1));
+      controller?.animateWith(
+        _spring(
+          _parts
+              ? MotionPace.spring(Springs.standardDefaultSpatial)
+              : MornyeMotion.standardSpring,
+          1,
+        ),
+      );
     }
   }
 
@@ -446,11 +668,12 @@ class NowPlayingRoute extends PageRoute<void> {
     // gestures; this only receives drags on the open areas and the cover.
     return PlayerDragRegion(
       axis: Axis.vertical,
-      onStart: (_) => _startDrag(),
-      onUpdate: _updateDrag,
-      onEnd: _endDrag,
-      onCancel: _endDrag,
-      child: KeyedSubtree(key: _pageKey, child: child),
+      group: verticalDrags,
+      onStart: (_) => startDrag(),
+      onUpdate: updateDrag,
+      onEnd: endDrag,
+      onCancel: cancelDrag,
+      child: _page,
     );
   }
 
@@ -471,6 +694,7 @@ class NowPlayingRoute extends PageRoute<void> {
       child: child,
       builder: (context, page) {
         final value = _value;
+        if (_parts && _mini != null) return _partsAt(value, page!);
         final resting = _closing == null && value >= 1;
         return GrowingPlayer(
           surface: resting ? Offset.zero & size : _surfaceAt(value),
@@ -479,6 +703,7 @@ class NowPlayingRoute extends PageRoute<void> {
           cover: cover,
           coverBounds: resting ? null : _coverAt(value),
           open: _closing == null ? value : 1 - _closed(value),
+          miniCoverRadius: _mini?.coverRadius ?? 6,
           fullCoverShown: _closing?.fullCover ?? false
               ? _coverSwap.transform(_closed(value))
               : null,
@@ -487,4 +712,14 @@ class NowPlayingRoute extends PageRoute<void> {
       },
     );
   }
+}
+
+/// Tells the page which player it is in.
+class _NowPlayingScope extends InheritedWidget {
+  const _NowPlayingScope({required this.route, required super.child});
+
+  final NowPlayingRoute route;
+
+  @override
+  bool updateShouldNotify(_NowPlayingScope old) => route != old.route;
 }

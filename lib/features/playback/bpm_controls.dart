@@ -10,8 +10,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/tr.dart';
 import '../../third_party/mornye/action_button.dart';
 import '../../third_party/mornye/beat_taps.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/spotiflac/mornye_theme.dart';
 import 'playback_options.dart';
 import 'song_bpm.dart';
@@ -144,12 +146,15 @@ class _BpmControlsState extends ConsumerState<BpmControls> {
         bpm != null &&
         (target == _slowest(bpm) || target == _fastest(bpm));
     final status = stopped
-        ? 'This song can play from ${_slowest(bpm)} to ${_fastest(bpm)} BPM'
+        ? tr('This song can play from {slowest} to {fastest} BPM', {
+            'slowest': _slowest(bpm),
+            'fastest': _fastest(bpm),
+          })
         : bpm != null
-        ? 'This song is $bpm BPM'
+        ? tr('This song is {bpm} BPM', {'bpm': bpm})
         : song.isLoading
-        ? 'Listening for the beat…'
-        : 'No steady beat found. Tap along to set it.';
+        ? tr('Listening for the beat…')
+        : tr('No steady beat found. Tap along to set it.');
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Padding(
@@ -165,7 +170,7 @@ class _BpmControlsState extends ConsumerState<BpmControls> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Song tempo', style: theme.textTheme.bodyLarge),
+                    Text(tr('Song tempo'), style: theme.textTheme.bodyLarge),
                     Text(
                       status,
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -177,7 +182,7 @@ class _BpmControlsState extends ConsumerState<BpmControls> {
               ),
               _step(
                 CupertinoIcons.minus,
-                '1 BPM slower',
+                tr('1 BPM slower'),
                 bpm != null && target! > _slowest(bpm)
                     ? () => _play(_target! - 1)
                     : null,
@@ -185,7 +190,7 @@ class _BpmControlsState extends ConsumerState<BpmControls> {
               _number(context),
               _step(
                 CupertinoIcons.plus,
-                '1 BPM faster',
+                tr('1 BPM faster'),
                 bpm != null && target! < _fastest(bpm)
                     ? () => _play(_target! + 1)
                     : null,
@@ -197,21 +202,21 @@ class _BpmControlsState extends ConsumerState<BpmControls> {
             children: [
               Expanded(
                 child: MornyeActionButton(
-                  label: tapping ? 'Keep tapping' : 'Tap the beat',
+                  label: tapping ? tr('Keep tapping') : tr('Tap the beat'),
                   kind: MornyeActionKind.tonal,
                   onPressed: _tap,
                 ),
               ),
               _share(
                 '÷2',
-                "Halve the song's BPM",
+                tr("Halve the song's BPM"),
                 bpm != null && bpm / 2 >= minSongBpm
                     ? () => _correct(bpm / 2)
                     : null,
               ),
               _share(
                 '×2',
-                "Double the song's BPM",
+                tr("Double the song's BPM"),
                 bpm != null && bpm * 2 <= maxSongBpm
                     ? () => _correct(bpm * 2)
                     : null,
@@ -232,7 +237,7 @@ class _BpmControlsState extends ConsumerState<BpmControls> {
         ),
         iconSize: 18,
         onPressed: onPressed,
-        icon: Icon(icon),
+        icon: LookIcon(icon),
       );
 
   Widget _share(String label, String hint, VoidCallback? onPressed) => Tooltip(
@@ -247,7 +252,7 @@ class _BpmControlsState extends ConsumerState<BpmControls> {
   Widget _number(BuildContext context) {
     final theme = Theme.of(context);
     return Semantics(
-      label: 'Song tempo, BPM',
+      label: tr('Song tempo, BPM'),
       child: SizedBox(
         width: MediaQuery.textScalerOf(context).scale(60),
         child: CupertinoTextField(

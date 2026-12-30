@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 
 import '../../../data/models/track.dart';
 import '../../../data/repositories/library_repository.dart';
@@ -15,10 +17,13 @@ typedef ArtworkShrinker = Future<bool> Function(String source, String target);
 
 @immutable
 class ScanProgress {
-  const ScanProgress(this.processed, this.total);
+  const ScanProgress(this.processed, this.total, {this.file});
 
   final int processed;
   final int total;
+
+  /// The name of the file read last.
+  final String? file;
 }
 
 /// What a finished scan changed in the library.
@@ -64,25 +69,51 @@ class LibraryScanner {
 
   bool _cancelled = false;
 
+  /// Waited for between two batches while the scan is paused.
+  Completer<void>? _paused;
+
   /// Stops the running scan after the batch in progress. Tracks already
   /// stored stay in the library.
-  void cancel() => _cancelled = true;
+  void cancel() {
+    _cancelled = true;
+    resume();
+  }
 
-  /// With [full], every file is read again, changed or not.
+  /// Holds the running scan after the batch in progress.
+  void pause() => _paused ??= Completer<void>();
+
+  void resume() {
+    _paused?.complete();
+    _paused = null;
+  }
+
+  /// With [full], every file is read again, changed or not. Files [reads]
+  /// says no to are left as the library has them, and with [within] so is
+  /// everything outside that folder.
   Future<ScanSummary> scan({
     bool full = false,
+    String? within,
+    bool Function(String path)? reads,
     void Function(ScanProgress progress)? onProgress,
   }) async {
     _cancelled = false;
+    bool asked(String path) => within == null || p.isWithin(within, path);
 
+    final found = <String>{};
     final discovered = <String, DiscoveredFile>{};
     for (final source in sources) {
       for (final file in await source.discover()) {
-        discovered[file.path] = file;
+        if (!asked(file.path)) continue;
+        found.add(file.path);
+        if (reads?.call(file.path) ?? true) discovered[file.path] = file;
       }
     }
 
-    final known = await repository.fingerprints();
+    final known = {
+      for (final MapEntry(:key, :value)
+          in (await repository.fingerprints()).entries)
+        if (asked(key)) key: value,
+    };
     // Covers are kept in the cache folder, which the system or a cleaner app
     // may empty at any time. A track whose cover file has gone is read
     // again, which brings the cover back.
@@ -109,6 +140,8 @@ class LibraryScanner {
     // Local copy: the isolate closure must not capture this scanner.
     final artworkDir = this.artworkDir;
     while (processed < changed.length && !_cancelled) {
+      await _paused?.future;
+      if (_cancelled) break;
       final batch = changed.sublist(
         processed,
         min(processed + _batchSize, changed.length),
@@ -117,15 +150,22 @@ class LibraryScanner {
       await _settleArtwork();
       await repository.upsertTracks(tracks, readerVersion: kTrackReaderVersion);
       processed += batch.length;
-      onProgress?.call(ScanProgress(processed, changed.length));
+      onProgress?.call(
+        ScanProgress(
+          processed,
+          changed.length,
+          file: p.basename(batch.last.path),
+        ),
+      );
     }
+    _paused = null;
 
     // A cancelled scan hasn't seen everything, so it must not prune.
     final removed = _cancelled
         ? const <String>[]
         : [
             for (final uri in known.keys)
-              if (!discovered.containsKey(uri)) uri,
+              if (!found.contains(uri) && !_isAway(uri)) uri,
           ];
     if (removed.isNotEmpty) await repository.removeTracks(removed);
 
@@ -135,6 +175,16 @@ class LibraryScanner {
       total: discovered.length,
       cancelled: _cancelled,
     );
+  }
+
+  static final _card = RegExp('^/storage/(?!emulated/|self/)[^/]+');
+
+  /// Whether [path] is on a memory card or USB drive that isn't in the
+  /// device now. Dropping its songs would also drop them from favourites and
+  /// playlists for good.
+  bool _isAway(String path) {
+    final card = _card.stringMatch(path);
+    return card != null && !Directory(card).existsSync();
   }
 
   /// Reads the one file at [path] again, as after a change to its tags, and

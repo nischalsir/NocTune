@@ -4,7 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:noctune/features/startup/startup_prompts.dart';
 import 'package:noctune/features/startup/update_dialog.dart';
 import 'package:noctune/features/startup/update_service.dart';
-import 'package:noctune/features/startup/welcome_dialog.dart';
+import 'package:noctune/features/startup/first_run_page.dart';
+import 'package:noctune/third_party/mornye/onboarding/onboarding_step.dart';
 import 'package:noctune/features/startup/whats_new_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,7 +25,6 @@ void main() {
   late List<String> events;
   late bool mainScreenInFront;
   UpdatePrompt? available;
-  Completer<void>? welcomeOpen;
 
   /// [lastVersion] is the version the previous launch ran. Left out with
   /// [welcomeSeen], it is this one: an ordinary restart.
@@ -42,7 +42,6 @@ void main() {
     events = [];
     mainScreenInFront = true;
     available = null;
-    welcomeOpen = null;
   }
 
   StartupPrompts prompts() => StartupPrompts(
@@ -54,11 +53,6 @@ void main() {
       events.add('check');
       return available;
     },
-    showWelcome: () async {
-      events.add('welcome shown');
-      await welcomeOpen?.future;
-      events.add('welcome closed');
-    },
     showUpdate: (prompt) async {
       events.add('update shown');
       return UpdateChoice.later;
@@ -67,55 +61,28 @@ void main() {
     onUpdateChoice: (prompt, choice) async => events.add('chose $choice'),
   );
 
-  test('a new installation sees the welcome once', () async {
+  test('opening the app ends the first run', () async {
     await start();
-
-    await prompts().run();
-    expect(events, contains('welcome shown'));
-    expect(WelcomeStore(prefs).isPending, isFalse);
-
-    events.clear();
-    await prompts().run();
-    expect(events, isNot(contains('welcome shown')));
-  });
-
-  test('an ordinary restart does not show the welcome', () async {
-    await start(welcomeSeen: true);
 
     await prompts().run();
 
     expect(events, ['check']);
-  });
-
-  test('a welcome cut short by closing the app is not repeated', () async {
-    await start();
-    welcomeOpen = Completer<void>();
-
-    unawaited(prompts().run());
-    await pumpEventQueue();
-    // The process dies here with the welcome still open.
-
     expect(WelcomeStore(prefs).isPending, isFalse);
   });
 
-  test('the update waits until the welcome has been closed', () async {
+  test('an interrupted first run goes on where it was', () async {
     await start();
-    available = _prompt();
-    welcomeOpen = Completer<void>();
+    final store = WelcomeStore(prefs);
+    expect(store.page, isNull);
+    store
+      ..page = OnboardingPage.folder
+      ..restored = true;
+    expect(WelcomeStore(prefs).page, OnboardingPage.folder);
+    expect(WelcomeStore(prefs).restored, isTrue);
 
-    final running = prompts().run();
-    await pumpEventQueue();
-    expect(events, ['welcome shown']);
-
-    welcomeOpen!.complete();
-    await running;
-    expect(events, [
-      'welcome shown',
-      'welcome closed',
-      'check',
-      'update shown',
-      'chose UpdateChoice.later',
-    ]);
+    await store.markSeen();
+    expect(store.page, isNull);
+    expect(store.restored, isFalse);
   });
 
   test('no update popup when the app is up to date', () async {
@@ -176,7 +143,7 @@ void main() {
     expect(events, contains('whats new 1.1.0+20'));
   });
 
-  test('a new installation gets the welcome, not what is new', () async {
+  test('a new installation is not told what is new', () async {
     await start();
 
     await prompts().run();

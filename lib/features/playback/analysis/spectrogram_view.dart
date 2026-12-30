@@ -9,11 +9,14 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../../core/format.dart';
 import '../../../core/theme/noc_theme.dart';
+import '../../../core/tr.dart';
 import '../../../third_party/mornye/action_button.dart';
+import '../../../third_party/mornye/material/look_icon.dart';
 import 'spectrogram_colors.dart';
 
 /// A spectrogram with its axes, on black in either theme.
@@ -72,7 +75,7 @@ class SpectrogramView extends StatelessWidget {
                             children: [
                               for (var at = -1; at < channels; at++)
                                 MornyeChoiceChip(
-                                  label: at < 0 ? 'Channels' : 'Ch ${at + 1}',
+                                  label: at < 0 ? tr('Channels') : tr('Ch {at}', {'at': at + 1}),
                                   selected: selectedChannel == at,
                                   onSelected: channelLoading
                                       ? null
@@ -84,11 +87,11 @@ class SpectrogramView extends StatelessWidget {
                       : const SizedBox.shrink(),
                 ),
                 IconButton(
-                  icon: Icon(
-                    saved ? Icons.check : Icons.download_outlined,
+                  icon: LookIcon(
+                    saved ? CupertinoIcons.checkmark : CupertinoIcons.arrow_down_circle,
                     size: 20,
                   ),
-                  tooltip: saved ? 'Spectrogram saved' : 'Save Spectrogram',
+                  tooltip: saved ? tr('Spectrogram saved') : tr('Save Spectrogram'),
                   color: labelColor,
                   onPressed: onSave,
                 ),
@@ -128,10 +131,12 @@ class SpectrogramView extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(40, 0, 10, 8),
+            // From quiet to loud, as the colours run.
             child: Row(
+              textDirection: TextDirection.ltr,
               children: [
-                const Text(
-                  '-120 dBFS',
+                Text(
+                  tr('-120 dBFS'),
                   style: TextStyle(color: labelColor, fontSize: 11),
                 ),
                 const SizedBox(width: 8),
@@ -145,8 +150,8 @@ class SpectrogramView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                const Text(
-                  '0 dBFS',
+                Text(
+                  tr('0 dBFS'),
                   style: TextStyle(color: labelColor, fontSize: 11),
                 ),
               ],
@@ -160,11 +165,11 @@ class SpectrogramView extends StatelessWidget {
               spacing: 12,
               children: [
                 Text(
-                  'Sample Rate: $sampleRate Hz',
+                  tr('Sample Rate: {sampleRate} Hz', {'sampleRate': sampleRate}),
                   style: const TextStyle(color: labelColor, fontSize: 11),
                 ),
                 Text(
-                  'Nyquist: ${(maxFreq / 1000).toStringAsFixed(1)} kHz',
+                  tr('Nyquist: {maxFreq} kHz', {'maxFreq': (maxFreq / 1000).toStringAsFixed(1)}),
                   style: const TextStyle(color: labelColor, fontSize: 11),
                 ),
               ],
@@ -371,8 +376,8 @@ Future<Uint8List> renderAudioSpectrogramPng({
     const TextStyle(color: labelColor, fontSize: 11),
   );
   const legendStyle = TextStyle(color: labelColor, fontSize: 11);
-  final minLabel = text('-120 dBFS', legendStyle);
-  final maxLabel = text('0 dBFS', legendStyle);
+  final minLabel = text(tr('-120 dBFS'), legendStyle);
+  final maxLabel = text(tr('0 dBFS'), legendStyle);
 
   final chartTop =
       padding + titlePainter.height + 4 + detailsPainter.height + 12;

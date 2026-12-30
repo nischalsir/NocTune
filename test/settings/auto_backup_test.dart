@@ -1,4 +1,3 @@
-
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
@@ -35,8 +34,9 @@ class _Folders implements AutoBackupFolders {
 
 class _Backups extends Fake implements BackupService {
   @override
-  Future<Uint8List> write(Set<BackupPart> parts) async {
+  Future<Uint8List> write(Set<BackupPart> parts, {bool secrets = false}) async {
     expect(parts, BackupPart.values.toSet());
+    expect(secrets, isFalse);
     return Uint8List(3);
   }
 }

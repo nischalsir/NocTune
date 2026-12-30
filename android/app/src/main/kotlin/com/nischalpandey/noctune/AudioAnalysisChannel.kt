@@ -35,6 +35,9 @@ class AudioAnalysisChannel(private val context: Context) : MethodChannel.MethodC
 
     /** For the beat of the song that is next, which can't wait for a whole song either. */
     private val beats = Executors.newSingleThreadExecutor()
+
+    /** For the vibrations of the song that is on, a whole song that can't wait either. */
+    private val haptics = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val wanted = ConcurrentHashMap.newKeySet<Int>()
 
@@ -53,14 +56,20 @@ class AudioAnalysisChannel(private val context: Context) : MethodChannel.MethodC
                 val start = call.argument<Number>("offsetMs")!!.toLong()
                 val seconds = call.argument<Number>("seconds")!!.toDouble()
                 val rate = call.argument<Int>("rate")!!
-                run(id, result, beats) { window(uriOf(source!!), start, seconds, rate, it) }
+                val on = if (call.argument<Boolean>("whole") == true) haptics else beats
+                run(id, result, on) { window(uriOf(source!!), start, seconds, rate, it) }
             }
             "convert" -> {
                 val to = File(call.argument<String>("to")!!)
                 val format = call.argument<String>("format")!!
                 val bitrate = call.argument<Int>("bitrate")!!
+                val bits = call.argument<Int>("maxBits") ?: 0
+                val rate = call.argument<Int>("maxRate") ?: 0
+                val dither = call.argument<String>("dither") ?: "none"
                 run(id, result) {
-                    AudioConverter.convert(context, uriOf(source!!), to, format, bitrate, it)
+                    AudioConverter.convert(
+                        context, uriOf(source!!), to, format, bitrate, bits, rate, dither, it,
+                    )
                     mapOf("done" to true)
                 }
             }

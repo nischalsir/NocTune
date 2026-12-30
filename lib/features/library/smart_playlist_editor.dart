@@ -12,9 +12,12 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/tr.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../third_party/mornye/action_button.dart';
+import '../../third_party/mornye/material/look_icon.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../../third_party/mornye/smart_playlist.dart';
 import '../settings/settings_page_frame.dart';
@@ -27,7 +30,7 @@ Future<SmartPlaylist?> openSmartPlaylistEditor(
   BuildContext context, {
   SmartPlaylist? playlist,
 }) => Navigator.of(context).push(
-  MaterialPageRoute<SmartPlaylist>(
+  SteadyPageRoute<SmartPlaylist>(
     builder: (_) => SmartPlaylistEditor(playlist: playlist),
   ),
 );
@@ -73,19 +76,19 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
     final discard = await showNocDialog<bool>(
       context,
       builder: (context) => NocDialogCard(
-        title: 'Discard changes?',
+        title: tr('Discard changes?'),
         actions: [
           PillButton(
-            label: 'Discard',
+            label: tr('Discard'),
             destructive: true,
             onTap: () => Navigator.of(context).pop(true),
           ),
           PillButton(
-            label: 'Keep editing',
+            label: tr('Keep editing'),
             onTap: () => Navigator.of(context).pop(false),
           ),
         ],
-        children: const [Text('What you changed here has not been saved.')],
+        children: [Text(tr('What you changed here has not been saved.'))],
       ),
     );
     if ((discard ?? false) && mounted) Navigator.of(context).pop();
@@ -126,7 +129,7 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
         if (!didPop) unawaited(_close());
       },
       child: SettingsPageFrame(
-        title: isNew ? 'New smart playlist' : 'Edit smart playlist',
+        title: isNew ? tr('New smart playlist') : tr('Edit smart playlist'),
         children: [
           SettingsGroup(
             children: [
@@ -137,8 +140,8 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
                   maxLength: 80,
                   textCapitalization: TextCapitalization.sentences,
                   textInputAction: TextInputAction.done,
-                  decoration: const InputDecoration(
-                    labelText: 'Playlist name',
+                  decoration: InputDecoration(
+                    labelText: tr('Playlist name'),
                     filled: false,
                     contentPadding: EdgeInsets.zero,
                     border: InputBorder.none,
@@ -150,14 +153,14 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
               ),
             ],
           ),
-          const SettingsSectionHeader('Rules'),
+          SettingsSectionHeader(tr('Rules')),
           SettingsGroup(
             children: [
               // One rule has nothing to be combined with.
               if (_rules.length > 1)
                 SettingsSegmentedRow(
-                  title: 'Songs must match',
-                  labels: const ['All rules', 'Any rule'],
+                  title: tr('Songs must match'),
+                  labels: [tr('All rules'), tr('Any rule')],
                   selectedIndex: _match.index,
                   onChanged: (index) =>
                       setState(() => _match = SmartRuleMatch.values[index]),
@@ -166,15 +169,15 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
                 SettingsItem(
                   title: smartRuleSentence(rule),
                   trailing: IconButton(
-                    tooltip: 'Remove rule',
-                    icon: const Icon(CupertinoIcons.xmark, size: 18),
+                    tooltip: tr('Remove rule'),
+                    icon: const LookIcon(CupertinoIcons.xmark, size: 18),
                     onPressed: () => setState(() => _rules.removeAt(index)),
                   ),
                   onTap: () => _editRule(index),
                 ),
               SettingsItem(
                 icon: CupertinoIcons.add,
-                title: 'Add rule',
+                title: tr('Add rule'),
                 showChevron: false,
                 onTap: _editRule,
               ),
@@ -188,7 +191,7 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: MornyeActionButton(
               icon: CupertinoIcons.checkmark,
-              label: isNew ? 'Create' : 'Save',
+              label: isNew ? tr('Create') : tr('Save'),
               onPressed: canSave ? _save : null,
             ),
           ),
@@ -210,17 +213,17 @@ class _MatchCount extends ConsumerWidget {
     final color = theme.colorScheme.onSurfaceVariant;
     final count = ref.watch(smartTracksProvider(rules)).value?.length;
     final text = switch (count) {
-      _ when rules.rules.isEmpty => 'Add a rule to choose songs',
-      null => 'Counting songs…',
-      1 => '1 song matches now',
-      final count => '$count songs match now',
+      _ when rules.rules.isEmpty => tr('Add a rule to choose songs'),
+      null => tr('Counting songs…'),
+      1 => tr('1 song matches now'),
+      final count => tr('{count} songs match now', {'count': count}),
     };
     return Semantics(
       liveRegion: true,
       child: Row(
         spacing: 12,
         children: [
-          Icon(CupertinoIcons.music_note_list, size: 20, color: color),
+          LookIcon(CupertinoIcons.music_note_list, size: 20, color: color),
           Expanded(
             child: Text(
               text,

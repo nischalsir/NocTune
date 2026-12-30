@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../core/audio_format.dart';
+import '../../core/tr.dart';
 import '../../third_party/mornye/action_button.dart';
 import '../../third_party/mornye/glass_sheet.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../home/home_shelves.dart' show homeInset;
 import 'library_view.dart';
 
@@ -49,7 +51,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
           runSpacing: 8,
           children: [
             MornyeChoiceChip(
-              label: 'All',
+              label: tr('All'),
               selected: selected == null,
               exclusive: true,
               onSelected: () => onSelected(null),
@@ -74,7 +76,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
         ?track.codec as String?,
     }.toList()..sort();
     return MornyeSheetFrame(
-      title: 'Filter',
+      title: tr('Filter'),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -86,7 +88,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _choices(
-                    'Quality',
+                    tr('Quality'),
                     {
                       for (final value in QualityFilter.values)
                         value: value.label,
@@ -102,7 +104,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
                   ),
                   if (codecs.isNotEmpty)
                     _choices(
-                      'Format',
+                      tr('Format'),
                       {for (final codec in codecs) codec: codecLabel(codec)},
                       _filter.format,
                       (value) => setState(
@@ -114,7 +116,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
                       ),
                     ),
                   _choices(
-                    'Details',
+                    tr('Details'),
                     {
                       for (final value in MetadataFilter.values)
                         value: value.label,
@@ -139,7 +141,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
                 if (_filter.count > 0) ...[
                   Expanded(
                     child: MornyeActionButton(
-                      label: 'Reset',
+                      label: tr('Reset'),
                       kind: MornyeActionKind.tonal,
                       onPressed: () =>
                           setState(() => _filter = const LibraryFilter()),
@@ -149,7 +151,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
                 ],
                 Expanded(
                   child: MornyeActionButton(
-                    label: 'Apply',
+                    label: tr('Apply'),
                     kind: MornyeActionKind.prominent,
                     onPressed: () {
                       ref
@@ -228,7 +230,7 @@ class LibraryListBar extends ConsumerWidget {
                 label: Text('$badge'),
                 backgroundColor: colors.primary,
                 textColor: colors.onPrimary,
-                child: Icon(icon, size: 20, color: colors.primary),
+                child: LookIcon(icon, size: 20, color: colors.primary),
               ),
               if (label != null) ...[
                 const SizedBox(width: 6),
@@ -251,7 +253,7 @@ class LibraryListBar extends ConsumerWidget {
 
     return Padding(
       // The buttons bring 8 of their own.
-      padding: const EdgeInsets.fromLTRB(homeInset, 4, homeInset - 8, 4),
+      padding: const EdgeInsetsDirectional.fromSTEB(homeInset, 4, homeInset - 8, 4),
       child: Row(
         children: [
           Expanded(
@@ -270,7 +272,7 @@ class LibraryListBar extends ConsumerWidget {
               alignment: AlignmentDirectional.centerEnd,
               child: button(
                 CupertinoIcons.arrow_up_arrow_down,
-                'Sort: $sort',
+                tr('Sort: {sort}', {'sort': sort}),
                 onSort,
                 label: sort,
               ),
@@ -279,7 +281,7 @@ class LibraryListBar extends ConsumerWidget {
           if (filter)
             button(
               CupertinoIcons.line_horizontal_3_decrease,
-              'Filter',
+              tr('Filter'),
               () => showLibraryFilter(context),
               badge: filters,
             ),
@@ -288,7 +290,7 @@ class LibraryListBar extends ConsumerWidget {
               grid
                   ? CupertinoIcons.list_bullet
                   : CupertinoIcons.square_grid_2x2,
-              grid ? 'Show as list' : 'Show as grid',
+              grid ? tr('Show as list') : tr('Show as grid'),
               onGrid!,
             ),
         ],

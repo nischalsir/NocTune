@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,8 +9,12 @@ import 'package:noctune/data/db/app_database.dart';
 import 'package:noctune/data/models/track.dart';
 import 'package:noctune/data/repositories/library_repository.dart';
 import 'package:noctune/features/equalizer/equalizer_controller.dart';
+import 'package:noctune/features/extensions/extension_controller.dart';
+import 'package:noctune/features/extensions/extension_models.dart';
 import 'package:noctune/features/home/home_pins.dart';
+import 'package:noctune/features/library/covers.dart';
 import 'package:noctune/features/library/smart_playlists.dart';
+import 'package:noctune/features/lyrics/lyrics_settings.dart';
 import 'package:noctune/features/playback/playback_options.dart';
 import 'package:noctune/features/profile/user_profile.dart';
 import 'package:noctune/features/search/search_history.dart';
@@ -130,7 +135,7 @@ void main() {
     final (:data, :parts) = BackupService.read(bytes);
     expect(parts, BackupPart.values.toSet());
     final service = next.app.read(backupServiceProvider);
-    expect(await service.restore(data), 1);
+    expect((await service.restore(data)).missingSongs, 1);
 
     final settings = next.app.read(settingsProvider);
     expect(settings.themeMode.name, 'light');
@@ -165,6 +170,99 @@ void main() {
       await next.library.playTimes(DateTime(2026), DateTime(2027)),
       hasLength(1),
     );
+  });
+
+  test('no switch or slider is lost in a backup', () async {
+    // Reading a preference as the wrong type throws, so what the app reads
+    // without an error is what the key holds.
+    var found = 0;
+    for (final key in [...SettingsController.keys, ...PlaybackOptions.keys]) {
+      for (final value in <Object>['x', false, 1.0, 60]) {
+        final (:app, library: _, player: _) = await phone([], {key: value});
+        try {
+          app
+            ..read(settingsProvider)
+            ..read(playbackOptionsProvider);
+        } on Object {
+          continue;
+        }
+        if (value is String) break;
+        found++;
+        await app.read(sharedPreferencesProvider).remove(key);
+        await app.read(backupServiceProvider).restore({
+          'settings': {key: value},
+        });
+        expect(
+          app.read(sharedPreferencesProvider).get(key),
+          value,
+          reason: key,
+        );
+      }
+    }
+    expect(found, greaterThan(30));
+  });
+
+  test('a backup takes every choice about lyrics along', () async {
+    final (:app, library: _, player: _) = await phone([]);
+    final chosen = {
+      for (final option in LyricsSettings.all)
+        option.key: switch (option.initial) {
+          final bool value => !value,
+          int() => 700,
+          double() => 0.5,
+          _ => 'x',
+        },
+    };
+    await app.read(backupServiceProvider).restore({'settings': chosen});
+    final kept = app.read(lyricsSettingsProvider);
+    for (final option in LyricsSettings.all) {
+      expect(kept.of<Object>(option), chosen[option.key], reason: option.key);
+    }
+  });
+
+  test('takes the downloads and the covers of playlists along', () async {
+    final old = await phone([]);
+    final downloads = old.app.read(extensionControllerProvider.notifier);
+    ExtensionDownloadItem download(String id) => ExtensionDownloadItem(
+      track: ExtensionTrackResult(
+        id: id,
+        title: id,
+        artist: 'Asha',
+        providerId: 'a',
+      ),
+      status: ExtensionDownloadStatus.completed,
+      updatedAt: DateTime(2026),
+      filePath: '/music/$id.flac',
+    );
+    downloads.restoreHistory([download('one')]);
+    final id = await old.library.createPlaylist('Evening');
+    await old.library.setPlaylistCover(
+      id,
+      await old.app.read(coverStoreProvider).keep(Uint8List.fromList([1, 2])),
+    );
+    final bytes = await old.app.read(backupServiceProvider).write({
+      BackupPart.downloads,
+      BackupPart.collections,
+    });
+
+    for (final replace in [false, true]) {
+      final next = await phone([]);
+      next.app.read(extensionControllerProvider.notifier).restoreHistory([
+        download('two'),
+      ]);
+      await next.app
+          .read(backupServiceProvider)
+          .restore(BackupService.read(bytes).data, replaceDownloads: replace);
+      expect(
+        next.app
+            .read(extensionControllerProvider)
+            .downloadQueue
+            .map((item) => item.track.id),
+        replace ? ['one'] : ['one', 'two'],
+      );
+      final cover = (await next.library.playlists()).single.coverPath;
+      expect(File(cover!).readAsBytesSync(), [1, 2]);
+    }
   });
 
   test('holds only the parts asked for', () async {
@@ -217,6 +315,7 @@ void main() {
     final unused = file('cache/artwork/unused.jpg', 50);
     final left = file('cache/file_picker/song.flac', 30);
     final other = file('cache/elsewhere/keep.bin', 10);
+    final fetched = file('cache/lock_screen_covers/1.jpg', 20);
     final song = file('music/song.flac', 500);
     final (:app, :library, :player) = await phone([
       _track('One', art: used.path),
@@ -231,8 +330,13 @@ void main() {
     expect(left.existsSync(), isFalse);
     await storage.clear(CacheKind.covers);
     expect(used.existsSync(), isFalse);
-    // Nothing but its own folders.
+    await storage.clear(CacheKind.pictures);
+    expect(fetched.existsSync(), isFalse);
+    // Each kind clears nothing but its own.
     expect(other.existsSync(), isTrue);
+    expect((await storage.measure())[CacheKind.app], (files: 1, bytes: 10));
+    await storage.clear(CacheKind.app);
+    expect(other.existsSync(), isFalse);
     expect(song.existsSync(), isTrue);
   });
 

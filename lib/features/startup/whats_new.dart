@@ -1,15 +1,14 @@
 /// What this version brings, shown once after updating to it. Written at
 /// each release, with the same lines as the GitHub release notes.
 const kWhatsNew = <String>[
-  'A clear message when a download service is not working',
-  'AutoMix is gone: each song plays to its end, then the next one starts',
-  'Interactive download verification works again for signed-session providers, with link copy and paste support',
-  'Top Picks for You also shows playlists and albums from your online sources, new every day',
-  'New mix, album and playlist pages in the colour of their cover, with suggested songs and more by the artist',
-  'A new look: glass bars, buttons and menus, and new Home, Library, Search, Settings and Extensions pages',
-  'A new player that grows out of the mini-player, with lyrics and the queue in place',
-  'Autoplay, sleep timer, speed and pitch, and volume levelling',
-  'Identify Song names music playing nearby, and Rewind shows your months in music',
-  'Smart playlists, song info editing, a home-screen widget and automatic backups',
-  'Extension downloads are checked for damage before they are installed',
+  'A second look: Material, in the colours of your wallpaper, with its own pages, player, Home and opening animation. Choose Glass or Material in Settings, Appearance',
+  'Updates download and install inside the app, with progress in a notification and in the HyperIsland of Xiaomi phones',
+  'New first-run pages, and the app in English, Spanish, Portuguese, Russian, Nepali, Hindi and Arabic',
+  'All Settings pages are new: playback, lyrics, local library, downloads, files and folders, metadata, lock screen, notifications and widgets, storage and logs',
+  'A new profile with listening tags, statistics and a yearly Rewind',
+  'Search shows moving covers to discover, and can show results as a stack of covers',
+  'New lyrics engine: more sources, translation, romanization, and lyrics on the lock screen',
+  'Scrobbling to ListenBrainz and Libre.fm',
+  'Smoother scrolling and page changes on 120 Hz screens',
+  'Shuffle on an album or playlist now really shuffles, reading some FLAC files no longer keeps the processor busy, and many more fixes',
 ];

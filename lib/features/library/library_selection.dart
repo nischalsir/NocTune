@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../data/models/track.dart';
 import '../../third_party/mornye/motion.dart';
 import '../../third_party/mornye/selection_panel.dart';
@@ -150,7 +151,7 @@ class _SelectionHostState extends State<SelectionHost>
                 child: MornyeSelectionPanel(
                   count: ids.length,
                   allSelected: all,
-                  hint: all ? 'Everything is selected' : widget.hint,
+                  hint: all ? tr('Everything is selected') : widget.hint,
                   onClose: selection.stop,
                   onToggleAll: () => selection.set(all ? const [] : widget.all),
                   actions: widget.actions(ids),
@@ -185,7 +186,7 @@ class SongSelectionHost extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => SelectionHost(
     selection: selection,
     all: [for (final track in tracks) track.id],
-    hint: 'Tap songs to select',
+    hint: tr('Tap songs to select'),
     actions: (ids) {
       // In the page's order, however they were picked.
       final chosen = [
@@ -213,27 +214,27 @@ class SongSelectionHost extends ConsumerWidget {
       return [
         action(
           CupertinoIcons.play_fill,
-          'Play',
+          tr('Play'),
           () => playCollection(ref, chosen),
         ),
         action(
-          CupertinoIcons.text_insert,
-          'Play next',
+          CupertinoIcons.music_note_list,
+          tr('Play next'),
           () => playCollectionNext(context, ref, chosen),
         ),
         action(
-          CupertinoIcons.text_append,
-          'Add to queue',
+          CupertinoIcons.text_badge_plus,
+          tr('Add to queue'),
           () => queueCollection(context, ref, chosen),
         ),
         action(
           CupertinoIcons.text_badge_plus,
-          'Add to playlist',
+          tr('Add to playlist'),
           () => showAddTracksToPlaylist(context, ref, chosen),
         ),
         action(
           liked ? CupertinoIcons.heart_slash : CupertinoIcons.heart,
-          liked ? 'Unfavourite' : 'Favourite',
+          liked ? tr('Unfavourite') : tr('Favourite'),
           () async {
             for (final track in chosen) {
               await repository.setFavorite(track.id, favorite: !liked);
@@ -241,7 +242,7 @@ class SongSelectionHost extends ConsumerWidget {
           },
         ),
         if (playlistId != null)
-          action(CupertinoIcons.minus_circle, 'Remove', () async {
+          action(CupertinoIcons.minus_circle, tr('Remove'), () async {
             for (final track in chosen) {
               await repository.removeFromPlaylist(playlistId, track.id);
             }
@@ -249,12 +250,12 @@ class SongSelectionHost extends ConsumerWidget {
         if (chosen.any(AudioAnalysisService.supports))
           action(
             CupertinoIcons.wrench,
-            'File tools',
+            tr('File tools'),
             () => showSongTools(context, ref, chosen),
           ),
         action(
           CupertinoIcons.delete,
-          'Delete from device',
+          tr('Delete from device'),
           () => deleteTracks(context, ref, chosen),
           destructive: true,
         ),

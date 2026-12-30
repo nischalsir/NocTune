@@ -959,8 +959,18 @@ class AudioPlayer {
     final pluginLoadRequest = _pluginLoadRequest;
     if (_playlist.children.isEmpty) return null;
     if (_active) {
+      final AudioPlayerPlatform platform;
+      try {
+        platform = await _platform;
+      } on PlayerInterruptedException {
+        // NocTune: this request came while the native player was starting up,
+        // which gave that up. Start it again for this one, or nothing would
+        // ever play again.
+        pluginLoadRequest?.checkInterruption();
+        return await _setPlatformActive(true);
+      }
       return await _load(
-        await _platform,
+        platform,
         _playlist,
         initialSeekValues: pluginLoadRequest?.initialSeekValues,
       );
@@ -1551,6 +1561,8 @@ class AudioPlayer {
     bool checkInterruption() {
       // No interruption.
       if (!wasInterrupted()) return false;
+      // NocTune: given up, so not active, unless another call took over.
+      if (active && _activationCount == activationNumber) _active = false;
       pluginLoadRequest?.checkInterruption();
       // An interruption that we can ignore
       if (!active) return true;

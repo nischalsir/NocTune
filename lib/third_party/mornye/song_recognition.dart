@@ -15,6 +15,7 @@ import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../../core/tr.dart';
 import 'music_signature.dart';
 
 /// Recorded audio is 16 kHz mono, 16 bits a sample.
@@ -227,7 +228,7 @@ Future<({int status, List<int> body})> _post(String uri, int length) async {
       jsonEncode({
         'signature': {'samplems': length, 'timestamp': now, 'uri': uri},
         'timestamp': now,
-        'timezone': 'UTC',
+        'timezone': tr('UTC'),
       }),
     );
     final response = await request.close();

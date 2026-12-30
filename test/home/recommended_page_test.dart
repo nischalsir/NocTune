@@ -13,6 +13,8 @@ import 'package:noctune/features/extensions/extension_controller.dart';
 import 'package:noctune/features/extensions/extension_models.dart';
 import 'package:noctune/features/home/recommended_page.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
+import 'package:noctune/features/search/feed/feed_page.dart';
+import 'package:noctune/third_party/mornye/material/material_look_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 ExtensionTrackResult _song(String title, {String type = 'track'}) =>
@@ -75,6 +77,14 @@ class _Channel extends ExtensionChannel {
 }
 
 class _Handler extends Fake implements NocAudioHandler {
+  int _asked = 0;
+
+  @override
+  int ask() => ++_asked;
+
+  @override
+  bool isLatest(int ask) => ask == _asked;
+
   List<String>? played;
   int? from;
 
@@ -163,6 +173,7 @@ void main() {
     double textScale = 1,
     Brightness brightness = Brightness.dark,
     bool still = false,
+    bool material = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -197,7 +208,16 @@ void main() {
           currentMediaItemProvider.overrideWith((ref) => Stream.value(null)),
         ],
         child: MaterialApp(
-          theme: buildNocTheme(brightness, NocAccent.values.first),
+          theme: material
+              ? MaterialLookTheme.build(
+                  brightness,
+                  wallpaper: null,
+                  seed: Colors.teal,
+                  pureBlack: false,
+                  softLight: false,
+                  fontFamily: null,
+                )
+              : buildNocTheme(brightness, NocAccent.values.first),
           home: MediaQuery(
             data: MediaQueryData(
               size: size,
@@ -300,6 +320,29 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('For 1'), findsNothing);
     expect(find.text('Other 1'), findsOneWidget);
+  });
+
+  testWidgets('in the Material look all songs stand under their covers', (
+    tester,
+  ) async {
+    await pump(tester, material: true, size: const Size(390, 3000));
+    expect(find.byType(FeedPage), findsOneWidget);
+    expect(find.text('For 1'), findsOneWidget);
+    expect(find.text('For 8'), findsOneWidget);
+    // Trending songs stand among the day's, and not again under them.
+    expect(find.text('Hit 1'), findsOneWidget);
+    await tester.tap(find.text('For 2'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(handler.played, contains('For 2'));
+
+    channel.feed = ExtensionHomeFeed(forYou: _songs('Other', 4));
+    await tester.tap(find.text('Refresh suggestions'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('For 1'), findsNothing);
+    expect(find.text('Other 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('offline it says so, and tries again', (tester) async {

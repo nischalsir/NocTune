@@ -1,13 +1,18 @@
 package com.nischalpandey.noctune
 
 import android.content.Context
+import android.media.MediaScannerConnection
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Bridges Flutter's `noctune/extensions` channel to [MornyeExtensionRuntime]
@@ -18,6 +23,27 @@ class ExtensionChannel(private val context: Context) : MethodChannel.MethodCallH
     private val executor = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val runtime by lazy { MornyeExtensionRuntime(context.applicationContext) }
+
+    private fun isOnline(): Boolean =
+        context.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
+
+    /** Whether what is downloaded now costs no mobile data. */
+    private fun onWifi(): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        return network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            network.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    /** Has Android's music index take in what is at [paths] now, or that it is gone. */
+    private fun index(paths: List<String>) {
+        if (paths.isEmpty()) return
+        val done = CountDownLatch(paths.size)
+        MediaScannerConnection.scanFile(context, paths.toTypedArray(), null) { _, _ ->
+            done.countDown()
+        }
+        done.await(10, TimeUnit.SECONDS)
+    }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         executor.execute {
@@ -49,6 +75,7 @@ class ExtensionChannel(private val context: Context) : MethodChannel.MethodCallH
                         runtime.installFromUrl(url)
                         runtime.listExtensions()
                     }
+                    "pack" -> runtime.packExtension(call.arguments as? String ?: "")
                     "setEnabled" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
                         val id = args["id"] as? String ?: ""
@@ -120,7 +147,13 @@ class ExtensionChannel(private val context: Context) : MethodChannel.MethodCallH
                         val limit = (args["limit"] as? Number)?.toInt() ?: 50
                         val filter = args["filter"] as? String
                         val providerId = args["providerId"] as? String
-                        runtime.search(query, limit, filter, providerId)
+                        val found = runtime.search(query, limit, filter, providerId)
+                        // Sources that can't be reached find nothing, which
+                        // is not the same as there being nothing to find.
+                        check(found.isNotEmpty() || query.isBlank() || isOnline()) {
+                            "Network is unreachable"
+                        }
+                        found
                     }
                     "getAlbum" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
@@ -136,7 +169,10 @@ class ExtensionChannel(private val context: Context) : MethodChannel.MethodCallH
                     }
                     "browseFeed" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
-                        runtime.browseFeed(args["providerId"] as? String ?: "")
+                        runtime.browseFeed(
+                            args["providerId"] as? String ?: "",
+                            args["options"] as? Map<*, *>,
+                        )
                     }
                     "getRelatedTracks" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
@@ -155,6 +191,15 @@ class ExtensionChannel(private val context: Context) : MethodChannel.MethodCallH
                         val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
                         val url = args["url"] as? String ?: ""
                         runtime.handleUrl(url)
+                    }
+                    "onWifi" -> onWifi()
+                    "index" -> {
+                        index((call.arguments as? List<*>).orEmpty().filterIsInstance<String>())
+                        null
+                    }
+                    "holdDownloads" -> {
+                        DownloadKeeper.hold(context, "songs", call.arguments == true)
+                        null
                     }
                     "download" -> {
                         val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()

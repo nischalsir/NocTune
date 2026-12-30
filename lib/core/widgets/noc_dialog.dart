@@ -9,9 +9,12 @@ import 'package:flutter/cupertino.dart'
     show CupertinoDynamicColor, kCupertinoModalBarrierColor;
 import 'package:flutter/material.dart';
 
+import '../../third_party/mornye/material/material_popups.dart';
+import '../../third_party/mornye/material/material_springs.dart';
 import '../../third_party/mornye/motion.dart';
 import '../../third_party/spotiflac/mornye_chrome.dart';
 import '../../third_party/spotiflac/mornye_theme.dart';
+import '../theme/app_look.dart';
 import '../theme/mornye_text_theme.dart';
 import 'pill_button.dart';
 
@@ -26,15 +29,19 @@ Future<T?> showNocDialog<T>(
   // The player is dark whatever the app's theme is, and so are its dialogs.
   final themes = InheritedTheme.capture(from: context, to: navigator.context);
   final still = MediaQuery.disableAnimationsOf(context);
+  final material = context.isMaterialLook;
   return navigator.push(
     RawDialogRoute<T>(
       barrierDismissible: dismissible,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      barrierColor: CupertinoDynamicColor.resolve(
-        kCupertinoModalBarrierColor,
-        context,
-      ),
-      transitionDuration: still ? Duration.zero : MornyeMotion.fast.duration,
+      barrierColor: material
+          ? Colors.black54
+          : CupertinoDynamicColor.resolve(kCupertinoModalBarrierColor, context),
+      transitionDuration: still
+          ? Duration.zero
+          : material
+          ? MaterialMotion.spatial(context).duration
+          : MornyeMotion.fast.duration,
       pageBuilder: (context, _, _) => themes.wrap(
         PopScope(
           canPop: dismissible,
@@ -43,6 +50,8 @@ Future<T?> showNocDialog<T>(
       ),
       transitionBuilder: (context, animation, _, child) => still
           ? child
+          : material
+          ? materialDialogTransition(context, animation, child)
           : ScaleTransition(
               scale: Tween<double>(begin: 0.96, end: 1).animate(
                 CurvedAnimation(
@@ -65,9 +74,13 @@ class NocDialogCard extends StatelessWidget {
     required this.title,
     required this.children,
     required this.actions,
+    this.icon,
   });
 
   final String title;
+
+  /// A sign in a soft square before the headline.
+  final IconData? icon;
   final List<Widget> children;
 
   /// Buttons, most important first. They are stacked full-width.
@@ -85,6 +98,7 @@ class NocDialogCard extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 340),
             child: MornyeGlassPanel.overlay(
+              radius: context.isMaterialLook ? 28 : 32,
               child: Material(
                 type: MaterialType.transparency,
                 child: Padding(
@@ -99,6 +113,24 @@ class NocDialogCard extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (icon != null) ...[
+                                Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: theme.colorScheme.primary,
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    child: Icon(
+                                      icon,
+                                      size: 28,
+                                      color: theme.colorScheme.onPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                              ],
                               Semantics(
                                 header: true,
                                 child: Text(

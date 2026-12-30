@@ -181,4 +181,81 @@ void main() {
     final track = (await repository.tracks()).first;
     expect(track.duration, const Duration(seconds: 215));
   });
+
+  group('a song from the internet', () {
+    MediaItem online(String id) => MediaItem(
+      id: 'https://example.com/$id',
+      title: 'Song $id',
+      artist: 'Someone',
+      artUri: Uri.parse('https://example.com/$id.jpg'),
+      extras: {kFolderExtra: 'source|$id'},
+    );
+
+    test('is logged with the time it was listened to', () async {
+      items.add(online('a'));
+      playing.add(true);
+      await pumpEventQueue();
+      now = now.add(const Duration(seconds: 50));
+      playing.add(false);
+      await pumpEventQueue();
+      now = now.add(const Duration(minutes: 5));
+      playing.add(true);
+      await pumpEventQueue();
+      now = now.add(const Duration(seconds: 10));
+      items.add(online('b'));
+      await pumpEventQueue();
+      now = now.add(const Duration(seconds: 5));
+      items.add(media['A']);
+      await pumpEventQueue();
+      now = now.add(const Duration(seconds: 7));
+      items.add(online('a'));
+      await counts();
+
+      final plays = await repository.onlinePlays();
+      expect(
+        [for (final play in plays) (play.song, play.listened.inSeconds)],
+        [('source|a', 60), ('source|b', 5), ('source|a', 0)],
+      );
+      expect(plays.first.title, 'Song a');
+      expect(plays.first.cover, 'https://example.com/a.jpg');
+      // The library's own song kept its own time.
+      expect((await repository.stats()).listenedDuration.inSeconds, 7);
+
+      await repository.clearListeningHistory();
+      expect(await repository.onlinePlays(), isEmpty);
+    });
+
+    test('from before the log is carried over once', () async {
+      final song = Track(
+        uri: 'source|a',
+        fileName: 'a',
+        folder: 'source|a',
+        title: 'a',
+        duration: const Duration(minutes: 3),
+        dateAdded: DateTime(2026),
+        dateModified: DateTime(2026),
+        lastPlayedAt: DateTime(2026, 5),
+      );
+      await repository.adoptOnlinePlays([song]);
+      await repository.adoptOnlinePlays([song]);
+      final play = (await repository.onlinePlays()).single;
+      expect(play.at, DateTime(2026, 5));
+      expect(play.listened, const Duration(minutes: 3));
+    });
+
+    test('comes back from a backup once', () async {
+      items.add(online('a'));
+      playing.add(true);
+      await counts();
+      final data = await repository.exportLibrary(
+        collections: false,
+        history: true,
+      );
+      await repository.importLibrary(data);
+      expect(await repository.onlinePlays(), hasLength(1));
+      await repository.clearListeningHistory();
+      await repository.importLibrary(data);
+      expect((await repository.onlinePlays()).single.song, 'source|a');
+    });
+  });
 }

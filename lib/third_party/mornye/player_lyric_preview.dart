@@ -5,8 +5,8 @@
 // See LICENSE and COPYING in this folder. Changed for NocTune:
 // it reads NocTune's lyrics and position, shows the line to come before the
 // first one and in a break, fills every line as NocTune's lyrics page does,
-// timed word by word or not, leaves out translations, and a line that leaves
-// keeps its place and its slide.
+// timed word by word or not, and a line that leaves keeps its place and its
+// slide.
 
 import 'dart:async';
 
@@ -18,13 +18,16 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../data/models/track.dart';
 import '../../features/lyrics/lyric_fill.dart';
 import '../../features/lyrics/lyrics.dart';
-import '../../features/lyrics/lyrics_offset.dart';
+import '../../features/lyrics/lyrics_settings.dart';
 import '../../features/lyrics/lyrics_source.dart';
+import '../../features/lyrics/shown_lyrics.dart';
 import 'lyric_gaps.dart';
 import 'lyric_line_scroller.dart';
+import 'material/look_icon.dart';
 
 /// The synced line being sung, under the artist on the player. Tapping it
 /// opens the full lyrics. It takes no room until the song has synced lyrics.
@@ -129,7 +132,7 @@ class _PlayerLyricPreviewState extends ConsumerState<PlayerLyricPreview> {
   Widget build(BuildContext context) {
     final track = widget.track;
     final loaded = ref.watch(
-      lyricsProvider((trackId: track.id, uri: track.uri)),
+      shownLyricsProvider(lyricsKeyOf(track)),
     );
     final found = loaded.value?.lyrics;
     if (!identical(found, _source)) {
@@ -147,7 +150,7 @@ class _PlayerLyricPreviewState extends ConsumerState<PlayerLyricPreview> {
     if (!hasLines) return _row(context, blank: true);
 
     final offset = Duration(
-      milliseconds: ref.watch(lyricsOffsetOfProvider(track.id)),
+      milliseconds: ref.watch(lyricsTimingProvider(track.id)),
     );
     return ValueListenableBuilder<Duration?>(
       valueListenable: widget.seekPreview,
@@ -224,7 +227,17 @@ class _PlayerLyricPreviewState extends ConsumerState<PlayerLyricPreview> {
     final style = Theme.of(context).textTheme.bodyLarge!
         .copyWith(fontWeight: FontWeight.w500, color: textColor);
     // The first of the lines a file gives for one moment is the one sung.
-    final text = line?.text.trim().split('\n').first ?? '';
+    // With the translation asked for, that takes its place where there is one.
+    final translation =
+        ref.watch(
+          lyricsSettingsProvider.select((s) => s.playerLyricSnippetTranslation),
+        )
+        ? line?.supplements.where((beside) => beside.isTranslation).firstOrNull
+        : null;
+    final text = (translation?.text ?? line?.text ?? '')
+        .trim()
+        .split('\n')
+        .first;
 
     final Widget child;
     if (blank) {
@@ -245,7 +258,12 @@ class _PlayerLyricPreviewState extends ConsumerState<PlayerLyricPreview> {
       // the sung part in view.
       child = _SungLine(
         key: ValueKey('line-${line.time!.inMilliseconds}-$text'),
-        line: LyricLine(text, line.time, line.words, line.end),
+        line: LyricLine(
+          text,
+          line.time,
+          translation?.words ?? line.words,
+          line.end,
+        ),
         style: style,
         nextStart: nextStart,
         position: position,
@@ -264,7 +282,7 @@ class _PlayerLyricPreviewState extends ConsumerState<PlayerLyricPreview> {
         child: Semantics(
           container: true,
           button: true,
-          label: 'Lyrics',
+          label: tr('Lyrics'),
           value: text,
           excludeSemantics: true,
           onTap: blank ? null : widget.onTap,
@@ -323,7 +341,7 @@ class _PlayerLyricPreviewState extends ConsumerState<PlayerLyricPreview> {
                     AnimatedOpacity(
                       opacity: blank ? 0 : 1,
                       duration: blank ? exit : enter,
-                      child: Icon(
+                      child: LookIcon(
                         CupertinoIcons.forward,
                         size: 14,
                         color: colorScheme.onSurface.withValues(alpha: 0.55),

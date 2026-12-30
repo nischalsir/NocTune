@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'tag_editor.dart';
@@ -66,16 +67,25 @@ class Mp4Tags {
     TagField.year: '\u00a9day',
     TagField.composer: '\u00a9wrt',
     TagField.lyrics: '\u00a9lyr',
+    TagField.comment: '\u00a9cmt',
+    TagField.copyright: 'cprt',
+    TagField.bpm: 'tmpo',
   };
   static const _numbers = {
     TagField.trackNumber: 'trkn',
     TagField.discNumber: 'disk',
   };
+
+  /// The tags Apple has no name for.
   static const _gains = {
     TagField.trackGain: 'replaygain_track_gain',
     TagField.trackPeak: 'replaygain_track_peak',
     TagField.albumGain: 'replaygain_album_gain',
     TagField.albumPeak: 'replaygain_album_peak',
+    TagField.label: 'label',
+    TagField.isrc: 'isrc',
+    TagField.upc: 'barcode',
+    TagField.mood: 'mood',
   };
 
   final RandomAccessFile _file;
@@ -177,6 +187,10 @@ class Mp4Tags {
             ? '$number'
             : '$number/$total';
       }
+      if (field == TagField.bpm) {
+        final beats = value.fold(0, (sum, byte) => sum << 8 | byte);
+        return beats == 0 ? null : '$beats';
+      }
       return utf8.decode(value, allowMalformed: true);
     }
 
@@ -234,12 +248,22 @@ class Mp4Tags {
           if (before != null && before.length >= 6) {
             written.setRange(0, 6, before);
           }
-          final number = int.tryParse(value.split('/').first.trim());
+          final parts = value.split('/');
+          final number = int.tryParse(parts.first.trim());
           if (number == null || number > 0xffff) {
             throw const TagException('Track and disc have to be numbers.');
           }
-          written.buffer.asByteData().setUint16(2, number);
+          final data = written.buffer.asByteData()..setUint16(2, number);
+          final total = int.tryParse(parts.last.trim());
+          if (parts.length == 2 && total != null && data.getUint16(4) == 0) {
+            data.setUint16(4, min(total, 0xffff));
+          }
           item = _item(type, 0, written);
+        } else if (field == TagField.bpm) {
+          final beats = double.tryParse(value)?.round() ?? 0;
+          if (beats > 0 && beats <= 0xffff) {
+            item = _item('tmpo', 21, [beats >> 8, beats & 0xff]);
+          }
         } else if (_gains[field] case final name?) {
           item = _free(name, value);
         } else {

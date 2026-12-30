@@ -11,6 +11,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 
+import '../material/look_icon.dart';
 import 'rewind_words.dart';
 import 'rewind_music.dart';
 
@@ -48,7 +49,7 @@ class RewindTopRow extends StatelessWidget {
           tooltip: on
               ? rewindTexts.listeningRewindMusicOff
               : rewindTexts.listeningRewindMusicOn,
-          icon: Icon(
+          icon: LookIcon(
             on ? CupertinoIcons.speaker_2 : CupertinoIcons.speaker_slash,
             color: color,
           ),
@@ -86,7 +87,7 @@ class RewindTopRow extends StatelessWidget {
           ?_sound(),
           IconButton(
             tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-            icon: Icon(CupertinoIcons.xmark, color: color),
+            icon: LookIcon(CupertinoIcons.xmark, color: color),
             onPressed: () => Navigator.of(context).maybePop(),
           ),
         ],
@@ -119,7 +120,7 @@ class _SongLine extends StatelessWidget {
           final song? => Row(
             key: ValueKey(song.id),
             children: [
-              Icon(CupertinoIcons.music_note, size: 13, color: ink),
+              LookIcon(CupertinoIcons.music_note, size: 13, color: ink),
               const SizedBox(width: 4),
               Flexible(
                 child: Text(

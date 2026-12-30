@@ -11,6 +11,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
+import '../../core/tr.dart';
 import 'growing_player.dart';
 import 'lyric_edge_fade.dart';
 import 'player_background.dart';
@@ -36,6 +37,7 @@ class MornyePlayerLayout extends StatelessWidget {
     super.key,
     required this.page,
     required this.playing,
+    this.coverScale = 1,
     required this.fullBleed,
     required this.immersive,
     required this.panelRunsUnder,
@@ -57,6 +59,9 @@ class MornyePlayerLayout extends StatelessWidget {
 
   /// Paused, the cover on the front page draws back a little.
   final bool playing;
+
+  /// The cover card's part of its full size.
+  final double coverScale;
 
   /// The background draws the cover over the whole width instead.
   final bool fullBleed;
@@ -198,6 +203,7 @@ class MornyePlayerLayout extends StatelessWidget {
                         0.0,
                         (stage.minHeight - 8).clamp(0.0, double.infinity),
                       ) *
+                      coverScale *
                       paused;
                   return Positioned.fromRect(
                     rect: Rect.lerp(
@@ -306,9 +312,9 @@ class _CoverCard extends StatelessWidget {
         Opacity(opacity: flying ? 0 : opacity, child: child),
     child: Semantics(
       button: onTap != null,
-      label: onTap == null ? null : 'Back to the player',
+      label: onTap == null ? null : tr('Back to the player'),
       child: Tooltip(
-        message: onTap == null ? '' : 'Back to the player',
+        message: onTap == null ? '' : tr('Back to the player'),
         excludeFromSemantics: true,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -400,7 +406,9 @@ class MornyePlayerHeader extends StatelessWidget {
         Expanded(
           child: Transform.scale(
             scale: moving ? (20 - 2 * progress) / 20 : 1,
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart.resolve(
+              Directionality.of(context),
+            ),
             filterQuality: quality,
             child: titles(compact),
           ),

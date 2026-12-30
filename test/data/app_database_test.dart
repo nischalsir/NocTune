@@ -190,9 +190,11 @@ void main() {
       final path =
           '${Directory.systemTemp.createTempSync('noctune_db').path}/v4';
       final v4 = await AppDatabase.open(path: path, factory: databaseFactoryFfi);
-      // Built at version 4 by hand: the current schema minus listened_ms.
+      // Built at version 4 by hand: the current schema minus listened_ms
+      // and what came after.
       await v4.close();
       final old = await databaseFactoryFfi.openDatabase(path);
+      await old.execute('DROP TABLE online_plays');
       await old.execute('DROP TABLE tracks');
       await old.execute('''
         CREATE TABLE tracks(

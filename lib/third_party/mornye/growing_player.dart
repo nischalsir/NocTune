@@ -32,6 +32,7 @@ class GrowingPlayer extends StatelessWidget {
     this.cover,
     this.coverBounds,
     this.open = 1,
+    this.miniCoverRadius = 6,
     this.fullCoverShown,
   });
 
@@ -47,6 +48,9 @@ class GrowingPlayer extends StatelessWidget {
   /// How far the player is open, from 0 to 1, for the cover's corner.
   final double open;
 
+  /// The corner of the mini-player's cover, where the flying one lands.
+  final double miniCoverRadius;
+
   /// Set when the flying cover leaves a full screen one: how much of it shows.
   /// It has no corner or shadow of its own there, and its lower edge fades
   /// into the page until it lands.
@@ -58,7 +62,9 @@ class GrowingPlayer extends StatelessWidget {
     final scale = surface.width / size.width;
     final away = open.clamp(0.0, 1.0);
     final corner = BorderRadius.circular(
-      fullCoverShown == null ? 6 + 6 * away : 6 * (1 - away),
+      fullCoverShown == null
+          ? miniCoverRadius + (12 - miniCoverRadius) * away
+          : miniCoverRadius * (1 - away),
     );
     return Stack(
       fit: StackFit.expand,

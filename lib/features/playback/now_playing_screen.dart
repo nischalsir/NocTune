@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
@@ -6,42 +7,51 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/device_profile.dart';
 import '../../app/providers.dart';
 import '../../core/audio_format.dart';
+import '../../core/theme/app_look.dart';
 import '../../core/theme/cover_accent.dart';
 import '../../core/theme/mornye_text_theme.dart';
 import '../../core/theme/noc_theme.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/still_when_covered.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
 import '../../third_party/mornye/context_menu.dart';
 import '../../third_party/mornye/lossless_mark.dart';
+import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/mornye/motion.dart';
+import '../../third_party/mornye/moving_backdrop.dart';
 import '../../third_party/mornye/overflow_marquee.dart';
 import '../../third_party/mornye/player_background.dart';
 import '../../third_party/mornye/player_controls.dart';
 import '../../third_party/mornye/player_layout.dart';
 import '../../third_party/mornye/player_lyric_preview.dart';
 import '../../third_party/mornye/player_queue.dart';
+import '../../third_party/mornye/track_artwork_thumbnail.dart';
 import '../../third_party/mornye/track_swipe.dart';
-import '../extensions/download_format_picker.dart';
-import '../extensions/extension_actions.dart';
 import '../extensions/extension_controller.dart';
-import '../extensions/extension_models.dart';
 import '../library/playlist_dialogs.dart';
 import '../lyrics/lyrics_screen_awake.dart';
+import '../lyrics/lyrics_settings.dart';
+import '../lyrics/lyrics_source.dart';
 import '../lyrics/lyrics_view.dart';
+import '../settings/settings_actions.dart';
 import '../settings/settings_controller.dart';
 import 'audio_capabilities.dart';
 import 'audio_info_sheet.dart';
 import 'noc_audio_handler.dart';
 import 'like_button.dart';
+import 'material_now_playing_screen.dart';
+import 'mini_player.dart' show MiniPlayerCopy;
 import 'now_playing_route.dart';
 import 'playback_mapping.dart';
 import 'player_cover.dart';
 import 'playback_options.dart';
 import 'player_seek_bar.dart';
+import 'playing_download.dart';
 import 'playing_format.dart';
 import 'playing_track_menu.dart';
 import 'system_volume.dart';
@@ -50,6 +60,7 @@ import 'tempo_sheet.dart';
 /// The full player, for a gesture that opens it by hand.
 NowPlayingRoute nowPlayingRoute() => NowPlayingRoute(
   cover: const PlayerCover(),
+  miniPlayer: const MiniPlayerCopy(),
   child: const NowPlayingScreen(),
 );
 
@@ -68,19 +79,35 @@ enum _Page { player, lyrics, queue }
 /// header and the controls stay where they are. While lyrics are read
 /// untouched, the controls fade away. A sideways swipe on the cover or the
 /// title changes the track.
-class NowPlayingScreen extends ConsumerStatefulWidget {
+///
+/// The Material look has a page of its own.
+class NowPlayingScreen extends StatelessWidget {
   const NowPlayingScreen({super.key});
 
   @override
-  ConsumerState<NowPlayingScreen> createState() => _NowPlayingScreenState();
+  Widget build(BuildContext context) => context.isMaterialLook
+      ? const MaterialNowPlayingScreen()
+      : const _GlassNowPlayingScreen();
 }
 
-class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
+class _GlassNowPlayingScreen extends ConsumerStatefulWidget {
+  const _GlassNowPlayingScreen();
+
+  @override
+  ConsumerState<_GlassNowPlayingScreen> createState() =>
+      _GlassNowPlayingScreenState();
+}
+
+class _GlassNowPlayingScreenState
+    extends ConsumerState<_GlassNowPlayingScreen> {
   _Page _page = _Page.player;
 
   /// Whether the lyrics have the screen, with the controls out of the way.
   bool _lyricsFullscreen = false;
   Timer? _idle;
+
+  /// Whether the lyrics page has nothing to read: the controls stay then.
+  bool _wordless = false;
 
   /// Where the seek bar is held, for the lyric line under the artist.
   final _seekPreview = ValueNotifier<Duration?>(null);
@@ -127,6 +154,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       if (!mounted || !_mayHide) return;
       final playing = ref.read(playbackStateProvider).value?.playing ?? false;
       if (!playing) return;
+      // The next song may have lyrics.
+      if (_wordless) return _hideWhenIdle();
       // Something is open over the player: not yet.
       if (ModalRoute.of(context)?.isCurrent == false) return _hideWhenIdle();
       _setFullscreen(true);
@@ -186,8 +215,23 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         settingsProvider.select((s) => s.autoHideLyricsControls),
         (_, _) => _hideWhenIdle(),
       );
+    final wordless =
+        _page == _Page.lyrics &&
+        track != null &&
+        ref.watch(noLyricsProvider(track));
+    if (wordless && !_wordless && _lyricsFullscreen) {
+      _lyricsFullscreen = false;
+      _hideWhenIdle();
+    }
+    _wordless = wordless;
     // Lyrics belong to a track: with none known yet, the cover stays.
     final page = _page == _Page.lyrics && track == null ? _Page.player : _page;
+
+    final coverFills =
+        settings.fullScreenCover &&
+        page == _Page.player &&
+        item != null &&
+        !sideways;
 
     // Always dark, whatever the app's theme: everything here is drawn in
     // white over a background that is never bright.
@@ -214,11 +258,20 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               MornyePlayerBackground(
                 key: playerBackgroundKey,
                 sourceColor: ref.watch(coverToneProvider),
-                artwork:
-                    settings.fullScreenCover &&
-                        page == _Page.player &&
-                        item != null &&
-                        !sideways
+                artworkHeight: settings.wholeCover
+                    ? null
+                    : math.max(
+                        MediaQuery.sizeOf(context).width,
+                        MediaQuery.sizeOf(context).height * 0.56,
+                      ),
+                fadeStart:
+                    1 -
+                    (1 - MornyePlayerBackground.defaultFadeStart) *
+                        settings.coverFade.reach,
+                backdrop: settings.movingBackground && item != null
+                    ? _MovingBackground(visible: !coverFills)
+                    : null,
+                artwork: coverFills
                     ? ValueListenableBuilder<double>(
                         valueListenable: playerFullCoverOpacity,
                         builder: (context, opacity, cover) =>
@@ -265,6 +318,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       playbackStateProvider.select((state) => state.value?.playing ?? false),
     );
     final volume = ref.watch(systemVolumeProvider);
+    final fineVolume = ref.watch(fineVolumeProvider);
+    final (loudFrom, coverSize) = ref.watch(
+      settingsProvider.select(
+        (s) =>
+            (s.confirmLoudVolume ? s.loudVolumeLevel / 100 : null, s.coverSize),
+      ),
+    );
     final (:order, :at) = ref.watch(playOrderProvider);
     final queue = ref.watch(queueProvider).value ?? const <MediaItem>[];
     // In the order they play, so a swipe shows the track it goes to.
@@ -276,12 +336,17 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         titles: (compact) =>
             _Titles(item: item, track: track, compact: compact),
         buttons: (iconSize) => [
-          if (_isOnline(item, track)) _DownloadButton(item, track, iconSize),
+          if (playsOnline(item, track)) _DownloadButton(item, track, iconSize),
           if (track != null && track.id != 0)
             LikeButton(track: track, iconSize: iconSize),
           if (track != null) _MoreButton(track, iconSize),
         ],
-        below: track == null || sideways
+        below:
+            track == null ||
+                sideways ||
+                !ref.watch(
+                  lyricsSettingsProvider.select((s) => s.playerShowLyricSnippet),
+                )
             ? null
             : PlayerLyricPreview(
                 track: track,
@@ -318,7 +383,17 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       ),
     );
     final volumeRow = volume.hasValue
-        ? MornyeVolumeRow(volume: volume.value, onChanged: setSystemVolume)
+        ? MornyeVolumeRow(
+            volume: fineVolume == null ? volume.value : fineVolume / 100,
+            label: fineVolume == null ? tr('Volume') : tr('Fine player volume'),
+            onChanged: fineVolume == null
+                ? setSystemVolume
+                : (value) => ref
+                      .read(fineVolumeProvider.notifier)
+                      .set((value * 100).round()),
+            loudFrom: loudFrom,
+            confirmLoud: () => confirmLoudVolume(context, loudFrom!),
+          )
         : null;
     final footer = FractionallySizedBox(
       widthFactor: 0.72,
@@ -327,20 +402,20 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         children: [
           MornyeFooterButton(
             icon: CupertinoIcons.quote_bubble,
-            tooltip: page == _Page.lyrics ? 'Hide lyrics' : 'Show lyrics',
+            tooltip: page == _Page.lyrics ? tr('Hide lyrics') : tr('Show lyrics'),
             selected: page == _Page.lyrics,
             onPressed: track == null ? null : () => _toggle(_Page.lyrics),
           ),
           // Only Android reports its volume and has a picker to open.
           if (volume.hasValue)
-            const MornyeFooterButton(
+            MornyeFooterButton(
               icon: CupertinoIcons.hifispeaker,
-              tooltip: 'Audio output',
+              tooltip: tr('Audio output'),
               onPressed: showAudioOutputPicker,
             ),
           MornyeFooterButton(
             icon: CupertinoIcons.list_bullet,
-            tooltip: page == _Page.queue ? 'Hide queue' : 'Queue',
+            tooltip: page == _Page.queue ? tr('Hide queue') : tr('Queue'),
             selected: page == _Page.queue,
             onPressed: () => _toggle(_Page.queue),
           ),
@@ -397,6 +472,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 child: MornyePlayerLayout(
                   page: page.index,
                   playing: playing,
+                  coverScale: coverSize,
                   fullBleed: fullBleed,
                   immersive: _lyricsFullscreen,
                   panelRunsUnder: page == _Page.lyrics,
@@ -441,10 +517,31 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   }
 }
 
-bool _isOnline(MediaItem item, Track? track) =>
-    track?.id == 0 ||
-    item.id.startsWith('http://') ||
-    item.id.startsWith('https://');
+/// The cover's colours drifting behind the player, while music plays.
+class _MovingBackground extends ConsumerWidget {
+  const _MovingBackground({required this.visible});
+
+  final bool visible;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => StillWhenCovered(
+    child: MornyeMovingBackdrop(
+      cover: playerCoverImage(
+        ref.watch(
+          currentMediaItemProvider.select((item) => item.value?.artUri),
+        ),
+      ),
+      visible: visible,
+      moving:
+          !ref.watch(lightEffectsProvider) &&
+          ref.watch(
+            playbackStateProvider.select(
+              (state) => state.value?.playing ?? false,
+            ),
+          ),
+    ),
+  );
+}
 
 /// The bar at the top that says the page can be pulled down. A tap closes
 /// the player.
@@ -453,7 +550,7 @@ class _Grabber extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IconButton(
-    tooltip: 'Close player',
+    tooltip: tr('Close player'),
     style: IconButton.styleFrom(minimumSize: const Size(88, 44)),
     icon: Container(
       width: 36,
@@ -479,20 +576,20 @@ class _NothingPlaying extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            const LookIcon(
               CupertinoIcons.music_note_2,
               size: 42,
               color: Colors.white,
             ),
             const SizedBox(height: 14),
             Text(
-              'Nothing is playing',
+              tr('Nothing is playing'),
               textAlign: TextAlign.center,
               style: text.headlineSmall?.copyWith(color: Colors.white),
             ),
             const SizedBox(height: 8),
             Text(
-              'Pick a track from your library to start.',
+              tr('Pick a track from your library to start.'),
               textAlign: TextAlign.center,
               style: text.bodyMedium?.copyWith(
                 color: Colors.white.withValues(alpha: 0.70),
@@ -532,11 +629,11 @@ class _Sideways extends StatelessWidget {
                 children: [
                   panel!,
                   if (panelOptions case final options?)
-                    Positioned(right: 12, bottom: 8, child: options),
+                    PositionedDirectional(end: 12, bottom: 8, child: options),
                 ],
               )
             : Padding(
-                padding: const EdgeInsets.fromLTRB(28, 0, 12, 16),
+                padding: const EdgeInsetsDirectional.fromSTEB(28, 0, 12, 16),
                 child: Center(
                   child: AspectRatio(
                     aspectRatio: 1,
@@ -645,7 +742,7 @@ class _Titles extends ConsumerWidget {
           const SizedBox(height: 2),
           line(
             item,
-            item.artist ?? 'Unknown artist',
+            item.artist ?? tr('Unknown artist'),
             TrackGroup.artist,
             size: compact ? 16 : 18,
             alpha: 0.72,
@@ -666,11 +763,11 @@ class _MoreButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => MornyeMenuReturn(
     child: Builder(
       builder: (button) => IconButton(
-        tooltip: 'More for this track',
+        tooltip: tr('More for this track'),
         padding: EdgeInsets.zero,
         iconSize: iconSize,
         color: Colors.white,
-        icon: const Icon(CupertinoIcons.ellipsis),
+        icon: const LookIcon(CupertinoIcons.ellipsis),
         onPressed: () => showPlayingTrackMenu(
           button,
           ref,
@@ -690,84 +787,9 @@ class _DownloadButton extends ConsumerWidget {
   final Track? track;
   final double iconSize;
 
-  ExtensionTrackResult _onlineTrackResult() {
-    final folder = track?.folder ?? '';
-    final sep = folder.indexOf('|');
-    final providerId = sep > 0 ? folder.substring(0, sep) : '';
-    final extId = sep > 0 && sep + 1 < folder.length
-        ? folder.substring(sep + 1)
-        : item.title;
-    final coverUrl = artUriToPathOrUrl(item.artUri) ?? '';
-    return ExtensionTrackResult(
-      id: extId,
-      title: item.title,
-      artist: item.artist ?? '',
-      album: item.album ?? '',
-      duration: item.duration ?? track?.duration ?? Duration.zero,
-      coverUrl: coverUrl.startsWith('http') ? coverUrl : '',
-      providerId: providerId,
-      providerName: providerId,
-      raw: {
-        'id': extId,
-        'title': item.title,
-        'name': item.title,
-        'artist': item.artist ?? '',
-        'artists': item.artist ?? '',
-        'album': item.album ?? '',
-        'album_name': item.album ?? '',
-        'duration_ms':
-            (item.duration ?? track?.duration ?? Duration.zero).inMilliseconds,
-        'cover_url': coverUrl.startsWith('http') ? coverUrl : '',
-        'provider_id': providerId,
-      },
-    );
-  }
-
-  Future<void> _downloadOnlineTrack(
-    BuildContext context,
-    WidgetRef ref,
-    ExtensionTrackResult extTrack,
-  ) async {
-    final selection = await showExtensionDownloadPicker(
-      context,
-      ref,
-      title: extTrack.title,
-      artist: extTrack.artist,
-      coverUrl: extTrack.coverUrl,
-      recommendedProviderId: extTrack.providerId,
-    );
-    if (selection == null || !context.mounted) return;
-    try {
-      final path = await ref
-          .read(extensionControllerProvider.notifier)
-          .downloadTrack(
-            extTrack,
-            providerId: selection.providerId,
-            quality: selection.qualityId,
-          );
-      if (!context.mounted) return;
-      if (path != null) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text('Downloaded "${extTrack.title}" to library.'),
-            ),
-          );
-      }
-    } on Object catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text('Download failed: ${extensionError(e)}')),
-        );
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final extTrack = _onlineTrackResult();
+    final extTrack = playingOnlineSong(item, track);
     final (downloading, downloaded) = ref.watch(
       extensionControllerProvider.select(
         (state) => (
@@ -778,8 +800,8 @@ class _DownloadButton extends ConsumerWidget {
     );
     return IconButton(
       tooltip: downloading
-          ? 'Downloading track'
-          : (downloaded ? 'Downloaded' : 'Download track'),
+          ? tr('Downloading track')
+          : (downloaded ? tr('Downloaded') : tr('Download track')),
       padding: EdgeInsets.zero,
       iconSize: iconSize,
       color: Colors.white,
@@ -792,14 +814,14 @@ class _DownloadButton extends ConsumerWidget {
                 color: Colors.white,
               ),
             )
-          : Icon(
+          : LookIcon(
               downloaded
                   ? CupertinoIcons.checkmark_alt_circle
                   : CupertinoIcons.arrow_down_circle,
             ),
       onPressed: downloading || downloaded
           ? null
-          : () => _downloadOnlineTrack(context, ref, extTrack),
+          : () => downloadPlayingSong(context, ref, extTrack),
     );
   }
 }
@@ -867,8 +889,8 @@ class _QueuePanel extends ConsumerWidget {
     return MornyePlayerQueue(
       tracks: upcoming,
       empty: queue.isEmpty
-          ? 'The queue is empty.'
-          : 'Nothing is queued after this track.',
+          ? tr('The queue is empty.')
+          : tr('Nothing is queued after this track.'),
       shuffling: shuffling,
       repeat: repeat,
       autoplay: autoplay,
@@ -876,18 +898,29 @@ class _QueuePanel extends ConsumerWidget {
           .read(playbackOptionsProvider.notifier)
           .change((options) => options.copyWith(autoplay: !autoplay)),
       cover: (item, size) =>
-          Artwork(path: artUriToPathOrUrl(item.artUri), size: size, radius: 0),
+          TrackArtworkThumbnail(
+            source: item.id,
+            title: item.title,
+            artist: item.artist ?? '',
+            album: item.album ?? '',
+            size: size,
+            child: Artwork(
+              path: artUriToPathOrUrl(item.artUri),
+              size: size,
+              radius: 0,
+            ),
+          ),
       actions: [
         if (saved.isNotEmpty)
           (
             CupertinoIcons.text_badge_plus,
-            'Save as playlist…',
+            tr('Save as playlist…'),
             () => _saveAsPlaylist(context, ref, saved),
           ),
         if (upcoming.isNotEmpty && !locked)
           (
             CupertinoIcons.text_badge_minus,
-            'Clear what comes next',
+            tr('Clear what comes next'),
             () => handler.removeQueueItemsAt([
               for (final track in upcoming) track.index,
             ]),
@@ -895,7 +928,7 @@ class _QueuePanel extends ConsumerWidget {
         if (queue.isNotEmpty)
           (
             locked ? CupertinoIcons.lock_open : CupertinoIcons.lock,
-            locked ? 'Unlock queue' : 'Lock queue',
+            locked ? tr('Unlock queue') : tr('Lock queue'),
             () => ref
                 .read(playbackOptionsProvider.notifier)
                 .change((options) => options.copyWith(queueLocked: !locked)),
@@ -934,7 +967,7 @@ class _QueuePanel extends ConsumerWidget {
     );
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('Saved to $name')));
+      ..showSnackBar(SnackBar(content: Text(tr('Saved to {name}', {'name': name}))));
   }
 }
 
@@ -998,7 +1031,7 @@ class _QualityBadge extends ConsumerWidget {
     return Semantics(
       key: ValueKey(label),
       button: true,
-      label: 'Audio quality: $label',
+      label: tr('Audio quality: {label}', {'label': label}),
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -1027,8 +1060,10 @@ class _QualityBadge extends ConsumerWidget {
                     if (badges.lossless)
                       LosslessMark(size: 11, color: color)
                     else
-                      Icon(
-                        badges.atmos ? Icons.surround_sound : Icons.graphic_eq,
+                      LookIcon(
+                        badges.atmos
+                            ? CupertinoIcons.hifispeaker
+                            : CupertinoIcons.waveform,
                         size: 13,
                         color: color,
                       ),

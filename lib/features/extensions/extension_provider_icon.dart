@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../third_party/mornye/material/look_icon.dart';
+
 /// Displays an extension's unpacked package icon (`icon.png` / `icon.jpg`) when
 /// present on disk, or a branded service badge matching Mornye's provider
 /// palette and iconography for all built-in Mornye extensions.
@@ -160,7 +162,7 @@ class ExtensionProviderIcon extends StatelessWidget {
                 height: 1,
               ),
             )
-          : Icon(brand.icon, color: brand.fg, size: size * 0.56),
+          : LookIcon(brand.icon, color: brand.fg, size: size * 0.56),
     );
   }
 }

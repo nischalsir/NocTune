@@ -3,7 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in the folder above. Changed for NocTune:
-// only the glass look, in English.
+// only its imports and its texts.
 
 import 'dart:math' as math;
 
@@ -178,6 +178,8 @@ class FirstSongPage extends RewindPage with RewindHeading {
   @override
   String? get picture => _first.track.artwork;
   @override
+  List<Color> get edges => [_light, _hue.at(86, chroma: 60, turn: 70)];
+  @override
   double get told => 4;
   @override
   List<ListeningTrack> get music => [_first.track];
@@ -262,8 +264,10 @@ class FirstSongPage extends RewindPage with RewindHeading {
 class MinutesPage extends RewindPage with RewindHeading {
   MinutesPage(super.tale);
 
+  static const _water = Color(0xFF0B6FD0);
+
   /// What becomes the next page.
-  Color get water => const Color(0xFF0A5CAD);
+  Color get water => stage.mornye ? const Color(0xFF0A5CAD) : _water;
   static const _onWater = Color(0xFFEAF4FF);
 
   late final int _minutes = rewind.minutes;
@@ -274,6 +278,9 @@ class MinutesPage extends RewindPage with RewindHeading {
   Color get color => const Color(0xFFFFCB2F);
   @override
   Color get onColor => const Color(0xFF2B2205);
+  @override
+  List<Color> get edges => const [Color(0xFF50CDDD), Color(0xFFFF6A3D)];
+
   late final _unit = l10n.listeningRewindMinutesUnit(_minutes);
 
   /// Days read best once there are a few of them.

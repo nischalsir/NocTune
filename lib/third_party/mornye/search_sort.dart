@@ -9,6 +9,8 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/widgets.dart';
 
+import '../../core/tr.dart';
+
 enum SearchSort {
   defaultOrder('Default', CupertinoIcons.sort_down),
   titleAsc('Title (A–Z)', CupertinoIcons.textformat),
@@ -20,9 +22,10 @@ enum SearchSort {
   dateAsc('Oldest first', CupertinoIcons.calendar),
   dateDesc('Newest first', CupertinoIcons.calendar);
 
-  const SearchSort(this.label, this.icon);
+  const SearchSort(this._label, this.icon);
 
-  final String label;
+  final String _label;
+  String get label => tr(_label);
   final IconData icon;
 
   /// [items] in this order. Those without a date come last either way.

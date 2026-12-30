@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/format.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/noc_dialog.dart';
 import '../../core/widgets/pill_button.dart';
@@ -18,6 +20,7 @@ import '../../third_party/mornye/smart_playlist.dart';
 import '../home/home_pins.dart';
 import '../playback/playback_mapping.dart';
 import '../settings/settings_controller.dart';
+import 'artist_portraits.dart';
 import 'covers.dart';
 import 'playlist_dialogs.dart';
 import 'share.dart';
@@ -30,7 +33,16 @@ void _say(BuildContext context, String message) => ScaffoldMessenger.of(context)
   ..showSnackBar(SnackBar(content: Text(message)));
 
 /// `1 song`, `12 songs`.
-String songCount(int count) => '$count ${count == 1 ? 'song' : 'songs'}';
+String songCount(int count) => tr(
+  '{count, plural, =1{1 song} other{{shown} songs}}',
+  {'count': count, 'shown': formatCount(count)},
+);
+
+/// `1 album`, `12 albums`.
+String albumCount(int count) => tr(
+  '{count, plural, =1{1 album} other{{shown} albums}}',
+  {'count': count, 'shown': formatCount(count)},
+);
 
 /// Plays [tracks] from the first of them, or shuffled from any of them.
 Future<void> playCollection(
@@ -55,7 +67,10 @@ Future<void> playCollectionNext(
   List<Track> tracks,
 ) async {
   if (tracks.isEmpty) return;
-  _say(context, 'Playing next: ${songCount(tracks.length)}');
+  _say(
+    context,
+    tr('Playing next: {songCount}', {'songCount': songCount(tracks.length)}),
+  );
   await ref.read(audioHandlerProvider).playAllNext(tracks);
 }
 
@@ -66,7 +81,10 @@ Future<void> queueCollection(
 ) async {
   if (tracks.isEmpty) return;
   final handler = ref.read(audioHandlerProvider);
-  _say(context, 'Added to queue: ${songCount(tracks.length)}');
+  _say(
+    context,
+    tr('Added to queue: {songCount}', {'songCount': songCount(tracks.length)}),
+  );
   for (final track in tracks) {
     await handler.addQueueItem(mediaItemFromTrack(track));
   }
@@ -151,20 +169,25 @@ LibraryAction homePinAction(BuildContext context, WidgetRef ref, HomePin pin) {
   if (ref.read(homePinsProvider).contains(pin)) {
     return libraryAction(
       CupertinoIcons.pin_slash,
-      'Unpin from Home',
+      tr('Unpin from Home'),
       () => pins.remove(pin),
     );
   }
-  return libraryAction(CupertinoIcons.pin, 'Pin to Home', () {
+  return libraryAction(CupertinoIcons.pin, tr('Pin to Home'), () {
     if (!pins.add(pin)) {
       _say(
         context,
-        'Home holds up to ${HomePins.limit} pins. Unpin one first.',
+        tr('Home holds up to {limit} pins. Unpin one first.', {
+          'limit': HomePins.limit,
+        }),
       );
     } else if (!ref.read(settingsProvider).homeLayout.shows(HomePart.pins)) {
-      _say(context, 'Pinned, but the Pinned section is turned off on Home.');
+      _say(
+        context,
+        tr('Pinned, but the Pinned section is turned off on Home.'),
+      );
     } else {
-      _say(context, 'Pinned to Home: ${pin.title}');
+      _say(context, tr('Pinned to Home: {pin}', {'pin': pin.title}));
     }
   });
 }
@@ -188,29 +211,29 @@ List<List<LibraryAction>> collectionActions(
     [
       reading(
         CupertinoIcons.play_fill,
-        'Play',
+        tr('Play'),
         (tracks) => playCollection(ref, tracks),
       ),
       reading(
         CupertinoIcons.shuffle,
-        'Shuffle',
+        tr('Shuffle'),
         (tracks) => playCollection(ref, tracks, shuffled: true),
       ),
     ],
     [
       reading(
-        CupertinoIcons.text_insert,
-        'Play next',
+        CupertinoIcons.music_note_list,
+        tr('Play next'),
         (tracks) => playCollectionNext(context, ref, tracks),
       ),
       reading(
-        CupertinoIcons.text_append,
-        'Add to queue',
+        CupertinoIcons.text_badge_plus,
+        tr('Add to queue'),
         (tracks) => queueCollection(context, ref, tracks),
       ),
       reading(
         CupertinoIcons.text_badge_plus,
-        'Add to playlist…',
+        tr('Add to playlist…'),
         (tracks) => showAddTracksToPlaylist(context, ref, tracks),
       ),
     ],
@@ -235,7 +258,7 @@ Future<void> showGroupMenu(
   ),
   groups: [
     [
-      libraryAction(CupertinoIcons.arrow_up_right_square, 'Open', onOpen),
+      libraryAction(CupertinoIcons.arrow_up_right_square, tr('Open'), onOpen),
       homePinAction(
         context,
         ref,
@@ -250,14 +273,19 @@ Future<void> showGroupMenu(
     ...collectionActions(
       context,
       ref,
-      tracks: () =>
-          ref.read(libraryRepositoryProvider).groupTracks(group, summary.name),
+      tracks: () => ref
+          .read(libraryRepositoryProvider)
+          .groupTracks(
+            group,
+            summary.name,
+            artists: ref.read(artistGroupingProvider),
+          ),
     ),
     [
       if (summary.artist case final artist? when group == TrackGroup.album)
         libraryAction(
           CupertinoIcons.music_mic,
-          'Go to artist',
+          tr('Go to artist'),
           () => ref.read(openGroupProvider.notifier).open((
             group: TrackGroup.artist,
             name: artist,
@@ -265,6 +293,8 @@ Future<void> showGroupMenu(
           )),
           detail: artist,
         ),
+      if (group == TrackGroup.artist)
+        ...artistPictureActions(context, ref, summary.name),
     ],
   ],
 );
@@ -306,32 +336,32 @@ List<List<LibraryAction>> playlistActions(
     [
       homePinAction(context, ref, HomePin.playlist(playlist.id, playlist.name)),
       if (playlist.trackCount > 0)
-        libraryAction(CupertinoIcons.share, 'Share as text', () async {
+        libraryAction(CupertinoIcons.share, tr('Share as text'), () async {
           final tracks = await repository.playlistTracks(playlist.id);
           if (!context.mounted) return;
           await sharePlaylist(context, name: playlist.name, tracks: tracks);
         }),
     ],
     [
-      libraryAction(CupertinoIcons.pencil, 'Rename', () async {
+      libraryAction(CupertinoIcons.pencil, tr('Rename'), () async {
         final name = await askPlaylistName(context, initialName: playlist.name);
         if (name != null) await repository.renamePlaylist(playlist.id, name);
       }),
-      libraryAction(CupertinoIcons.photo, 'Change cover', () async {
+      libraryAction(CupertinoIcons.photo, tr('Change cover'), () async {
         final picked = await covers.pick();
         if (picked != null) await setCover(picked);
       }),
       if (playlist.coverPath != null)
         libraryAction(
           CupertinoIcons.clear_circled,
-          'Remove cover',
+          tr('Remove cover'),
           () => setCover(null),
         ),
     ],
     [
       libraryAction(
         CupertinoIcons.delete,
-        'Delete playlist',
+        tr('Delete playlist'),
         destructive: true,
         () async {
           if (!await confirmPlaylistDeletion(context, [playlist.name])) return;
@@ -355,14 +385,14 @@ List<List<LibraryAction>> smartPlaylistActions(
     homePinAction(context, ref, HomePin.smart(playlist.id, playlist.name)),
     libraryAction(
       CupertinoIcons.slider_horizontal_3,
-      'Edit rules',
+      tr('Edit rules'),
       () => openSmartPlaylistEditor(context, playlist: playlist),
     ),
   ],
   [
     libraryAction(
       CupertinoIcons.delete,
-      'Delete playlist',
+      tr('Delete playlist'),
       destructive: true,
       () async {
         final playlists = ref.read(smartPlaylistsProvider.notifier);
@@ -384,25 +414,29 @@ Future<bool> confirmPlaylistDeletion(
     context,
     builder: (context) => NocDialogCard(
       title: one
-          ? 'Delete "${names.single}"?'
-          : 'Delete ${names.length} playlists?',
+          ? tr('Delete "{names}"?', {'names': names.single})
+          : tr('Delete {names} playlists?', {'names': names.length}),
       actions: [
         PillButton(
-          label: 'Delete',
+          label: tr('Delete'),
           destructive: true,
           onTap: () => Navigator.of(context).pop(true),
         ),
         PillButton(
-          label: 'Cancel',
+          label: tr('Cancel'),
           onTap: () => Navigator.of(context).pop(false),
         ),
       ],
       children: [
         Text(
           one
-              ? 'The playlist will be deleted. The songs stay in your library.'
-              : 'The playlists will be deleted. The songs stay in your '
-                    'library.',
+              ? tr(
+                  'The playlist will be deleted. The songs stay in your library.',
+                )
+              : tr(
+                  'The playlists will be deleted. The songs stay in your '
+                  'library.',
+                ),
         ),
       ],
     ),

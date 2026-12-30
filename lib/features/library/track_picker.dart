@@ -1,13 +1,17 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../core/theme/noc_palette.dart';
-import '../../core/widgets/artwork.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/noc_backdrop.dart';
 import '../../core/widgets/pill_button.dart';
+import '../../core/widgets/song_artwork.dart';
 import '../../data/models/track.dart';
+import '../../third_party/mornye/material/look_icon.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
 import '../home/home_shelves.dart';
 
 /// Lets the user tick tracks from the whole library, with a search to narrow
@@ -18,7 +22,7 @@ Future<List<int>?> showTrackPicker(
   BuildContext context, {
   required Set<int> alreadyIn,
 }) => Navigator.of(context, rootNavigator: true).push<List<int>>(
-  MaterialPageRoute(
+  SteadyPageRoute(
     fullscreenDialog: true,
     builder: (_) => _TrackPicker(alreadyIn: alreadyIn),
   ),
@@ -63,21 +67,23 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
                 child: Row(
                   children: [
                     HomeRoundButton(
-                      Icons.close_rounded,
-                      label: 'Close',
+                      CupertinoIcons.xmark,
+                      label: tr('Close'),
                       onTap: () => Navigator.of(context).pop(),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Add tracks',
+                        tr('Add tracks'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: text.titleLarge,
                       ),
                     ),
                     PillButton(
-                      label: _chosen.isEmpty ? 'Add' : 'Add ${_chosen.length}',
+                      label: _chosen.isEmpty
+                          ? tr('Add')
+                          : tr('Add {chosen}', {'chosen': _chosen.length}),
                       filled: true,
                       onTap: _chosen.isEmpty
                           ? null
@@ -102,8 +108,8 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
                     ),
                     child: Row(
                       children: [
-                        Icon(
-                          Icons.search_rounded,
+                        LookIcon(
+                          CupertinoIcons.search,
                           size: 20,
                           color: palette.textSecondary,
                         ),
@@ -115,7 +121,7 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
                             textInputAction: TextInputAction.search,
                             style: text.bodyMedium,
                             decoration: InputDecoration.collapsed(
-                              hintText: 'Search tracks, artists, albums…',
+                              hintText: tr('Search tracks, artists, albums…'),
                               hintStyle: text.bodyMedium?.copyWith(
                                 color: palette.textSecondary,
                               ),
@@ -131,18 +137,21 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
                 child: all.when(
                   loading: () =>
                       const Center(child: CircularProgressIndicator()),
-                  error: (error, _) => EmptyState(
-                    icon: Icons.error_outline_rounded,
-                    title: "Couldn't load your library",
-                    message: '$error',
+                  error: (_, _) => EmptyState(
+                    icon: CupertinoIcons.exclamationmark_circle,
+                    title: tr("Couldn't load your library"),
+                    message: tr(
+                      'Something went wrong while reading it. Close the app and open '
+                      'it again.',
+                    ),
                   ),
                   data: (tracks) {
                     final shown = tracks.where(_matches).toList();
                     if (shown.isEmpty) {
-                      return const EmptyState(
-                        icon: Icons.music_off_outlined,
-                        title: 'No matches',
-                        message: 'Nothing in your library matches that.',
+                      return EmptyState(
+                        icon: CupertinoIcons.music_note,
+                        title: tr('No matches'),
+                        message: tr('Nothing in your library matches that.'),
                       );
                     }
                     return ListView.builder(
@@ -206,7 +215,7 @@ class _PickerRow extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
             child: Row(
               children: [
-                Artwork(path: track.artPath, size: 48),
+                SongArtwork(track, size: 48),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -231,12 +240,12 @@ class _PickerRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 if (added)
-                  Text('Added', style: text.bodySmall)
+                  Text(tr('Added'), style: text.bodySmall)
                 else
-                  Icon(
+                  LookIcon(
                     chosen
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
+                        ? CupertinoIcons.checkmark_circle_fill
+                        : CupertinoIcons.circle,
                     color: chosen ? palette.accent : palette.textTertiary,
                   ),
               ],

@@ -2,6 +2,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../data/models/track.dart';
+import '../../third_party/mornye/track_artwork_folder.dart';
 
 /// Key in [MediaItem.extras] holding the library id of the track.
 const kTrackIdExtra = 'trackId';
@@ -10,9 +11,46 @@ const kBitrateExtra = 'bitrate';
 const kSampleRateExtra = 'sampleRate';
 const kBitDepthExtra = 'bitDepth';
 const kFolderExtra = 'folder';
+const kTrackNumberExtra = 'trackNumber';
 
 /// Set on a song autoplay put in the queue.
 const kAutoplayExtra = 'autoplay';
+
+/// Set while a song shows the listener's own cover: where that one moves, and
+/// the cover the song had.
+const kOwnCoverExtra = 'trackArtwork';
+const kOwnCoverMovesExtra = 'trackArtworkAnimation';
+const _originalCoverExtra = 'originalArtUri';
+
+/// [item] with the listener's own [cover], or, without one, with its own.
+MediaItem withOwnCover(MediaItem item, TrackArtwork? cover) {
+  final extras = {...?item.extras};
+  final owned = extras.remove(kOwnCoverExtra) == true;
+  final original = extras.remove(_originalCoverExtra) as String?;
+  extras.remove(kOwnCoverMovesExtra);
+  if (cover == null && !owned) return item;
+  final art = owned
+      ? (original == null ? null : Uri.parse(original))
+      : item.artUri;
+  // Not copyWith, which can't take a cover away.
+  return MediaItem(
+    id: item.id,
+    title: item.title,
+    artist: item.artist,
+    album: item.album,
+    genre: item.genre,
+    duration: item.duration,
+    artUri: cover == null ? art : Uri.file(cover.poster),
+    extras: {
+      ...extras,
+      if (cover != null) ...{
+        kOwnCoverExtra: true,
+        _originalCoverExtra: ?art?.toString(),
+        kOwnCoverMovesExtra: ?cover.animation,
+      },
+    },
+  );
+}
 
 /// Converts [MediaItem.artUri] back into a local file path or remote HTTP(S)
 /// URL understood by `Artwork`.
@@ -46,6 +84,7 @@ MediaItem mediaItemFromTrack(Track track) => MediaItem(
     if (track.sampleRate != null) kSampleRateExtra: track.sampleRate,
     if (track.bitDepth != null) kBitDepthExtra: track.bitDepth,
     if (track.folder.isNotEmpty) kFolderExtra: track.folder,
+    if (track.trackNumber != null) kTrackNumberExtra: track.trackNumber,
   },
 );
 
@@ -76,7 +115,7 @@ Track mediaItemToTrack(MediaItem item) {
     album: item.album,
     genre: item.genre,
     duration: item.duration ?? Duration.zero,
-    artPath: artUriToPathOrUrl(item.artUri),
+    artPath: artUriToPathOrUrl(withOwnCover(item, null).artUri),
     codec: extras?[kCodecExtra] as String?,
     bitrate: (extras?[kBitrateExtra] as num?)?.toInt(),
     sampleRate: (extras?[kSampleRateExtra] as num?)?.toInt(),

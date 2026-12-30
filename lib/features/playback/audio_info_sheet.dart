@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../core/audio_format.dart';
 import '../../core/format.dart';
+import '../../core/tr.dart';
 import '../../data/models/track.dart';
 import '../../third_party/mornye/glass_sheet.dart';
 import '../../third_party/spotiflac/mornye_theme.dart';
@@ -134,14 +135,14 @@ class _AudioInfoState extends ConsumerState<_AudioInfo>
   String _location(Track track) {
     if (track.id != 0) {
       return track.uri.startsWith('content://')
-          ? 'Shared folder'
-          : 'Device storage';
+          ? tr('Shared folder')
+          : tr('Device storage');
     }
     final source = track.folder.split('|').first;
     for (final extension in ref.watch(extensionControllerProvider).extensions) {
       if (extension.id == source) return extension.displayName;
     }
-    return 'The internet';
+    return tr('The internet');
   }
 
   Future<void> _copy(Track track, List<_Section> sections) async {
@@ -167,9 +168,9 @@ class _AudioInfoState extends ConsumerState<_AudioInfo>
   Widget build(BuildContext context) {
     final track = watchPlayingQuality(ref);
     if (track == null) {
-      return const MornyeSheetFrame(
-        title: 'Audio info',
-        child: Center(child: Text('Nothing is playing')),
+      return MornyeSheetFrame(
+        title: tr('Audio info'),
+        child: Center(child: Text(tr('Nothing is playing'))),
       );
     }
     _load(track);
@@ -193,7 +194,7 @@ class _AudioInfoState extends ConsumerState<_AudioInfo>
       ),
     ).sections();
     return MornyeSheetFrame(
-      title: 'Audio info',
+      title: tr('Audio info'),
       subtitle: [
         if (track.codec != null) qualityLabel(track),
         track.title,
@@ -217,7 +218,7 @@ class _AudioInfoState extends ConsumerState<_AudioInfo>
               ),
             ],
             if (AudioAnalysisService.supports(track)) ...[
-              const _SectionHeader('Spectrum and level analysis'),
+              _SectionHeader(tr('Spectrum and level analysis')),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Column(
@@ -240,7 +241,9 @@ class _AudioInfoState extends ConsumerState<_AudioInfo>
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   onPressed: () => _copy(track, sections),
                   child: Text(
-                    _copied == null ? 'Copy report' : 'Audio info copied',
+                    _copied == null
+                        ? tr('Copy report')
+                        : tr('Audio info copied'),
                     style: theme.textTheme.bodyLarge?.copyWith(
                       color: theme.colorScheme.primary,
                     ),
@@ -431,7 +434,7 @@ class _AudioFacts {
     required this.speed,
   });
 
-  static const _notReported = 'Not reported by Android';
+  static String get _notReported => tr('Not reported by Android');
 
   final Track track;
   final bool atmos;
@@ -455,50 +458,58 @@ class _AudioFacts {
   late final int? _bitrate = track.bitrate ?? stream?.bitrate;
 
   List<_Section> sections() => [
-    _Section('Source file', _source()),
+    _Section(tr('Source file'), _source()),
     if (_signal() case final facts when facts.isNotEmpty)
-      _Section('Signal', facts),
-    _Section('Loudness', _loudness()),
-    _Section('Processing', _processing()),
-    if (route != null) _Section('Output', _output()),
+      _Section(tr('Signal'), facts),
+    _Section(tr('Loudness'), _loudness()),
+    _Section(tr('Processing'), _processing()),
+    if (route != null) _Section(tr('Output'), _output()),
   ];
 
   List<_Fact> _source() => [
     if (track.codec case final codec?) ...[
       _Fact(
-        'Quality',
+        tr('Quality'),
         atmos
-            ? 'Dolby Atmos'
+            ? tr('Dolby Atmos')
             : isHiRes(track)
-            ? 'Hi-Res Lossless'
+            ? tr('Hi-Res Lossless')
             : _lossless
-            ? 'Lossless'
-            : 'Lossy',
+            ? tr('Lossless')
+            : tr('Lossy'),
         emphasis: true,
       ),
-      _Fact('Format', codecLabel(codec)),
+      _Fact(tr('Format'), codecLabel(codec)),
     ] else
-      const _Fact('Format', 'Not known'),
-    if (stream?.mime case final mime?) _Fact('Codec', mime),
+      _Fact(tr('Format'), tr('Not known')),
+    // Raw is what the reader of a FLAC file hands on, not what is in it.
+    if (stream?.mime case final mime? when mime != 'audio/raw')
+      _Fact(tr('Codec'), mime),
     if (_sampleRate case final rate?)
-      _Fact('Sample rate', sampleRateLabel(rate)),
-    if (_bitDepth case final depth?) _Fact('Bit depth', '$depth-bit'),
-    if (_channels case final count?) _Fact('Channels', _channelCount(count)),
-    if (_bitrate case final rate?) _Fact('Bitrate', bitrateLabel(rate)),
+      _Fact(tr('Sample rate'), sampleRateLabel(rate)),
+    if (_bitDepth case final depth?) _Fact(tr('Bit depth'), '$depth-bit'),
+    if (_channels case final count?)
+      _Fact(tr('Channels'), _channelCount(count)),
+    if (_bitrate case final rate?) _Fact(tr('Bitrate'), bitrateLabel(rate)),
     if (track.duration > Duration.zero)
-      _Fact('Duration', formatDuration(track.duration)),
+      _Fact(tr('Duration'), formatDuration(track.duration)),
     if (track.sizeBytes > 0)
       _Fact(
-        'File size',
-        '${(track.sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+        tr('File size'),
+        tr('{sizeBytes} MB', {
+          'sizeBytes': (track.sizeBytes / (1024 * 1024)).toStringAsFixed(1),
+        }),
       ),
     if ((_pcmRate, _bitrate) case (final pcm?, final rate?))
       _Fact(
-        'Compression',
-        '${(rate / pcm * 100).toStringAsFixed(_lossless ? 0 : 1)}% of '
-            'uncompressed size',
+        tr('Compression'),
+        tr(
+          '{rate}% of '
+          'uncompressed size',
+          {'rate': (rate / pcm * 100).toStringAsFixed(_lossless ? 0 : 1)},
+        ),
       ),
-    _Fact('Location', location),
+    _Fact(tr('Location'), location),
   ];
 
   /// Bits per second of the audio before it was compressed.
@@ -510,20 +521,25 @@ class _AudioFacts {
 
   List<_Fact> _signal() => [
     if (_pcmRate case final pcm? when _lossless)
-      _Fact('Uncompressed data rate', bitrateLabel(pcm)),
+      _Fact(tr('Uncompressed data rate'), bitrateLabel(pcm)),
     if (_sampleRate case final rate?)
-      _Fact('Frequency range', 'Up to ${sampleRateLabel(rate ~/ 2)} (Nyquist)'),
+      _Fact(
+        tr('Frequency range'),
+        tr('Up to {sampleRateLabel} (Nyquist)', {
+          'sampleRateLabel': sampleRateLabel(rate ~/ 2),
+        }),
+      ),
     if (_bitDepth case final bits? when _lossless)
-      _Fact('Theoretical dynamic range', '${(6.02 * bits).round()} dB'),
+      _Fact(tr('Theoretical dynamic range'), '${(6.02 * bits).round()} dB'),
   ];
 
   List<_Fact> _loudness() {
     final facts = [
-      for (final (label, tag, peak) in const [
-        ('Track gain', 'replaygain_track_gain', false),
-        ('Track peak', 'replaygain_track_peak', true),
-        ('Album gain', 'replaygain_album_gain', false),
-        ('Album peak', 'replaygain_album_peak', true),
+      for (final (label, tag, peak) in [
+        (tr('Track gain'), 'replaygain_track_gain', false),
+        (tr('Track peak'), 'replaygain_track_peak', true),
+        (tr('Album gain'), 'replaygain_album_gain', false),
+        (tr('Album peak'), 'replaygain_album_peak', true),
       ])
         if (_number(gainTags?[tag]) case final value?)
           _Fact(label, peak ? _peak(value) : _db(value)),
@@ -531,54 +547,57 @@ class _AudioFacts {
     return [
       if (facts.isEmpty)
         _Fact(
-          'Track gain',
-          gainTags == null ? 'Reading tags...' : 'No ReplayGain tags',
+          tr('Track gain'),
+          gainTags == null ? tr('Reading tags...') : tr('No ReplayGain tags'),
         ),
       ...facts,
       // NocTune plays every song at the level it was made.
-      const _Fact('Volume normalization', 'Off'),
+      _Fact(tr('Volume normalization'), tr('Off')),
     ];
   }
 
   List<_Fact> _processing() {
     final rate = output.outputRateHz;
     return [
-      const _Fact('Player', 'NocTune built-in player'),
-      const _Fact('Signal path', 'System mixer'),
+      _Fact(tr('Player'), tr('NocTune built-in player')),
+      _Fact(tr('Signal path'), tr('System mixer')),
       if (output.decoder == AudioDecoder.ffmpeg)
-        const _Fact('Decoder', 'FFmpeg · Software')
+        _Fact(tr('Decoder'), tr('FFmpeg · Software'))
       else if (stream?.decoder case final decoder?)
         _Fact(
-          'Decoder',
+          tr('Decoder'),
           [
             decoder,
             if (stream?.hardwareDecoder case final hardware?)
-              hardware ? 'Hardware' : 'Software',
+              hardware ? tr('Hardware') : tr('Software'),
           ].join(' · '),
         )
       else
-        const _Fact('Decoder', 'Android'),
+        _Fact(tr('Decoder'), tr('Android')),
       _Fact(
-        'Equaliser',
+        tr('Equalizer'),
         !equalizer.enabled
-            ? 'Off'
+            ? tr('Off')
             : [
-                'On',
-                if (bands case final count?) '$count bands',
+                tr('On'),
+                if (bands case final count?)
+                  tr('{count} bands', {'count': count}),
                 if (equalizer.preampDb != 0)
-                  'Preamp ${_db(equalizer.preampDb)}',
+                  tr('Preamp {db}', {'db': _db(equalizer.preampDb)}),
               ].join(' · '),
       ),
       if ((speed - 1).abs() > 0.001)
-        _Fact('Tempo', '${speed.toStringAsFixed(2)}×'),
-      _Fact('Resampling', switch (_sampleRate) {
+        _Fact(tr('Tempo'), '${speed.toStringAsFixed(2)}×'),
+      _Fact(tr('Resampling'), switch (_sampleRate) {
         _ when rate == 0 => _notReported,
-        final source when source == rate => 'None, rates match',
+        final source when source == rate => tr('None, rates match'),
         final source? =>
           '${sampleRateLabel(source)} → ${sampleRateLabel(rate)}',
-        null => 'To ${sampleRateLabel(rate)}',
+        null => tr('To {sampleRateLabel}', {
+          'sampleRateLabel': sampleRateLabel(rate),
+        }),
       }),
-      const _Fact('Bit-perfect', 'No, mixed by the system'),
+      _Fact(tr('Bit-perfect'), tr('No, mixed by the system')),
     ];
   }
 
@@ -589,9 +608,9 @@ class _AudioFacts {
     final volume = route.volume;
     return [
       _Fact(
-        'Device',
+        tr('Device'),
         device == null
-            ? 'Unavailable'
+            ? tr('Unavailable')
             : [
                 if (device.type != 'other' || device.name.isEmpty)
                   _deviceType(device.type),
@@ -599,66 +618,71 @@ class _AudioFacts {
               ].join(' · '),
       ),
       if (bluetooth)
-        const _Fact(
-          'Bluetooth codec format',
-          'Unavailable to this app',
-          detail:
-              'Android may show the active codec in Bluetooth settings '
-              'without making it available to NocTune. This is separate from '
-              "the song's file format.",
+        _Fact(
+          tr('Bluetooth codec format'),
+          tr('Unavailable to this app'),
+          detail: tr(
+            'Android may show the active codec in Bluetooth settings '
+            'without making it available to NocTune. This is separate from '
+            "the song's file format.",
+          ),
         )
       else
-        const _Fact('Output sample rate', _notReported),
+        _Fact(tr('Output sample rate'), _notReported),
       if (route.mixerSampleRate case final rate?)
-        _Fact('System default sample rate', sampleRateLabel(rate)),
+        _Fact(tr('System default sample rate'), sampleRateLabel(rate)),
       if (device != null) ...[
         _Fact(
-          bluetooth ? 'Android PCM sample rates' : 'Device sample rates',
+          bluetooth
+              ? tr('Android PCM sample rates')
+              : tr('Device sample rates'),
           device.sampleRates.isEmpty
-              ? 'Any'
+              ? tr('Any')
               : device.sampleRates.map(sampleRateLabel).join(', '),
         ),
         if (device.bitDepths.isNotEmpty || device.floatOutput)
           _Fact(
-            bluetooth ? 'Android PCM formats' : 'Device formats',
+            bluetooth ? tr('Android PCM formats') : tr('Device formats'),
             [
               for (final bits in device.bitDepths)
                 if (bits != 32 || !device.floatOutput) '$bits-bit',
-              if (device.floatOutput) '32-bit float',
+              if (device.floatOutput) tr('32-bit float'),
             ].join(', '),
           ),
       ],
       if (route.outputChannels case final count?)
-        _Fact('Channels', _channelCount(count)),
+        _Fact(tr('Channels'), _channelCount(count)),
       if (route.bufferMs case final buffer?)
         _Fact(
-          bluetooth ? 'System default buffer' : 'Mixer buffer',
+          bluetooth ? tr('System default buffer') : tr('Mixer buffer'),
           [
             '${buffer.toStringAsFixed(1)} ms',
-            if (route.framesPerBuffer case final frames?) '$frames frames',
+            if (route.framesPerBuffer case final frames?)
+              tr('{frames} frames', {'frames': frames}),
           ].join(' · '),
         ),
       if (route.outputLatencyMs case final latency?)
-        _Fact('Output latency', '${latency.toStringAsFixed(1)} ms'),
+        _Fact(tr('Output latency'), '${latency.toStringAsFixed(1)} ms'),
       if (route.lowLatency case final supported?)
-        _Fact('Low-latency audio', _supported(supported)),
+        _Fact(tr('Low-latency audio'), _supported(supported)),
       if (route.proAudio case final supported?)
-        _Fact('Pro audio', _supported(supported)),
+        _Fact(tr('Pro audio'), _supported(supported)),
       if (route.spatialAvailable != null || route.spatialEnabled != null)
         _Fact(
-          'Spatial audio',
+          tr('Spatial audio'),
           route.spatialAvailable == false
-              ? 'Unavailable'
+              ? tr('Unavailable')
               : route.spatialEnabled == true
-              ? 'On'
-              : 'Off',
+              ? tr('On')
+              : tr('Off'),
         ),
-      if (route.headTracking == true) const _Fact('Head tracking', 'Supported'),
+      if (route.headTracking == true)
+        _Fact(tr('Head tracking'), tr('Supported')),
       if (route.fixedVolume == true)
-        const _Fact('Volume', 'Controlled by the device')
+        _Fact(tr('Volume'), tr('Controlled by the device'))
       else if (volume != null)
         _Fact(
-          'Volume',
+          tr('Volume'),
           route.maxVolume != null
               ? '${volume.round()} / ${route.maxVolume}'
               : '${(volume * 100).round()}%',
@@ -666,38 +690,39 @@ class _AudioFacts {
     ];
   }
 
-  static String _supported(bool value) => value ? 'Supported' : 'Not supported';
+  static String _supported(bool value) =>
+      value ? tr('Supported') : tr('Not supported');
 
   static String _channelCount(int count) => switch (count) {
-    1 => 'Mono',
-    2 => 'Stereo',
-    _ => '$count channels',
+    1 => tr('Mono'),
+    2 => tr('Stereo'),
+    _ => tr('{count} channels', {'count': count}),
   };
 
   static String _deviceType(String type) => switch (type) {
-    'speaker' => 'Phone speaker',
-    'earpiece' => 'Earpiece',
-    'wired_headphones' => 'Wired headphones',
-    'wired_headset' => 'Wired headset',
-    'line' => 'Line out',
-    'bluetooth' => 'Bluetooth',
-    'bluetooth_le' => 'Bluetooth LE Audio',
-    'usb' => 'USB audio',
-    'usb_headset' => 'USB headset',
-    'hdmi' => 'HDMI',
-    'dock' => 'Dock',
-    'cast' => 'Cast',
-    'hearing_aid' => 'Hearing aid',
-    'airplay' => 'AirPlay',
-    'car' => 'Car audio',
-    _ => 'Other',
+    'speaker' => tr('Phone speaker'),
+    'earpiece' => tr('Earpiece'),
+    'wired_headphones' => tr('Wired headphones'),
+    'wired_headset' => tr('Wired headset'),
+    'line' => tr('Line out'),
+    'bluetooth' => tr('Bluetooth'),
+    'bluetooth_le' => tr('Bluetooth LE Audio'),
+    'usb' => tr('USB audio'),
+    'usb_headset' => tr('USB headset'),
+    'hdmi' => tr('HDMI'),
+    'dock' => tr('Dock'),
+    'cast' => tr('Cast'),
+    'hearing_aid' => tr('Hearing aid'),
+    'airplay' => tr('AirPlay'),
+    'car' => tr('Car audio'),
+    _ => tr('Other'),
   };
 }
 
 /// Signed decibels with a true minus sign.
 String _db(double value) {
   final text = value.abs().toStringAsFixed(2);
-  if (value.abs() < 0.005) return '0.00 dB';
+  if (value.abs() < 0.005) return tr('0.00 dB');
   return '${value < 0 ? '−' : '+'}$text dB';
 }
 
@@ -705,7 +730,10 @@ String _db(double value) {
 String _peak(double value) {
   if (value <= 0) return value.toStringAsFixed(6);
   final dbfs = 20 * math.log(value) / math.ln10;
-  return '${value.toStringAsFixed(6)} · ${_db(dbfs)}FS';
+  return tr('{value} · {db}FS', {
+    'value': value.toStringAsFixed(6),
+    'db': _db(dbfs),
+  });
 }
 
 final _numberPattern = RegExp(r'[-+]?\d+(?:\.\d+)?');

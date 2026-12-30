@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:io';
 
@@ -14,34 +15,72 @@ import 'app/device_profile.dart';
 import 'app/licenses.dart';
 import 'app/providers.dart';
 import 'core/app_log.dart';
+import 'core/language.dart';
+import 'core/screen_surface.dart';
+import 'core/theme/app_look.dart';
+import 'core/theme/noc_theme.dart';
+import 'core/tr.dart';
+import 'third_party/mornye/app_icon/app_icon_provider.dart';
+import 'third_party/mornye/custom_font.dart';
+import 'third_party/mornye/frame_boost.dart';
 import 'data/db/app_database.dart';
 import 'data/models/track.dart';
 import 'data/online_leftovers.dart';
 import 'core/interface_scale.dart';
 import 'data/repositories/library_repository.dart';
+import 'features/lyrics/lock_screen_lyrics_feed.dart';
 import 'features/audio_output/audio_output_settings.dart';
 import 'features/equalizer/equalizer_settings.dart';
 import 'features/library/song_files.dart';
 import 'features/playback/analysis/audio_analysis.dart';
 import 'features/playback/autoplay.dart';
 import 'features/playback/autoplay_learning.dart';
+import 'features/playback/haptics.dart';
 import 'features/playback/noc_audio_handler.dart';
 import 'features/playback/online_plays.dart';
 import 'features/playback/play_history_recorder.dart';
 import 'features/playback/playback_mapping.dart';
 import 'features/playback/playback_options.dart';
 import 'features/playback/playback_session.dart';
+import 'features/playback/scrobbling.dart';
 import 'features/playback/player_widget.dart';
+import 'features/playback/system_volume.dart';
 import 'features/playback/volume_leveller.dart';
 import 'features/settings/settings_controller.dart';
+import 'third_party/mornye/lock_player/lock_screen_main.dart';
+import 'third_party/mornye/lyrics/lock_screen_lyrics.dart';
+import 'third_party/mornye/lyrics/lyrics_output.dart';
 import 'third_party/mornye/song_analysis.dart';
 import 'third_party/mornye/song_feature_extractor.dart';
+import 'third_party/mornye/track_artwork_folder.dart';
+
+/// Done once Android takes its splash screen off the app. Elsewhere nothing
+/// tells, and the first frame replaces it.
+Future<void> _openingShown() {
+  if (!Platform.isAndroid) return Future.value();
+  final shown = Completer<void>();
+  const MethodChannel('noctune/opening').setMethodCallHandler((call) async {
+    if (call.method == 'shown' && !shown.isCompleted) shown.complete();
+  });
+  return shown.future;
+}
+
+/// The page over the phone's lock screen, in an engine of its own.
+@pragma('vm:entry-point')
+void lockScreenMain() => runLockScreen();
 
 Future<void> main() async {
   InterfaceBinding.ensureInitialized();
   AppLog.instance.catchUnhandledErrors();
+  followScreenSurface();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   registerBundledLicenses();
+  final openingShown = _openingShown();
+  final output = LyricsOutputWatcher.instance.current;
+  final lockScreenLyrics = installLockScreenLyrics(
+    outputChanges: output,
+    carAudioActive: () => output.value?.type == 'car',
+  );
 
   // The few things the first screen can't be drawn without, started together
   // rather than one after another. Nothing here touches the network or scans
@@ -78,6 +117,11 @@ Future<void> main() async {
     ),
   ).wait;
 
+  await settleFirstLook(preferences);
+  appLanguage = resolveLanguage(
+    preferences.getString(languageOption.key) ?? systemLanguage,
+  );
+
   // These two live for the whole process, not just while the UI is showing,
   // so listening history and the saved session stay correct in the background.
   final repository = LibraryRepository(database);
@@ -87,6 +131,8 @@ Future<void> main() async {
     handler: audioHandler,
   );
   final onlinePlays = OnlinePlays(preferences);
+  unawaited(TrackArtworkFolder.instance.initialize());
+  unawaited(repository.adoptOnlinePlays(onlinePlays.value));
   final recorder = PlayHistoryRecorder(
     repository: repository,
     mediaItems: audioHandler.mediaItem,
@@ -98,6 +144,7 @@ Future<void> main() async {
         preferences.getBool(SettingsController.recordListeningKey) ?? true,
     onOnlinePlay: onlinePlays.add,
   );
+  audioHandler.taskRemovalIgnored = AppIconService.taskRemovalFromIconChange;
   audioHandler.stopWhenCleared = () =>
       preferences.getBool(SettingsController.stopWhenClearedKey) ?? false;
   final analysis = AudioAnalysisService(
@@ -112,7 +159,16 @@ Future<void> main() async {
   );
   unawaited(audioHandler.applySongTempos(SongTempos.load(preferences)));
   unawaited(audioHandler.applySongGains(SongGains.load(preferences)));
+  audioHandler.shuffleLibrary = () async => audioHandler.playTracks(
+    await repository.tracks()
+      ..shuffle(),
+  );
+  if (FineVolume.load(preferences) case final percent?) {
+    unawaited(audioHandler.setFineVolume(percent / 100));
+  }
   unawaited(audioHandler.applyOptions(PlaybackOptions.load(preferences)));
+  followMusicWithHaptics(audioHandler, analysis);
+  final scrobbling = Scrobbling()..follow(audioHandler);
   final learning = AutoplayLearning(
     handler: audioHandler,
     repository: repository,
@@ -140,22 +196,34 @@ Future<void> main() async {
     reload: false,
   );
 
+  customFontFamily = await CustomFont.restore(
+    preferences.getString(SettingsController.customFontKey) ?? '',
+  );
   final AppPaths paths = (
     artworkDir: p.join(cacheDir.path, 'artwork'),
     musicDir: documentsDir.path,
     coverDir: p.join(supportDir.path, 'covers'),
   );
+  final wallpaperColors = await readWallpaperColors();
   await SongFiles.recover(paths);
+  startFrameBoost();
+  LyricsOutputWatcher.instance.start();
   runApp(
     ProviderScope(
       overrides: [
         libraryRepositoryProvider.overrideWithValue(repository),
         sharedPreferencesProvider.overrideWithValue(preferences),
+        wallpaperColorsProvider.overrideWith(
+          () => WallpaperColorsController(wallpaperColors),
+        ),
         audioHandlerProvider.overrideWithValue(audioHandler),
         playHistoryRecorderProvider.overrideWithValue(recorder),
         onlinePlaysProvider.overrideWithValue(onlinePlays),
         autoplayLearningProvider.overrideWithValue(learning),
+        scrobblingProvider.overrideWithValue(scrobbling),
         appPathsProvider.overrideWithValue(paths),
+        openingShownProvider.overrideWithValue(openingShown),
+        lockScreenLyricsProvider.overrideWithValue(lockScreenLyrics),
         ...deviceProfileOverrides,
       ],
       child: const NocTuneApp(),

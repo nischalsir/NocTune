@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../core/format.dart';
+import '../../core/kept_options.dart';
+import '../../core/theme/app_look.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/cover_surface.dart';
 import '../../core/widgets/first_entrance.dart';
@@ -14,21 +17,35 @@ import '../../data/repositories/library_repository.dart';
 import '../../third_party/mornye/action_button.dart';
 import '../../third_party/mornye/collection_artwork.dart';
 import '../../third_party/mornye/glass_press.dart';
+import '../../third_party/mornye/material/app_sliver_header.dart';
+import '../../third_party/mornye/material/collection_hero.dart';
+import '../../third_party/mornye/material/cover_collage.dart';
+import '../../third_party/mornye/material/hero_buttons.dart';
+import '../../third_party/mornye/material/look_icon.dart';
+import '../../third_party/mornye/material/result_rows.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
+import '../../third_party/mornye/material/track_card.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../../third_party/mornye/smart_playlist.dart';
 import '../../third_party/spotiflac/mornye_chrome.dart';
 import '../../third_party/spotiflac/mornye_theme.dart';
 import '../home/home_pins.dart';
 import '../home/home_shelves.dart' show homeInset;
+import 'artist_portraits.dart';
+import 'artwork_finder.dart';
 import 'collection_actions.dart';
 import 'collection_related.dart';
 import 'cover_viewer.dart';
 import 'covers.dart';
 import 'groups_page.dart';
+import 'library_options.dart';
 import 'library_page.dart';
 import 'library_selection.dart';
 import 'library_tiles.dart';
 import 'library_view.dart';
+import 'material_collection_page.dart';
+import 'material_library_cells.dart';
+import 'material_library_screen.dart' show LibraryAlbumGrid;
 import 'playlist_dialogs.dart';
 import 'reorder_page.dart';
 import 'share.dart';
@@ -57,10 +74,11 @@ class _CollectionPage extends ConsumerStatefulWidget {
     this.numbered = false,
     this.albums = false,
     this.onAdd,
-    this.menuTooltip = 'Options',
+    this.menuTooltip,
     this.menu,
     this.tinted = false,
     this.mix = false,
+    this.standInCover = false,
     this.subtitle,
     this.note,
     this.end,
@@ -97,7 +115,7 @@ class _CollectionPage extends ConsumerStatefulWidget {
   /// What the button after Play does; adds the songs to a playlist when
   /// null.
   final VoidCallback? onAdd;
-  final String menuTooltip;
+  final String? menuTooltip;
 
   /// What the page's menu offers after what every collection has.
   final List<List<LibraryAction>> Function(BuildContext button)? menu;
@@ -107,6 +125,10 @@ class _CollectionPage extends ConsumerStatefulWidget {
 
   /// Fills the top of the page with the covers of the songs.
   final bool mix;
+
+  /// Whether [cover] is only that of one of the songs, in place of which the
+  /// Material look shows several of them.
+  final bool standInCover;
 
   /// Plain lines under the name, and under the details.
   final String? subtitle;
@@ -122,7 +144,21 @@ class _CollectionPage extends ConsumerStatefulWidget {
 class _CollectionPageState extends ConsumerState<_CollectionPage> {
   final _selection = LibrarySelection();
   final _page = GlobalKey<LibraryPageState>();
+  final _materialPage = GlobalKey<MaterialCollectionPageState>();
   String _query = '';
+
+  /// The song that leads the covers at the top in the Material look: the last
+  /// one of the page that played while it was open.
+  Track? _lead;
+
+  /// Whether the songs came after the page, which had opened with one cover.
+  bool _loadedLate = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadedLate = !widget.tracks.hasValue;
+  }
 
   @override
   void dispose() {
@@ -133,7 +169,7 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
   Future<void> _sort(BuildContext button, CollectionSort sort) async {
     final chosen = await showSettingsChoices<CollectionSort>(
       button,
-      title: 'Sort songs',
+      title: tr('Sort songs'),
       selected: sort,
       choices: [
         for (final sort in widget.sorts)
@@ -171,7 +207,10 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
               ].any((text) => text.toLowerCase().contains(_query)))
                 track,
           ];
-    final showAlbums = widget.albums && !artistSongs && _query.isEmpty;
+    // The Material look shows an artist's albums over their songs.
+    final material = context.isMaterialLook;
+    final showAlbums =
+        !material && widget.albums && !artistSongs && _query.isEmpty;
 
     void menu(BuildContext button) => showLibraryMenu(
       button,
@@ -179,38 +218,40 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
         if (all.isNotEmpty) ...[
           [
             libraryAction(
-              CupertinoIcons.text_insert,
-              'Play next',
+              CupertinoIcons.music_note_list,
+              tr('Play next'),
               () => playCollectionNext(context, ref, all),
             ),
             libraryAction(
-              CupertinoIcons.text_append,
-              'Add to queue',
+              CupertinoIcons.text_badge_plus,
+              tr('Add to queue'),
               () => queueCollection(context, ref, all),
             ),
             libraryAction(
               CupertinoIcons.text_badge_plus,
-              'Add to playlist…',
+              tr('Add to playlist…'),
               () => showAddTracksToPlaylist(button, ref, all),
             ),
           ],
           [
-            if (widget.numbered && all.length > 1)
+            if ((widget.numbered || material) && all.length > 1)
               libraryAction(
                 CupertinoIcons.search,
-                'Find a song',
-                () => _page.currentState?.search(),
+                tr('Find a song'),
+                () => material
+                    ? _materialPage.currentState?.search()
+                    : _page.currentState?.search(),
               ),
             if (!showAlbums)
               libraryAction(
-                CupertinoIcons.checkmark_circle,
-                'Select songs',
+                CupertinoIcons.list_bullet,
+                tr('Select songs'),
                 _selection.start,
               ),
             if (widget.sortKey != null)
               libraryAction(
                 CupertinoIcons.arrow_up_arrow_down,
-                'Sort by',
+                tr('Sort by'),
                 () => _sort(button, sort),
                 detail: sort!.label,
               ),
@@ -219,6 +260,8 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
         ...?widget.menu?.call(button),
       ],
     );
+
+    if (material) return _material(all, tracks, menu);
 
     final header = _Header(
       page: widget,
@@ -243,7 +286,9 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
               : coverSize + 62,
           artwork: widget.mix ? header : null,
           key: _page,
-          searchHint: all.length < 2 ? null : 'Find in ${widget.title}',
+          searchHint: all.length < 2
+              ? null
+              : tr('Find in {widget}', {'widget': widget.title}),
           // An album has the button that shares it there.
           searchButton: !widget.numbered,
           onSearch: (query) => setState(() => _query = query.toLowerCase()),
@@ -251,14 +296,14 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
             if (widget.numbered && all.isNotEmpty)
               (
                 icon: CupertinoIcons.share,
-                label: 'Share',
+                label: tr('Share'),
                 onPressed: (button) =>
                     sharePlaylist(button, name: widget.title, tracks: all),
               ),
             if (all.isNotEmpty || widget.menu != null)
               (
                 icon: CupertinoIcons.ellipsis,
-                label: widget.menuTooltip,
+                label: widget.menuTooltip ?? tr('Options'),
                 onPressed: menu,
               ),
           ],
@@ -275,7 +320,7 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
                     16,
                   ),
                   child: MornyeSegmentedControl(
-                    labels: const ['Albums', 'Songs'],
+                    labels: [tr('Albums'), tr('Songs')],
                     selectedIndex: artistSongs ? 1 : 0,
                     onChanged: (index) => ref
                         .read(libraryViewProvider.notifier)
@@ -288,11 +333,11 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
             ...librarySlivers(widget.tracks, (_) {
               if (all.isEmpty) return [widget.empty];
               if (tracks.isEmpty) {
-                return const [
+                return [
                   LibraryEmpty(
                     icon: CupertinoIcons.search,
-                    title: 'No matches',
-                    message: 'No song here matches.',
+                    title: tr('No matches'),
+                    message: tr('No song here matches.'),
                   ),
                 ];
               }
@@ -309,6 +354,281 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
     return widget.tinted
         ? CoverSurface(cover: widget.cover ?? _coverOf(all), child: page)
         : page;
+  }
+
+  Widget _material(
+    List<Track> all,
+    List<Track> tracks,
+    ValueChanged<BuildContext> menu,
+  ) {
+    final page = widget;
+    final loaded = page.tracks.hasValue;
+    final ids = {for (final track in all) track.id};
+    final playing = ref.watch(
+      currentTrackIdProvider.select((id) => ids.contains(id) ? id : null),
+    );
+    if (playing != null) {
+      _lead = all.firstWhere((track) => track.id == playing);
+    } else if (!ids.contains(_lead?.id)) {
+      _lead = null;
+    }
+    final cover = page.cover ?? _coverOf(all);
+    final picks =
+        page.cover != null && !page.standInCover ||
+            page.numbered ||
+            page.roundCover
+        ? const <CollagePick>[]
+        : collagePicks(all.map(collagePickOf));
+    final collage = picks.length >= CoverCollage.fewest;
+    final length = all.fold(
+      Duration.zero,
+      (total, track) => total + track.duration,
+    );
+    final artist = page.artist;
+    void openArtist() => ref.read(openGroupProvider.notifier).open((
+      group: TrackGroup.artist,
+      name: artist!,
+      artPath: null,
+    ));
+    Widget picture(BuildContext _) => CoverViewerTap(
+      cover: cover,
+      songFile: all
+          .where(
+            (track) =>
+                track.artPath != null &&
+                (page.cover == null || track.artPath == page.cover),
+          )
+          .firstOrNull
+          ?.uri,
+      title: page.title,
+      artist: artist,
+      radius: 0,
+      child: LibraryPicture(
+        cover,
+        icon: page.roundCover
+            ? CupertinoIcons.person
+            : CupertinoIcons.music_note,
+      ),
+    );
+    final albums = !page.albums || _query.isNotEmpty
+        ? const <TrackGroupSummary>[]
+        : _albumsOf(ref, all);
+    final subtitle = artist ?? page.subtitle;
+
+    return SongSelectionHost(
+      selection: _selection,
+      tracks: tracks,
+      playlistId: page.playlistId,
+      child: EntranceScope(
+        id: 'collection-${page.playlistId ?? page.title}',
+        child: ListenableBuilder(
+          listenable: _selection,
+          builder: (context, _) => MaterialCollectionPage(
+            key: _materialPage,
+            title: page.title,
+            kind: page.roundCover
+                ? HeroPictureKind.portrait
+                : collage
+                ? HeroPictureKind.collage
+                : HeroPictureKind.cover,
+            tint: collage ? _lead?.artPath ?? cover : cover,
+            picture: (context, side) => collage
+                ? CollageArrival(
+                    before: _loadedLate ? picture : null,
+                    child: CollectionCollage(
+                      picks: picks,
+                      lead: switch (_lead) {
+                        final lead? => collagePickOf(lead),
+                        null => null,
+                      },
+                      size: side,
+                    ),
+                  )
+                : picture(context),
+            portrait: artist == null
+                ? null
+                : HeroArtistPortrait(artist: artist, onTap: openArtist),
+            subtitle: subtitle == null
+                ? null
+                : CollectionCredit(
+                    subtitle,
+                    onTap: artist == null ? null : openArtist,
+                  ),
+            meta: !loaded
+                ? null
+                : CollectionMeta(
+                    [
+                      if (page.year case final year?) '$year',
+                      if (albums.isNotEmpty) albumCount(albums.length),
+                      if (all.isNotEmpty) songCount(all.length),
+                      if (length > Duration.zero) formatLongDuration(length),
+                      ?page.note,
+                    ],
+                    qualities: !page.numbered
+                        ? const {}
+                        : collectionQualities(
+                            all,
+                            ref.watch(
+                              keptOptionsProvider.select(
+                                (options) => options.named(
+                                  LibraryOptions.quality,
+                                  QualityLabel.values,
+                                ),
+                              ),
+                            ),
+                          ),
+                  ),
+            actions: all.isEmpty
+                ? null
+                : CollectionPlayActions(
+                    isCurrent: (ref) =>
+                        ref.watch(currentTrackIdProvider.select(ids.contains)),
+                    onPlay: () => playCollection(ref, all),
+                    onShuffle: () => playCollection(ref, all, shuffled: true),
+                    more: [
+                      HeroRowButton(
+                        icon: page.onAdd == null
+                            ? Icons.playlist_add
+                            : Icons.add,
+                        label: page.onAdd == null
+                            ? tr('Add to playlist')
+                            : tr('Add songs'),
+                        onPressed:
+                            page.onAdd ??
+                            () => showAddTracksToPlaylist(context, ref, all),
+                      ),
+                    ],
+                  ),
+            barActions: all.isEmpty && page.menu == null
+                ? null
+                : [
+                    CollectionBar(
+                      children: [
+                        if (all.isNotEmpty)
+                          CollectionBarButton(
+                            icon: Icons.ios_share,
+                            label: tr('Share'),
+                            onPressed: (button) => sharePlaylist(
+                              button,
+                              name: page.title,
+                              tracks: all,
+                            ),
+                          ),
+                        CollectionBarButton(
+                          icon: Icons.more_horiz,
+                          label: page.menuTooltip ?? tr('Options'),
+                          onPressed: menu,
+                        ),
+                      ],
+                    ),
+                  ],
+            findHint: tr('Find in {widget}', {'widget': page.title}),
+            onFind: (query) => setState(() => _query = query.toLowerCase()),
+            slivers: [
+              if (page.tracks.isLoading && !loaded)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.only(top: 12),
+                    child: SongRowsSkeleton(count: 8),
+                  ),
+                )
+              else
+                ...librarySlivers(page.tracks, (_) {
+                  if (all.isEmpty) return [page.empty];
+                  if (tracks.isEmpty) {
+                    return [
+                      LibraryEmpty(
+                        icon: CupertinoIcons.search,
+                        title: tr('No matches'),
+                        message: tr('No song here matches.'),
+                      ),
+                    ];
+                  }
+                  return [
+                    if (albums.isNotEmpty) ...[
+                      SliverToBoxAdapter(
+                        child: CollectionSectionTitle(
+                          tr('Albums'),
+                          // A few are all in view already.
+                          onShowAll: albums.length > 3 && !_selection.active
+                              ? () => Navigator.of(context).push(
+                                  SteadyPageRoute<void>(
+                                    builder: (_) => _ArtistAlbumsPage(
+                                      artist: page.title,
+                                      albums: albums,
+                                    ),
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: ArtistAlbumStrip(
+                            enabled: !_selection.active,
+                            albums: albums,
+                          ),
+                        ),
+                      ),
+                      SliverToBoxAdapter(
+                        child: CollectionSectionTitle(tr('Songs')),
+                      ),
+                    ],
+                    _materialSongs(tracks),
+                    if (_query.isEmpty) ...?page.end?.call(all),
+                  ];
+                }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// One list for the whole page, whose rows join to a run for each disc.
+  Widget _materialSongs(List<Track> tracks) {
+    final songs = LibrarySongs(
+      ref,
+      tracks,
+      _selection,
+      playlistId: widget.playlistId,
+    );
+    int discAt(int index) => tracks[index].discNumber ?? 1;
+    final grouped =
+        widget.numbered &&
+        {for (final track in tracks) track.discNumber ?? 1}.length > 1;
+    return SliverPadding(
+      padding: EdgeInsets.only(top: grouped || _query.isNotEmpty ? 0 : 12),
+      sliver: SliverList.builder(
+        itemCount: tracks.length,
+        itemBuilder: (context, index) {
+          final first =
+              index == 0 || grouped && discAt(index - 1) != discAt(index);
+          final row = TrackCardSegment(
+            first: first,
+            last:
+                index == tracks.length - 1 ||
+                grouped && discAt(index + 1) != discAt(index),
+            child: EntranceItem(
+              index: index,
+              child: LibrarySongRow(
+                songs: songs,
+                index: index,
+                numbered: widget.numbered,
+                albumArtist: widget.artist,
+              ),
+            ),
+          );
+          return !grouped || !first
+              ? row
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [DiscSeparator(discAt(index)), row],
+                );
+        },
+      ),
+    );
   }
 
   List<Widget> _songs(List<Track> tracks) {
@@ -329,7 +649,9 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
       for (final disc in discs)
         SliverMainAxisGroup(
           slivers: [
-            PinnedHeaderSliver(child: LibraryHeading('Disc $disc')),
+            PinnedHeaderSliver(
+              child: LibraryHeading(tr('Disc {disc}', {'disc': disc})),
+            ),
             () {
               final some = [
                 for (final track in tracks)
@@ -348,6 +670,38 @@ class _CollectionPageState extends ConsumerState<_CollectionPage> {
 String? _coverOf(List<Track> tracks) =>
     tracks.map((track) => track.artPath).nonNulls.firstOrNull;
 
+/// The albums [tracks] are from, newest first.
+List<TrackGroupSummary> _albumsOf(WidgetRef ref, List<Track> tracks) {
+  final names = {for (final track in tracks) track.album};
+  return AlbumSort.yearDown.apply([
+    for (final album
+        in ref.watch(trackGroupsProvider(TrackGroup.album)).value ??
+            const <TrackGroupSummary>[])
+      if (names.contains(album.name)) album,
+  ]);
+}
+
+/// All the albums of an artist as covers, in the Material look.
+class _ArtistAlbumsPage extends StatelessWidget {
+  const _ArtistAlbumsPage({required this.artist, required this.albums});
+
+  final String artist;
+  final List<TrackGroupSummary> albums;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: CustomScrollView(
+      slivers: [
+        AppSliverHeader.page(title: artist),
+        LibraryAlbumGrid(albums: albums),
+        SliverToBoxAdapter(
+          child: SizedBox(height: 32 + MediaQuery.paddingOf(context).bottom),
+        ),
+      ],
+    ),
+  );
+}
+
 /// The albums the songs of an artist are from, and the songs of theirs that
 /// name none.
 class _AlbumsOf extends ConsumerWidget {
@@ -357,18 +711,14 @@ class _AlbumsOf extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final names = {for (final track in tracks) track.album};
-    final albums = AlbumSort.yearDown.apply([
-      for (final album
-          in ref.watch(trackGroupsProvider(TrackGroup.album)).value ??
-              const <TrackGroupSummary>[])
-        if (names.contains(album.name)) album,
-    ]);
+    final albums = _albumsOf(ref, tracks);
     if (albums.isEmpty) {
-      return const LibraryEmpty(
+      return LibraryEmpty(
         icon: CupertinoIcons.square_stack,
-        title: 'No albums',
-        message: 'None of these songs has an album tag. They are under Songs.',
+        title: tr('No albums'),
+        message: tr(
+          'None of these songs has an album tag. They are under Songs.',
+        ),
       );
     }
     return CoverGrid(
@@ -451,7 +801,7 @@ class _Header extends ConsumerWidget {
         icon: page.onAdd == null
             ? CupertinoIcons.text_badge_plus
             : CupertinoIcons.add,
-        label: page.onAdd == null ? 'Add to playlist' : 'Add songs',
+        label: page.onAdd == null ? tr('Add to playlist') : tr('Add songs'),
         onPressed: onAdd,
       ),
     );
@@ -595,12 +945,12 @@ class CollectionHeader extends StatelessWidget {
                   [
                     CollectionRoundButton(
                       icon: CupertinoIcons.shuffle,
-                      label: 'Shuffle',
+                      label: tr('Shuffle'),
                       onPressed: onShuffle,
                     ),
                     CollectionPill(
                       icon: CupertinoIcons.play_fill,
-                      label: 'Play',
+                      label: tr('Play'),
                       onPressed: onPlay,
                     ),
                     ?end,
@@ -691,7 +1041,7 @@ class CollectionRoundButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(24),
           color: MornyeTheme.controlFill(context),
           onPressed: onPressed,
-          child: Icon(
+          child: LookIcon(
             icon,
             size: 20,
             color: Theme.of(context).colorScheme.primary,
@@ -702,10 +1052,10 @@ class CollectionRoundButton extends StatelessWidget {
   );
 }
 
-const _gone = LibraryEmpty(
+LibraryEmpty get _gone => LibraryEmpty(
   icon: CupertinoIcons.music_note,
-  title: 'Nothing here any more',
-  message: 'These songs are no longer in your library.',
+  title: tr('Nothing here any more'),
+  message: tr('These songs are no longer in your library.'),
 );
 
 /// The tracks of one album, artist, genre or folder.
@@ -732,8 +1082,11 @@ class GroupScreen extends ConsumerWidget {
     return _CollectionPage(
       title: groupTitle(group, name),
       tracks: tracks,
-      cover: artPath,
+      cover: group == TrackGroup.artist
+          ? ref.watch(artistPortraitProvider(name)).value?.uri ?? artPath
+          : artPath,
       roundCover: group == TrackGroup.artist,
+      standInCover: group == TrackGroup.genre || group == TrackGroup.folder,
       artist: album ? first?.albumArtist ?? first?.artist : null,
       year: album ? first?.year : null,
       numbered: album,
@@ -771,6 +1124,16 @@ class GroupScreen extends ConsumerWidget {
                     artPath: artPath ?? first.artPath,
                   ),
                 ),
+                if (group == TrackGroup.artist)
+                  ...artistPictureActions(button, ref, name),
+                if (album && tracks.value!.any(ArtworkFinder.isFound))
+                  libraryAction(
+                    CupertinoIcons.clear_circled,
+                    tr('Remove found cover'),
+                    () => ref
+                        .read(artworkFinderProvider.notifier)
+                        .remove(tracks.value!),
+                  ),
               ],
             ],
     );
@@ -804,8 +1167,9 @@ class MixScreen extends ConsumerWidget {
     cover: artPath,
     tinted: true,
     mix: true,
+    standInCover: true,
     subtitle: subtitle,
-    note: 'Made from your Library, updated daily',
+    note: tr('Made from your Library, updated daily'),
   );
 }
 
@@ -823,7 +1187,7 @@ class FavouritesScreen extends ConsumerWidget {
     }
 
     return _CollectionPage(
-      title: 'Favourites',
+      title: tr('Favourites'),
       cover: cover,
       tracks: ref.watch(favoritesProvider),
       sortKey: 'favourites',
@@ -831,23 +1195,23 @@ class FavouritesScreen extends ConsumerWidget {
         for (final sort in CollectionSort.values)
           if (sort != CollectionSort.custom) sort,
       ],
-      empty: const LibraryEmpty(
+      empty: LibraryEmpty(
         icon: CupertinoIcons.heart,
-        title: 'No favourites yet',
-        message: 'Tap the heart on a song you love to keep it here.',
+        title: tr('No favourites yet'),
+        message: tr('Tap the heart on a song you love to keep it here.'),
       ),
-      menuTooltip: 'Favourites options',
+      menuTooltip: tr('Favourites options'),
       menu: (button) => [
         [
           homePinAction(button, ref, HomePin.favourites),
-          libraryAction(CupertinoIcons.photo, 'Change cover', () async {
+          libraryAction(CupertinoIcons.photo, tr('Change cover'), () async {
             final picked = await ref.read(coverStoreProvider).pick();
             if (picked != null) await setCover(picked);
           }),
           if (cover != null)
             libraryAction(
               CupertinoIcons.clear_circled,
-              'Remove cover',
+              tr('Remove cover'),
               () => setCover(null),
             ),
         ],
@@ -881,16 +1245,16 @@ class SmartPlaylistScreen extends ConsumerWidget {
       ],
       empty: LibraryEmpty(
         icon: CupertinoIcons.wand_stars,
-        title: 'No songs match yet',
-        message: 'Songs show up here as soon as they fit the rules.',
+        title: tr('No songs match yet'),
+        message: tr('Songs show up here as soon as they fit the rules.'),
         action: PillButton(
           icon: CupertinoIcons.slider_horizontal_3,
-          label: 'Edit rules',
+          label: tr('Edit rules'),
           filled: true,
           onTap: () => openSmartPlaylistEditor(context, playlist: current),
         ),
       ),
-      menuTooltip: 'Playlist options',
+      menuTooltip: tr('Playlist options'),
       menu: (_) => smartPlaylistActions(
         context,
         ref,
@@ -927,7 +1291,7 @@ class PlaylistScreen extends ConsumerWidget {
 
     // From the order they were put in, however they are listed now.
     void editOrder() => Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      SteadyPageRoute<void>(
         builder: (_) => ReorderPage(
           items: [
             for (final track in tracks.value!)
@@ -960,23 +1324,23 @@ class PlaylistScreen extends ConsumerWidget {
       onAdd: addSongs,
       empty: LibraryEmpty(
         icon: CupertinoIcons.music_note_list,
-        title: 'This playlist is empty',
-        message: 'Pick the songs that belong in it.',
+        title: tr('This playlist is empty'),
+        message: tr('Pick the songs that belong in it.'),
         action: PillButton(
           icon: CupertinoIcons.add,
-          label: 'Add songs',
+          label: tr('Add songs'),
           filled: true,
           onTap: addSongs,
         ),
       ),
-      menuTooltip: 'Playlist options',
+      menuTooltip: tr('Playlist options'),
       menu: (button) => [
         [
-          libraryAction(CupertinoIcons.add, 'Add songs', addSongs),
+          libraryAction(CupertinoIcons.add, tr('Add songs'), addSongs),
           if ((tracks.value?.length ?? 0) > 1)
             libraryAction(
               CupertinoIcons.line_horizontal_3,
-              'Edit order',
+              tr('Edit order'),
               editOrder,
             ),
         ],

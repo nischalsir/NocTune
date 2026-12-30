@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/mornye_text_theme.dart';
 import '../../core/theme/noc_palette.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/noc_backdrop.dart';
 import '../../third_party/mornye/fast_scroller.dart';
@@ -140,7 +141,7 @@ class LibraryPageState extends State<LibraryPage> {
       if (widget.searchHint != null && (widget.searchButton || _searching))
         (
           icon: _searching ? CupertinoIcons.xmark : CupertinoIcons.search,
-          label: _searching ? 'Close search' : 'Search',
+          label: _searching ? tr('Close search') : tr('Search'),
           onPressed: (_) => search(),
         ),
       ...widget.actions,
@@ -232,7 +233,7 @@ class LibraryPageState extends State<LibraryPage> {
             middleSpacing: 12,
             leading: HomeRoundButton(
               CupertinoIcons.back,
-              label: 'Back',
+              label: tr('Back'),
               onTap: () => Navigator.of(context).maybePop(),
               blurBackdrop: true,
             ),
@@ -326,11 +327,14 @@ List<Widget> librarySlivers<T>(
       child: Center(child: CircularProgressIndicator()),
     ),
   ],
-  error: (error, _) => [
+  error: (_, _) => [
     LibraryEmpty(
       icon: CupertinoIcons.exclamationmark_circle,
-      title: "Couldn't load your library",
-      message: '$error',
+      title: tr("Couldn't load your library"),
+      message: tr(
+        'Something went wrong while reading it. Close the app and open '
+        'it again.',
+      ),
     ),
   ],
 );

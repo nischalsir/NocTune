@@ -3,7 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See LICENSE and COPYING in the folder above. Changed for NocTune:
-// only the glass look, in English.
+// only its imports and its texts.
 
 import 'dart:math' as math;
 
@@ -149,11 +149,14 @@ abstract class RewindPage {
   /// The cover whose colours lie behind the page in Mornye.
   String? get picture => rewind.summary.tracks.firstOrNull?.track.artwork;
 
-  Color get page => _dim(color);
-  Color get ink => const Color(0xFFFFFFFF);
+  Color get page => stage.mornye ? _dim(color) : color;
+  Color get ink => stage.mornye ? const Color(0xFFFFFFFF) : onColor;
 
   /// The ink of the row over the page.
   Color get rowInk => ink;
+
+  /// Colours that run ahead of the page as it comes in.
+  List<Color> get edges => const [];
 
   /// How long the page stays, and when all of it has come.
   double get seconds => 6.5;

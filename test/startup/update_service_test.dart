@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -173,6 +175,34 @@ void main() {
       });
     });
 
+    test('takes the file for this phone, or none from elsewhere', () {
+      String release(String host) => jsonEncode({
+        'tag_name': 'v2.0.0',
+        'html_url': 'https://github.com/nischalsir/NocTune/releases/v2.0.0',
+        'assets': [
+          for (final kind in ['arm64-v8a', 'universal'])
+            {
+              'name': 'NocTune-v2.0.0-$kind.apk',
+              'size': 12,
+              'digest': 'sha256:abc',
+              'browser_download_url': 'https://$host/$kind.apk',
+            },
+        ],
+      });
+
+      // Tests run on a computer, which only the file for all fits.
+      final apk = ReleaseInfo.fromManifest(
+        release('github.com'),
+        isIos: false,
+      ).apk!;
+      expect(apk.url.path, '/universal.apk');
+      expect((apk.size, apk.sha256), (12, 'abc'));
+      expect(
+        ReleaseInfo.fromManifest(release('evil.example'), isIos: false).apk,
+        isNull,
+      );
+    });
+
     group('GitHub release list', () {
       test('reads the newest stable release and lists the published ones', () {
         final info = ReleaseInfo.fromManifest(
@@ -186,10 +216,22 @@ void main() {
 
         expect(info.version, const AppVersion(1, 3, 0));
         expect(info.notes, ['Notes for v1.3.0']);
-        expect(info.published, const [
+        expect(info.history.map((past) => past.version), const [
           AppVersion(1, 3, 0),
           AppVersion(1, 2, 0),
         ]);
+      });
+
+      test('offers a pre-release only in the preview channel', () {
+        final info = ReleaseInfo.fromManifest(
+          _gitHubList([
+            _gitHubRelease('v1.4.0', prerelease: true),
+            _gitHubRelease('v1.3.0'),
+          ]),
+          isIos: false,
+          previews: true,
+        );
+        expect(info.version, const AppVersion(1, 4, 0));
       });
 
       test('rejects a list with no stable release', () {

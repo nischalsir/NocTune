@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NocTune's mark, as tool/generate_app_icon.dart draws it, its moon 96 dp
+     high in the middle of a splash screen icon. The bars are drawn longer
+     than they show, for opening_mark_playing to trim.
+     From Mornye (android/app/src/main/res/drawable/opening_mark.xml),
+     Copyright 2026 zarzet, LGPL-3.0-only; see lib/third_party/mornye. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <group
+        android:scaleX="1.33333"
+        android:scaleY="1.33333"
+        android:translateX="77.33333"
+        android:translateY="77.33333">
+        <path
+            android:fillColor="?attr/openingMoon"
+            android:pathData="M44.72872,15.02245 A36,36 0 1 0 78.20269,67.09307 A31,31 0 1 1 44.72872,15.02245 Z" />
+        <path
+            android:name="left"
+            android:pathData="M54,29.6 L54,64.4"
+            android:strokeWidth="7.2"
+            android:strokeColor="?attr/openingBars"
+            android:strokeLineCap="round"
+            android:trimPathEnd="0.71264"
+            android:trimPathStart="0.28736" />
+        <path
+            android:name="middle"
+            android:pathData="M65,19.6 L65,70.4"
+            android:strokeWidth="7.2"
+            android:strokeColor="?attr/openingBars"
+            android:strokeLineCap="round"
+            android:trimPathEnd="0.80315"
+            android:trimPathStart="0.19685" />
+        <path
+            android:name="right"
+            android:pathData="M76,31.6 L76,62.4"
+            android:strokeWidth="7.2"
+            android:strokeColor="?attr/openingBars"
+            android:strokeLineCap="round"
+            android:trimPathEnd="0.67532"
+            android:trimPathStart="0.32468" />
+    </group>
+</vector>

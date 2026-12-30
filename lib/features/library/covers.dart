@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +31,16 @@ class CoverStore {
     );
     await FilePicker.clearTemporaryFiles();
     return copy.path;
+  }
+
+  /// Keeps [bytes] as a cover, and returns its path.
+  Future<String> keep(Uint8List bytes) async {
+    Directory(_directory).createSync(recursive: true);
+    final file = File(
+      p.join(_directory, '${DateTime.now().microsecondsSinceEpoch}.img'),
+    );
+    await file.writeAsBytes(bytes);
+    return file.path;
   }
 
   /// Deletes a cover that is no longer used. Only ever a file of this store.

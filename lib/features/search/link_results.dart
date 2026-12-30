@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/tr.dart';
 import '../../third_party/mornye/search_rows.dart';
 import '../extensions/extension_actions.dart';
 import '../extensions/extension_controller.dart';
@@ -37,14 +38,14 @@ class LinkResults extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final opened = ref.watch(_openedLinkProvider(link));
     if (opened.isLoading) {
-      return const SliverToBoxAdapter(
-        child: MornyeSearchSkeleton(label: 'Opening the link…'),
+      return SliverToBoxAdapter(
+        child: MornyeSearchSkeleton(label: tr('Opening the link…')),
       );
     }
     if (opened.hasError) {
       return SliverToBoxAdapter(
         child: MornyeSearchError(
-          title: "Couldn't open the link",
+          title: tr("Couldn't open the link"),
           message: extensionError(opened.error!),
           onRetry: () => ref.invalidate(_openedLinkProvider(link)),
         ),
@@ -52,12 +53,13 @@ class LinkResults extends ConsumerWidget {
     }
     final found = opened.value;
     if (found == null) {
-      return const MornyeSearchMessage(
+      return MornyeSearchMessage(
         icon: CupertinoIcons.link,
-        title: 'Nothing found',
-        message:
-            'No extension could open this link. Check that the one for it is '
-            'installed and on.',
+        title: tr('Nothing found'),
+        message: tr(
+          'No extension could open this link. Check that the one for it is '
+          'installed and on.',
+        ),
       );
     }
     final songs = [
@@ -72,7 +74,7 @@ class LinkResults extends ConsumerWidget {
       slivers: [
         SliverToBoxAdapter(
           child: MornyeResultHeading(
-            found.name.isEmpty ? 'From the link' : found.name,
+            found.name.isEmpty ? tr('From the link') : found.name,
           ),
         ),
         if (collections.isNotEmpty)

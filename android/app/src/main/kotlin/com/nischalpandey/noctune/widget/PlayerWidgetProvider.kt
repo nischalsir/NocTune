@@ -8,7 +8,7 @@
 
 package com.nischalpandey.noctune.widget
 
-import com.nischalpandey.noctune.MainActivity
+import com.nischalpandey.noctune.NocTuneActivity
 import com.nischalpandey.noctune.R
 import android.app.ActivityOptions
 import android.app.PendingIntent
@@ -37,6 +37,7 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.graphics.ColorUtils
+import com.nischalpandey.noctune.words
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
@@ -278,7 +279,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
 
         fun launchIntent(context: Context, command: String): PendingIntent = PendingIntent.getActivity(
             context, 8100 + command.hashCode(),
-            Intent(context, MainActivity::class.java).apply {
+            Intent(context, NocTuneActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(COMMAND, command)
             },
@@ -432,10 +433,10 @@ class PlayerWidgetProvider : AppWidgetProvider() {
         }
 
         internal fun setText(context: Context, views: RemoteViews, state: JSONObject) {
-            views.setTextViewText(R.id.player_widget_title, state.optString("title").ifEmpty { context.getString(R.string.player_widget_name) })
+            views.setTextViewText(R.id.player_widget_title, state.optString("title").ifEmpty { context.words(R.string.player_widget_name) })
             views.setTextViewText(
                 R.id.player_widget_artist,
-                if (state.optBoolean("canPlay")) state.optString("artist") else context.getString(R.string.player_widget_empty),
+                if (state.optBoolean("canPlay")) state.optString("artist") else context.words(R.string.player_widget_empty),
             )
         }
 
@@ -629,7 +630,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             val next = listOf(state.optString("nextTitle"), state.optString("nextArtist"))
                 .filter { it.isNotEmpty() }.joinToString(" · ")
             views.setViewVisibility(R.id.player_widget_up_next, if (active && next.isNotEmpty()) View.VISIBLE else View.GONE)
-            views.setTextViewText(R.id.player_widget_up_next, context.getString(R.string.player_widget_up_next, next))
+            views.setTextViewText(R.id.player_widget_up_next, context.words(R.string.player_widget_up_next, next))
             views.setTextColor(R.id.player_widget_up_next, colors.onContainerVariant)
         }
 

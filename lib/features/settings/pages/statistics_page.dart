@@ -8,20 +8,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/format.dart';
+import '../../../core/theme/app_look.dart';
+import '../../../core/tr.dart';
 import '../../../core/widgets/artwork.dart';
 import '../../../core/widgets/pill_button.dart';
 import '../../../data/repositories/library_repository.dart';
+import '../../../third_party/mornye/material/look_icon.dart';
 import '../../../third_party/mornye/page_sheet.dart';
 import '../../../third_party/mornye/rewind/rewind_card.dart';
 import '../../../third_party/mornye/settings_rows.dart';
+import '../../../third_party/mornye/smart_playlist.dart';
 import '../../../third_party/spotiflac/mornye_chrome.dart';
+import '../../library/collection_actions.dart';
 import '../listening.dart';
 import '../settings_actions.dart';
 import '../settings_controller.dart';
 import '../settings_page_frame.dart';
+import '../statistics/listening_touch_page.dart';
 
-String _plays(int count) =>
-    count == 1 ? '1 play' : '${formatCount(count)} plays';
+String _plays(int count) => tr(
+  '{count, plural, =1{1 play} other{{shown} plays}}',
+  {'count': count, 'shown': formatCount(count)},
+);
 
 /// What was played most, over the last week, month or a year.
 class StatisticsPage extends ConsumerStatefulWidget {
@@ -60,29 +68,31 @@ class _StatisticsPageState extends ConsumerState<StatisticsPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (context.isMaterialLook) return const ListeningTouchPage();
     final recording = ref.watch(
       settingsProvider.select((s) => s.recordListening),
     );
     final read = ref.watch(listeningSummaryProvider(_window));
     final summary = _shown = read.value ?? (read.hasError ? null : _shown);
     return SettingsPageFrame(
-      title: 'Listening statistics',
+      title: tr('Listening statistics'),
       children: [
         SettingsGroup(
           margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           children: [
             SettingsSwitchItem(
-              title: 'Record listening',
-              subtitle:
-                  'Kept only on this device. Home’s suggestions are made '
-                  'from it too.',
+              title: tr('Record listening'),
+              subtitle: tr(
+                'Kept only on this device. Home’s suggestions are made '
+                'from it too.',
+              ),
               value: recording,
               onChanged: ref.read(settingsProvider.notifier).setRecordListening,
             ),
           ],
         ),
-        const ListeningRewindStrip(
-          heading: SettingsSectionHeader('Rewind'),
+        ListeningRewindStrip(
+          heading: SettingsSectionHeader(tr('Rewind')),
           margin: EdgeInsets.symmetric(horizontal: 16),
         ),
         Padding(
@@ -100,10 +110,10 @@ class _StatisticsPageState extends ConsumerState<StatisticsPage> {
           SettingsInfoCard(
             icon: CupertinoIcons.exclamationmark_circle,
             tone: SettingsInfoTone.error,
-            title: 'Couldn’t read the statistics',
-            message: 'Your history is still there.',
+            title: tr('Couldn’t read the statistics'),
+            message: tr('Your history is still there.'),
             action: PillButton(
-              label: 'Try again',
+              label: tr('Try again'),
               onTap: () => ref.invalidate(listeningSummaryProvider(_window)),
             ),
           )
@@ -127,10 +137,10 @@ class _StatisticsPageState extends ConsumerState<StatisticsPage> {
     if (nothingEver && _window.back == 0) {
       return [
         _Nothing(
-          title: recording ? 'Nothing played yet' : 'Recording is off',
+          title: recording ? tr('Nothing played yet') : tr('Recording is off'),
           message: recording
-              ? 'Play a song and today gets its first bar.'
-              : 'Turn it on and what you play from now on shows up here.',
+              ? tr('Play a song and today gets its first bar.')
+              : tr('Turn it on and what you play from now on shows up here.'),
         ),
       ];
     }
@@ -159,18 +169,20 @@ class _StatisticsPageState extends ConsumerState<StatisticsPage> {
         ],
       ),
       if (!recording)
-        const SettingsInfoCard(
-          message: 'Recording is off, so what you play now isn’t added here.',
+        SettingsInfoCard(
+          message: tr(
+            'Recording is off, so what you play now isn’t added here.',
+          ),
         ),
       if (summary.artists.isNotEmpty) ...[
-        const SettingsSectionHeader('Top artists'),
+        SettingsSectionHeader(tr('Top artists')),
         _TopArtists(
           artists: summary.artists.take(10).toList(),
           onOpen: _openArtist,
         ),
       ],
       if (songs.isNotEmpty) ...[
-        const SettingsSectionHeader('Top songs'),
+        SettingsSectionHeader(tr('Top songs')),
         SettingsGroup(
           dividerIndent: 76,
           children: [
@@ -186,7 +198,7 @@ class _StatisticsPageState extends ConsumerState<StatisticsPage> {
               ),
             if (!_allSongs && summary.songs.length > 5)
               SettingsItem(
-                title: 'Show all',
+                title: tr('Show all'),
                 titleColor: Theme.of(context).colorScheme.primary,
                 showChevron: false,
                 onTap: () => setState(() => _allSongs = true),
@@ -249,7 +261,7 @@ class _Activity extends StatelessWidget {
       ListeningPeriod.year => month(edges[index]).characters.first,
     };
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -270,29 +282,30 @@ class _Activity extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${songs == 1 ? '1 song' : '${formatCount(songs)} songs'}'
-                      ' · '
-                      '${days == 1 ? '1 day' : '$days days'} with music',
+                      tr('{songs} · {days} with music', {
+                        'songs': songCount(songs),
+                        'days': smartRuleDays(days),
+                      }),
                       style: quiet,
                     ),
                   ],
                 ),
               ),
               IconButton(
-                tooltip: 'Earlier',
-                icon: const Icon(CupertinoIcons.chevron_back, size: 20),
+                tooltip: tr('Earlier'),
+                icon: const LookIcon(CupertinoIcons.chevron_back, size: 20),
                 onPressed: onEarlier,
               ),
               IconButton(
-                tooltip: 'Later',
-                icon: const Icon(CupertinoIcons.chevron_forward, size: 20),
+                tooltip: tr('Later'),
+                icon: const LookIcon(CupertinoIcons.chevron_forward, size: 20),
                 onPressed: onLater,
               ),
             ],
           ),
           const SizedBox(height: 16),
           Padding(
-            padding: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsetsDirectional.only(end: 8),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -397,7 +410,7 @@ class _TopArtists extends StatelessWidget {
         children: [
           for (final (index, artist) in artists.indexed)
             Padding(
-              padding: EdgeInsets.only(left: index == 0 ? 0 : 12),
+              padding: EdgeInsetsDirectional.only(start: index == 0 ? 0 : 12),
               child: Semantics(
                 button: true,
                 child: InkWell(
@@ -470,7 +483,7 @@ class _Nothing extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(40, 56, 40, 40),
       child: Column(
         children: [
-          Icon(
+          LookIcon(
             CupertinoIcons.chart_bar,
             size: 44,
             color: theme.colorScheme.onSurfaceVariant.withValues(alpha: .6),

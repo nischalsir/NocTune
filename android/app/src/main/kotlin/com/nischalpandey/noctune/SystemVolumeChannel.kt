@@ -9,21 +9,17 @@ import android.media.AudioManager
 import android.media.MediaRouter2
 import android.os.Build
 import android.provider.Settings
+import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 
-/** The media volume for the player's volume row, and the system's output picker. */
-class SystemVolumeChannel(private val activity: Activity) :
-    MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
+/** Sets the media volume for the player's volume row, and opens the system's output picker. */
+class SystemVolumeChannel(private val activity: Activity) : MethodChannel.MethodCallHandler {
     private val context: Context = activity.applicationContext
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private var receiver: BroadcastReceiver? = null
-
-    private val volume: Double
-        get() = audio.getStreamVolume(STREAM).toDouble() /
-            audio.getStreamMaxVolume(STREAM).coerceAtLeast(1)
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -52,6 +48,22 @@ class SystemVolumeChannel(private val activity: Activity) :
                 .getOrDefault(false)
         if (!shown) activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
     }
+}
+
+private const val STREAM = AudioManager.STREAM_MUSIC
+
+/**
+ * Tells how loud the media volume is, now and whenever it changes. The engine outlives the
+ * activity, and so does what listens in it: this is attached to each engine once.
+ */
+class SystemVolumeEvents private constructor(private val context: Context) :
+    EventChannel.StreamHandler {
+    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private var receiver: BroadcastReceiver? = null
+
+    private val volume: Double
+        get() = audio.getStreamVolume(STREAM).toDouble() /
+            audio.getStreamMaxVolume(STREAM).coerceAtLeast(1)
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         stop()
@@ -75,8 +87,15 @@ class SystemVolumeChannel(private val activity: Activity) :
         receiver = null
     }
 
-    private companion object {
-        const val STREAM = AudioManager.STREAM_MUSIC
-        const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+    companion object {
+        private const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private var engine = WeakReference<FlutterEngine>(null)
+
+        fun attach(context: Context, to: FlutterEngine) {
+            if (engine.get() === to) return
+            engine = WeakReference(to)
+            EventChannel(to.dartExecutor.binaryMessenger, "noctune/system_volume/changes")
+                .setStreamHandler(SystemVolumeEvents(context))
+        }
     }
 }

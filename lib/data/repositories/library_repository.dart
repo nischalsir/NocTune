@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:math';
 
+import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../../third_party/mornye/artist_names.dart' show splitArtistNames;
 import '../models/playlist.dart';
 import '../models/track.dart';
 
@@ -35,6 +38,22 @@ enum TrackGroup {
   final String _column;
   final String _trackOrder;
 }
+
+/// Whose name an artist's songs are listed under.
+enum ArtistGrouping {
+  /// The album's artist, or the song's where the album names none.
+  album,
+
+  /// The song's artist, as its tag has it.
+  track,
+
+  /// Everyone named by either, each on their own.
+  all,
+}
+
+/// The folder covers found online are kept in. A file's own tags don't name
+/// them, so reading the file again leaves them in place.
+const kFoundCoversFolder = 'found_covers';
 
 /// What a previous scan recorded about a file, used to skip unchanged files.
 typedef FileFingerprint = ({int modifiedMs, int sizeBytes, int readerVersion});
@@ -71,7 +90,21 @@ class LibraryRepository {
         ...row,
         'date_added': track.dateAdded.millisecondsSinceEpoch,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      batch.update('tracks', row, where: 'uri = ?', whereArgs: [track.uri]);
+      batch.update(
+        'tracks',
+        // A cover found for a file without one is not the file's to clear.
+        track.artPath == null ? ({...row}..remove('art_path')) : row,
+        where: 'uri = ?',
+        whereArgs: [track.uri],
+      );
+      if (track.artPath == null) {
+        batch.update(
+          'tracks',
+          {'art_path': null},
+          where: 'uri = ? AND art_path NOT LIKE ?',
+          whereArgs: [track.uri, '%$kFoundCoversFolder%'],
+        );
+      }
     }
     await batch.commit(noResult: true);
     _changes.add(null);
@@ -115,6 +148,58 @@ class LibraryRepository {
     _changes.add(null);
   }
 
+  /// Has the song whose file was moved from [from] to [to] keep everything
+  /// that is known of it.
+  Future<void> moveTrack(String from, String to) async {
+    // An entry left from a file that was there before gives way.
+    await _db.update(
+      'tracks',
+      {'uri': to, 'file_name': p.basename(to), 'folder': p.dirname(to)},
+      where: 'uri = ?',
+      whereArgs: [from],
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    _changes.add(null);
+  }
+
+  /// Shows the songs [shown] says yes to and hides the others. A hidden song
+  /// is in no list, but keeps its playlists, its history and its heart.
+  Future<void> showOnly(bool Function(String uri) shown) async {
+    final rows = await _db.query('tracks', columns: ['id', 'uri', 'hidden']);
+    final batch = _db.batch();
+    var changed = false;
+    for (final row in rows) {
+      final hidden = shown(row['uri']! as String) ? 0 : 1;
+      if (row['hidden'] == hidden) continue;
+      changed = true;
+      batch.update(
+        'tracks',
+        {'hidden': hidden},
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
+    if (!changed) return;
+    await batch.commit(noResult: true);
+    _changes.add(null);
+  }
+
+  /// Keeps the picture at [artPath], or with null none, as the cover of the
+  /// songs with these ids.
+  Future<void> setArtwork(Iterable<int> trackIds, String? artPath) async {
+    final batch = _db.batch();
+    for (final id in trackIds) {
+      batch.update(
+        'tracks',
+        {'art_path': artPath},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    }
+    await batch.commit(noResult: true);
+    _changes.add(null);
+  }
+
   Future<List<Track>> tracks({
     TrackSort sort = TrackSort.title,
     bool ascending = true,
@@ -138,21 +223,35 @@ class LibraryRepository {
     );
   }
 
-  Future<Track?> trackById(int id) async =>
-      (await _queryTracks(where: 'id = ?', whereArgs: [id])).firstOrNull;
+  Future<Track?> trackById(int id) async => (await _queryTracks(
+    where: 'id = ?',
+    whereArgs: [id],
+    hidden: true,
+  )).firstOrNull;
 
-  Future<Track?> trackByUri(String uri) async =>
-      (await _queryTracks(where: 'uri = ?', whereArgs: [uri])).firstOrNull;
+  Future<Track?> trackByUri(String uri) async => (await _queryTracks(
+    where: 'uri = ?',
+    whereArgs: [uri],
+    hidden: true,
+  )).firstOrNull;
 
   /// Loads tracks by id, in the order the ids are given. Ids that are no
   /// longer in the library are skipped.
   Future<List<Track>> tracksByIds(List<int> ids) async {
-    if (ids.isEmpty) return const [];
-    final rows = await _queryTracks(
-      where: 'id IN (${List.filled(ids.length, '?').join(', ')})',
-      whereArgs: ids,
-    );
-    final byId = {for (final track in rows) track.id: track};
+    final byId = <int, Track>{};
+    // In parts: SQLite takes no more than 999 values at once on Android 10
+    // and older, and a queue can be longer.
+    for (var from = 0; from < ids.length; from += 500) {
+      final part = ids.sublist(from, min(from + 500, ids.length));
+      final rows = await _queryTracks(
+        where: 'id IN (${List.filled(part.length, '?').join(', ')})',
+        whereArgs: part,
+        hidden: true,
+      );
+      for (final track in rows) {
+        byId[track.id] = track;
+      }
+    }
     return [for (final id in ids) ?byId[id]];
   }
 
@@ -225,11 +324,62 @@ class LibraryRepository {
     _changes.add(null);
   }
 
+  /// Adds a play of a song from the internet, which its [Track.folder] names.
+  Future<void> recordOnlinePlay(
+    Track song,
+    DateTime at, {
+    Duration listened = Duration.zero,
+  }) => _db.insert('online_plays', {
+    'song': song.folder,
+    'title': song.title,
+    'artist': song.artist,
+    'album': song.album,
+    'cover': (song.artPath ?? '').startsWith('http') ? song.artPath : null,
+    'played_at': at.millisecondsSinceEpoch,
+    'listened_ms': listened.inMilliseconds,
+  });
+
+  /// Carries over [latest], the songs last played from the internet, which
+  /// is all earlier versions kept: one full play each.
+  Future<void> adoptOnlinePlays(Iterable<Track> latest) async {
+    if (latest.isEmpty) return;
+    final known = await _db.query('online_plays', columns: ['id'], limit: 1);
+    if (known.isNotEmpty) return;
+    for (final song in latest) {
+      if (song.lastPlayedAt case final at?) {
+        await recordOnlinePlay(song, at, listened: song.duration);
+      }
+    }
+  }
+
+  /// Adds time spent listening to the latest play of [song].
+  Future<void> addOnlineListenedTime(String song, Duration listened) =>
+      _db.rawUpdate(
+        'UPDATE online_plays SET listened_ms = listened_ms + ? WHERE id = '
+        '(SELECT id FROM online_plays WHERE song = ? '
+        'ORDER BY played_at DESC, id DESC LIMIT 1)',
+        [listened.inMilliseconds, song],
+      );
+
+  /// Every play of a song from the internet, oldest first.
+  Future<List<OnlinePlay>> onlinePlays() async => [
+    for (final row in await _db.query('online_plays', orderBy: 'played_at, id'))
+      (
+        song: row['song']! as String,
+        title: row['title']! as String,
+        artist: row['artist'] as String?,
+        album: row['album'] as String?,
+        cover: row['cover'] as String?,
+        at: DateTime.fromMillisecondsSinceEpoch(row['played_at']! as int),
+        listened: Duration(milliseconds: row['listened_ms']! as int),
+      ),
+  ];
+
   /// The play log, newest first: one entry for every time a track was played.
   Future<List<PlayedTrack>> playLog({int limit = 300}) async {
     final rows = await _db.rawQuery(
       'SELECT t.*, p.played_at AS log_played_at FROM plays p '
-      'JOIN tracks t ON t.id = p.track_id '
+      'JOIN tracks t ON t.id = p.track_id AND t.hidden = 0 '
       'ORDER BY p.played_at DESC, p.id DESC LIMIT ?',
       [limit],
     );
@@ -251,7 +401,8 @@ class LibraryRepository {
   }) async {
     final rows = await _db.rawQuery(
       'SELECT t.*, COUNT(*) AS period_plays FROM plays p '
-      'JOIN tracks t ON t.id = p.track_id WHERE p.played_at >= ? '
+      'JOIN tracks t ON t.id = p.track_id AND t.hidden = 0 '
+      'WHERE p.played_at >= ? '
       'GROUP BY t.id '
       'ORDER BY period_plays DESC, MAX(p.played_at) DESC LIMIT ?',
       [since.millisecondsSinceEpoch, limit],
@@ -285,7 +436,7 @@ class LibraryRepository {
       'MAX(art_path) AS art_path, '
       'MIN(COALESCE(album_artist, artist)) AS artist, '
       'SUM(play_count) AS plays '
-      'FROM tracks WHERE $column IS NOT NULL '
+      'FROM tracks WHERE hidden = 0 AND $column IS NOT NULL '
       'GROUP BY $column HAVING SUM(play_count) > 0 '
       'ORDER BY plays DESC, $column COLLATE NOCASE LIMIT ?',
       [limit],
@@ -298,6 +449,7 @@ class LibraryRepository {
   Future<void> clearListeningHistory() async {
     final batch = _db.batch()
       ..delete('plays')
+      ..delete('online_plays')
       ..rawUpdate(
         'UPDATE tracks SET play_count = 0, listened_ms = 0, '
         'last_played_at = NULL',
@@ -308,9 +460,11 @@ class LibraryRepository {
 
   Future<LibraryStats> stats() async {
     final row = (await _db.rawQuery(
-      'SELECT COUNT(*) AS tracks, COUNT(DISTINCT album) AS albums, '
-      'COUNT(DISTINCT artist) AS artists, '
-      'COALESCE(SUM(duration_ms), 0) AS duration_ms, '
+      'SELECT COUNT(CASE hidden WHEN 0 THEN 1 END) AS tracks, '
+      'COUNT(DISTINCT CASE hidden WHEN 0 THEN album END) AS albums, '
+      'COUNT(DISTINCT CASE hidden WHEN 0 THEN artist END) AS artists, '
+      'COALESCE(SUM(CASE hidden WHEN 0 THEN duration_ms END), 0) '
+      'AS duration_ms, '
       'COALESCE(SUM(play_count), 0) AS plays, '
       'COALESCE(SUM(listened_ms), 0) AS listened_ms FROM tracks',
     )).single;
@@ -327,27 +481,91 @@ class LibraryRepository {
   // ---- Albums, artists, genres and folders ----
 
   /// Every album, artist, genre or folder that has at least one track.
-  Future<List<TrackGroupSummary>> groups(TrackGroup group) async {
-    final column = group._column;
+  /// [artists] says whose names artists are listed by.
+  Future<List<TrackGroupSummary>> groups(
+    TrackGroup group, {
+    ArtistGrouping artists = ArtistGrouping.track,
+  }) async {
+    if (group == TrackGroup.artist && artists == ArtistGrouping.all) {
+      return _creditedArtists();
+    }
+    final column = group == TrackGroup.artist && artists == ArtistGrouping.album
+        ? _albumArtist
+        : group._column;
     final rows = await _db.rawQuery(
       'SELECT $column AS name, COUNT(*) AS track_count, '
       'MAX(art_path) AS art_path, '
       'MIN(COALESCE(album_artist, artist)) AS artist, '
       'MAX(date_added) AS added_at, MAX(year) AS year, '
       'SUM(size_bytes) AS size_bytes '
-      'FROM tracks WHERE $column IS NOT NULL '
+      'FROM tracks WHERE hidden = 0 AND $column IS NOT NULL '
       'GROUP BY $column ORDER BY $column COLLATE NOCASE',
     );
     return rows.map(TrackGroupSummary.fromRow).toList();
   }
 
-  /// The tracks of one album, artist, genre or folder.
-  Future<List<Track>> groupTracks(TrackGroup group, String name) =>
-      _queryTracks(
+  static const _albumArtist = "COALESCE(NULLIF(album_artist, ''), artist)";
+
+  /// Everyone named by a song or its album, with the songs they are named by.
+  Future<List<TrackGroupSummary>> _creditedArtists() async {
+    final found = <String, ({String name, List<Track> tracks})>{};
+    for (final track in await _queryTracks()) {
+      for (final name in {
+        ...splitArtistNames(track.artist ?? ''),
+        ...splitArtistNames(track.albumArtist ?? ''),
+      }) {
+        (found[name.toLowerCase()] ??= (
+          name: name,
+          tracks: [],
+        )).tracks.add(track);
+      }
+    }
+    final names = found.keys.toList()..sort();
+    return [
+      for (final key in names)
+        TrackGroupSummary(
+          name: found[key]!.name,
+          trackCount: found[key]!.tracks.length,
+          artPath: found[key]!.tracks
+              .map((track) => track.artPath)
+              .nonNulls
+              .firstOrNull,
+          artist: found[key]!.name,
+        ),
+    ];
+  }
+
+  /// The tracks of one album, artist, genre or folder. An artist's are the
+  /// songs of that very name, and those [artists] lists under it.
+  Future<List<Track>> groupTracks(
+    TrackGroup group,
+    String name, {
+    ArtistGrouping artists = ArtistGrouping.track,
+  }) async {
+    if (group != TrackGroup.artist || artists == ArtistGrouping.track) {
+      return _queryTracks(
         where: '${group._column} = ?',
         whereArgs: [name],
         orderBy: group._trackOrder,
       );
+    }
+    if (artists == ArtistGrouping.album) {
+      return _queryTracks(
+        where: '$_albumArtist = ?1 OR artist = ?1',
+        whereArgs: [name],
+        orderBy: group._trackOrder,
+      );
+    }
+    final wanted = name.toLowerCase();
+    bool names(String? tag) =>
+        tag?.toLowerCase() == wanted ||
+        splitArtistNames(tag ?? '')
+            .any((credit) => credit.toLowerCase() == wanted);
+    return [
+      for (final track in await _queryTracks(orderBy: group._trackOrder))
+        if (names(track.artist) || names(track.albumArtist)) track,
+    ];
+  }
 
   /// Sets of tracks that look like the same recording stored more than once:
   /// same title and artist, and a length within a second. Nothing is deleted;
@@ -356,6 +574,7 @@ class LibraryRepository {
     final rows = await _queryTracks(
       where:
           'EXISTS (SELECT 1 FROM tracks other WHERE other.id != tracks.id '
+          'AND other.hidden = 0 '
           'AND other.title = tracks.title COLLATE NOCASE '
           "AND COALESCE(other.artist, '') = COALESCE(tracks.artist, '') "
           'COLLATE NOCASE '
@@ -409,12 +628,14 @@ class LibraryRepository {
   Future<List<Playlist>> playlists() async {
     final rows = await _db.rawQuery(
       'SELECT p.id, p.name, p.created_at, p.cover_path, '
-      'COUNT(pt.track_id) AS track_count, '
+      'COUNT(shown.id) AS track_count, '
       '(SELECT t.art_path FROM playlist_tracks first '
       'JOIN tracks t ON t.id = first.track_id '
-      'WHERE first.playlist_id = p.id AND t.art_path IS NOT NULL '
+      'WHERE first.playlist_id = p.id AND t.hidden = 0 '
+      'AND t.art_path IS NOT NULL '
       'ORDER BY first.position LIMIT 1) AS art_path '
       'FROM playlists p LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id '
+      'LEFT JOIN tracks shown ON shown.id = pt.track_id AND shown.hidden = 0 '
       'GROUP BY p.id ORDER BY p.name COLLATE NOCASE',
     );
     return rows.map(Playlist.fromRow).toList();
@@ -531,7 +752,7 @@ class LibraryRepository {
     final rows = await _db.rawQuery(
       'SELECT t.* FROM tracks t '
       'JOIN playlist_tracks pt ON pt.track_id = t.id '
-      'WHERE pt.playlist_id = ? ORDER BY pt.position',
+      'WHERE pt.playlist_id = ? AND t.hidden = 0 ORDER BY pt.position',
       [playlistId],
     );
     return rows.map(Track.fromRow).toList();
@@ -651,6 +872,10 @@ class LibraryRepository {
       result['plays'] = [
         for (final row in await txn.query('plays', orderBy: 'played_at'))
           [place(row['track_id']), row['played_at']],
+      ];
+      result['onlinePlays'] = [
+        for (final row in await txn.query('online_plays', orderBy: 'played_at'))
+          {...row}..remove('id'),
       ];
     }
     final songs = List<Object?>.filled(places.length, null);
@@ -797,6 +1022,34 @@ class LibraryRepository {
           }
         }
       }
+      for (final play in list('onlinePlays')) {
+        if (play case {
+          'song': final String song,
+          'title': final String title,
+          'played_at': final int at,
+          'listened_ms': final int listened,
+        }) {
+          String? text(String key) => switch (play[key]) {
+            final String text => text,
+            _ => null,
+          };
+          await txn.rawInsert(
+            'INSERT INTO online_plays(song, title, artist, album, cover, '
+            'played_at, listened_ms) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 '
+            'WHERE NOT EXISTS (SELECT 1 FROM online_plays '
+            'WHERE song = ?1 AND played_at = ?6)',
+            [
+              song,
+              title,
+              text('artist'),
+              text('album'),
+              text('cover'),
+              at,
+              listened,
+            ],
+          );
+        }
+      }
     });
     _changes.add(null);
     return (missing: missing, lyricsOffsets: offsets);
@@ -825,10 +1078,15 @@ class LibraryRepository {
     List<Object?>? whereArgs,
     String? orderBy,
     int? limit,
+    bool hidden = false,
   }) async {
     final rows = await _db.query(
       'tracks',
-      where: where,
+      where: hidden
+          ? where
+          : where == null
+          ? 'hidden = 0'
+          : '($where) AND hidden = 0',
       whereArgs: whereArgs,
       orderBy: orderBy,
       limit: limit,

@@ -11,6 +11,9 @@ import 'package:flutter/foundation.dart';
 /// Settings store the names, so renaming a value drops it from saved layouts.
 enum HomePart {
   topPicks,
+
+  /// A row of pills under the first picture, in the Material look only.
+  shortcuts,
   recentlyPlayed,
   quickPlay,
   pins,

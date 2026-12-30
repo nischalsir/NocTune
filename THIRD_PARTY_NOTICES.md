@@ -86,7 +86,18 @@ pinned to Home
 online cards of Top Picks (`home_feed_picks.dart` in `lib/features/home/`),
 and the coloured pages of albums, playlists and mixes with what follows their
 songs (`lib/core/widgets/cover_surface.dart` and
-`lib/features/library/collection_related.dart`) are taken
+`lib/features/library/collection_related.dart`), and the whole Material look
+(`lib/third_party/mornye/material/`, the `material_*.dart` pages, the
+`feed` folder, `search_sleeves.dart` and the `shelf` folder of the online
+sources), the opening animation, the first-run pages and their pictures
+(`assets/images/onboarding_covers.webp`,
+`assets/images/extension_covers.webp`), the profile, statistics and song
+details pages, the Settings pages and their pictures
+(`lib/features/settings/`), the lyrics engines, romanization and lock-screen
+lyrics (`lib/third_party/mornye/lyrics/`), the lock-screen player, scrobbling,
+the notices, widgets and lock screen page on Android, the crash reports, the
+choice of app icons, the finding of covers and artist pictures, the download
+of new versions with its prompts, and part of the translations are taken
 from [Mornye](https://github.com/zarzet/Mornye). Copyright 2026 zarzet. They are used under the GNU
 Lesser General Public License version 3 only, and stay under it here. Each
 file's header says what was changed. The licence texts are in
@@ -98,6 +109,36 @@ file's header says what was changed. The licence texts are in
 `assets/fonts/InterVariable.ttf`, the typeface of the app.
 Copyright (c) 2016 The Inter Project Authors. SIL Open Font License 1.1;
 full text in `assets/licenses/Inter-OFL.txt`.
+
+## Google Sans Flex
+
+`assets/fonts/GoogleSansFlex.ttf`, the typeface of the Material look. SIL
+Open Font License 1.1; full text in `assets/licenses/GoogleSansFlex-OFL.txt`.
+
+## Material Symbols
+
+`assets/fonts/MaterialSymbolsRounded.ttf`, the icons of the Material look.
+Copyright Google LLC. Apache License 2.0; full text in
+`assets/licenses/MaterialSymbols-Apache-2.0.txt`.
+
+## HyperIsland-ToolKit
+
+How a notification asks for the island of Xiaomi's HyperOS
+(`android/app/src/main/kotlin/com/nischalpandey/noctune/widget/Island.kt`)
+follows the format documented by
+[HyperIsland-ToolKit](https://github.com/D4vidDf/HyperIsland-ToolKit).
+Copyright 2025 D4vidDf. Apache License 2.0; full text in
+`assets/licenses/MaterialSymbols-Apache-2.0.txt`.
+
+## Lyrics romanization data
+
+`assets/romanization/pinyin.bin`, made from the Unicode Han Database and
+phrase-pinyin-data; licences in `assets/licenses/romanization.txt`.
+
+## Service logos
+
+The marks of the services that scrobbling connects to; see
+`assets/licenses/logos.txt`.
 
 ## FFmpeg
 

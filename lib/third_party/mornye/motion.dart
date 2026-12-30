@@ -104,6 +104,7 @@ abstract final class MornyeMotion {
   static final _slowSpring = _spring(500);
   static final _landingSpring = _spring(500, 0.22);
   static final _snappySpring = _spring(350, 0.15);
+  static final _carrySpring = _spring(480, 0.15);
   static final _glassPressSpring = _spring(300, 0.25);
   static final _effectsFastSpring = _spring(150);
   static final _effectsSpring = _spring(250);
@@ -130,6 +131,10 @@ abstract final class MornyeMotion {
 
   /// A thumb that lands on its side with a small bounce.
   static SpringDescription get snappySpring => MotionPace.spring(_snappySpring);
+
+  /// A selection carried to another place, slow enough to see the glass
+  /// travel.
+  static SpringDescription get carrySpring => MotionPace.spring(_carrySpring);
 
   /// Glass that swells under a finger.
   static SpringDescription get glassPressSpring =>

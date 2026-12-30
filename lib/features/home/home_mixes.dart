@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/tr.dart';
 import '../../data/models/track.dart';
 import '../../data/repositories/library_repository.dart';
 import '../../third_party/mornye/autoplay_rank.dart';
@@ -203,25 +204,35 @@ Future<LibraryMixRequest> libraryMixRequest(
 }
 
 String libraryMixTitle(LibraryMix mix) => switch (mix.kind) {
-  LibraryMixKind.favorites => 'Favorites Mix',
-  LibraryMixKind.genre => '${_genreNames[mix.key] ?? mix.label} Mix',
-  LibraryMixKind.artist => '${mix.label} Mix',
-  LibraryMixKind.decade => '${mix.label}s Mix',
-  LibraryMixKind.fresh => 'New Additions Mix',
-  LibraryMixKind.rediscover => 'Rediscover Mix',
-  LibraryMixKind.discover => 'Discover Mix',
-  LibraryMixKind.year => '${mix.label} Mix',
-  LibraryMixKind.deepCuts => 'Deep Cuts Mix',
-  LibraryMixKind.artistRadio => '${mix.label} & Similar Artists',
+  LibraryMixKind.favorites => tr('Favorites Mix'),
+  LibraryMixKind.genre => tr('{value} Mix', {
+    'value': tr(_genreNames[mix.key] ?? mix.label),
+  }),
+  LibraryMixKind.artist => tr('{mix} Mix', {'mix': mix.label}),
+  LibraryMixKind.decade => tr('{mix}s Mix', {'mix': mix.label}),
+  LibraryMixKind.fresh => tr('New Additions Mix'),
+  LibraryMixKind.rediscover => tr('Rediscover Mix'),
+  LibraryMixKind.discover => tr('Discover Mix'),
+  LibraryMixKind.year => tr('{mix} Mix', {'mix': mix.label}),
+  LibraryMixKind.deepCuts => tr('Deep Cuts Mix'),
+  LibraryMixKind.artistRadio => tr('{mix} & Similar Artists', {
+    'mix': mix.label,
+  }),
 };
 
 /// The artists a mix is heard with; a station says that it is one.
 String libraryMixSubtitle(LibraryMix mix) => switch (mix.artists) {
-  _ when mix.kind == LibraryMixKind.artistRadio => 'Radio Station',
+  _ when mix.kind == LibraryMixKind.artistRadio => tr('Radio Station'),
   [] => '',
   [final first] => first,
-  [final first, final second] => '$first and $second',
-  [final first, final second, ...] => '$first, $second and more',
+  [final first, final second] => tr('{first} and {second}', {
+    'first': first,
+    'second': second,
+  }),
+  [final first, final second, ...] => tr('{first}, {second} and more', {
+    'first': first,
+    'second': second,
+  }),
 };
 
 const _genreNames = {

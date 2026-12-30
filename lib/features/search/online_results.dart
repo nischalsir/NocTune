@@ -7,12 +7,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../core/format.dart';
+import '../../core/kept_options.dart';
+import '../../core/theme/app_look.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/artwork.dart';
 import '../../core/widgets/cover_surface.dart';
 import '../../core/widgets/play_pause_icon.dart';
 import '../../data/models/track.dart';
 import '../../third_party/mornye/action_button.dart';
 import '../../third_party/mornye/collection_artwork.dart';
+import '../../third_party/mornye/material/album_carousel.dart';
+import '../../third_party/mornye/material/app_icon_button.dart';
+import '../../third_party/mornye/material/collection_hero.dart';
+import '../../third_party/mornye/material/cover_collage.dart';
+import '../../third_party/mornye/material/hero_buttons.dart';
+import '../../third_party/mornye/material/look_icon.dart';
+import '../../third_party/mornye/material/page_state.dart';
+import '../../third_party/mornye/material/result_rows.dart';
+import '../../third_party/mornye/material/steady_page_route.dart';
+import '../../third_party/mornye/material/track_card.dart';
 import '../../third_party/mornye/search_rows.dart';
 import '../extensions/download_format_picker.dart';
 import '../extensions/extension_actions.dart';
@@ -24,7 +37,10 @@ import '../library/collection_actions.dart';
 import '../library/collection_related.dart';
 import '../library/collection_screen.dart';
 import '../library/cover_viewer.dart';
+import '../library/library_options.dart';
 import '../library/library_page.dart';
+import '../library/material_collection_page.dart';
+import '../library/material_library_cells.dart';
 import '../library/share.dart';
 import '../library/song_rows.dart';
 import '../library/track_menu.dart';
@@ -39,6 +55,12 @@ final _ownedProvider =
     >((ref) {
       final byFile = <String, Track>{};
       final byName = <String, Track>{};
+      final shown = ref.watch(
+        keptOptionsProvider.select(
+          (options) => options.of(LibraryOptions.showDuplicates),
+        ),
+      );
+      if (!shown) return (byFile: byFile, byName: byName);
       for (final track in ref.watch(allTracksProvider).value ?? <Track>[]) {
         byFile[track.uri] = track;
         byName.putIfAbsent(_name(track.title, track.artist), () => track);
@@ -60,6 +82,10 @@ Track? _ownedBy(
         .downloadedPaths[result.uniqueKey]] ??
     owned.byName[_name(result.title, result.artist)];
 
+/// The library's copy of [result], followed as the library changes.
+Track? watchOwnedCopy(WidgetRef ref, ExtensionTrackResult result) =>
+    _ownedBy(ref.watch(_ownedProvider), ref, result);
+
 String _by(ExtensionTrackResult result) =>
     result.artist.isNotEmpty ? result.artist : result.providerName;
 
@@ -71,7 +97,7 @@ void _say(BuildContext context, String message) => ScaffoldMessenger.of(context)
 
 void openOnlineCollection(BuildContext context, ExtensionTrackResult result) =>
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      SteadyPageRoute<void>(
         builder: (_) => result.isArtist
             ? OnlineArtistPage(artist: result)
             : OnlineAlbumPage(album: result),
@@ -84,17 +110,30 @@ class ResultCover extends StatelessWidget {
     super.key,
     required this.path,
     this.round = false,
+    this.icon = Icons.music_note,
     this.current = false,
     this.playing = false,
   });
 
   final String? path;
+
+  /// Stands for a cover that is not there in the Material look.
+  final IconData icon;
   final bool round;
   final bool current;
   final bool playing;
 
   @override
   Widget build(BuildContext context) {
+    if (context.isMaterialLook) {
+      return PlainResultCover(
+        source: path,
+        icon: round ? Icons.person : icon,
+        person: round,
+        current: current,
+        playing: playing,
+      );
+    }
     const size = MornyeResultRow.coverSize;
     final radius = round ? size / 2 : MornyeResultRow.coverRadius;
     final colors = Theme.of(context).colorScheme;
@@ -107,7 +146,7 @@ class ResultCover extends StatelessWidget {
               color: colors.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(radius),
             ),
-            child: Icon(
+            child: LookIcon(
               round ? CupertinoIcons.person_fill : CupertinoIcons.music_note,
               size: 24,
               color: colors.onSurfaceVariant,
@@ -142,7 +181,7 @@ class ResultMenuButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _RowButton(
-    label: 'More for $title',
+    label: tr('More for {title}', {'title': title}),
     icon: CupertinoIcons.ellipsis,
     onTap: onTap,
   );
@@ -161,21 +200,32 @@ class _RowButton extends StatelessWidget {
   final ValueChanged<BuildContext> onTap;
 
   @override
-  Widget build(BuildContext context) => Tooltip(
-    message: label,
-    child: Builder(
-      builder: (button) => CupertinoButton(
-        padding: EdgeInsets.zero,
-        minimumSize: const Size.square(40),
-        onPressed: () => onTap(button),
-        child: Icon(
-          icon,
-          size: 19,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) => context.isMaterialLook
+      ? Builder(
+          builder: (button) => AppIconButton(
+            tooltip: label,
+            icon: LookIcon(
+              icon,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+            onPressed: () => onTap(button),
+          ),
+        )
+      : Tooltip(
+          message: label,
+          child: Builder(
+            builder: (button) => CupertinoButton(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size.square(40),
+              onPressed: () => onTap(button),
+              child: LookIcon(
+                icon,
+                size: 19,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        );
 }
 
 /// An album, playlist or artist found online.
@@ -187,13 +237,17 @@ class OnlineCollectionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MornyeResultRow(
-    cover: ResultCover(path: _coverOf(result.coverUrl), round: result.isArtist),
+    cover: ResultCover(
+      path: _coverOf(result.coverUrl),
+      round: result.isArtist,
+      icon: result.isPlaylist ? Icons.playlist_play : Icons.album,
+    ),
     title: result.title,
     subtitle: [
       if (result.isArtist)
-        'Artist'
+        tr('Artist')
       else ...[
-        result.isPlaylist ? 'Playlist' : 'Album',
+        result.isPlaylist ? tr('Playlist') : tr('Album'),
         if (result.artist.isNotEmpty) result.artist,
       ],
       if (result.providerName.isNotEmpty) result.providerName,
@@ -280,6 +334,49 @@ class OnlineSongRow extends ConsumerWidget {
         );
 
     final number = this.number;
+    final inLibrary = local != null || savedPath != null;
+    if (TrackCardSegment.radiusOf(context) != null) {
+      final cover = local?.artPath ?? _coverOf(result.coverUrl);
+      return TrackCard(
+        dense: number == null,
+        leadingArtwork: number == null,
+        leadingRadius: number == null
+            ? BorderRadius.circular(materialRowCoverRadius)
+            : null,
+        leadingWidth: number == null ? null : TrackNumber.width,
+        leading: number == null
+            ? SizedBox.square(
+                dimension: materialRowCoverSize,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(materialRowCoverRadius),
+                  child: LibraryPicture(cover),
+                ),
+              )
+            : TrackNumber(number),
+        title: result.title,
+        subtitle: Text(
+          [_by(result), if (inLibrary) tr('In your library')].join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        isCurrent: current,
+        isPlaying: playing,
+        onTap: play,
+        onLongPress: () => menu(context, button: false),
+        trailing: Builder(
+          builder: (context) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: _actions(
+              context,
+              ref,
+              downloading: downloading,
+              inLibrary: inLibrary,
+              menu: menu,
+            ),
+          ),
+        ),
+      );
+    }
     return MornyeResultRow(
       margin: margin,
       cover: number == null
@@ -316,47 +413,78 @@ class OnlineSongRow extends ConsumerWidget {
             result.artist.isNotEmpty &&
             result.providerName.isNotEmpty)
           result.providerName,
+        if (inLibrary && context.isMaterialLook) tr('In your library'),
       ].join(' · '),
       current: current,
       onTap: play,
       onHold: (row) => menu(row, button: false),
-      actions: [
-        if (downloading)
-          Tooltip(
-            message: 'Downloading ${result.title}',
-            child: const SizedBox.square(
-              dimension: 40,
-              child: CupertinoActivityIndicator(radius: 9),
-            ),
-          )
-        else if (local != null || savedPath != null)
-          Tooltip(
-            message: 'In your library',
-            child: SizedBox.square(
-              dimension: 40,
-              child: Icon(
-                CupertinoIcons.checkmark_circle_fill,
-                size: 19,
-                color: colors.primary,
-              ),
-            ),
-          )
-        else
-          _RowButton(
-            key: ValueKey('download-ext-${result.uniqueKey}'),
-            label: 'Download ${result.title}',
-            icon: CupertinoIcons.arrow_down_circle,
-            onTap: (_) {
-              onPlayed?.call();
-              downloadSuggestedTrack(context, ref, result);
-            },
-          ),
-        ResultMenuButton(
-          title: result.title,
-          onTap: (anchor) => menu(anchor, button: true),
-        ),
-      ],
+      actions: _actions(
+        context,
+        ref,
+        downloading: downloading,
+        inLibrary: inLibrary,
+        menu: menu,
+      ),
     );
+  }
+
+  List<Widget> _actions(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool downloading,
+    required bool inLibrary,
+    required void Function(BuildContext anchor, {required bool button}) menu,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return [
+      if (downloading)
+        Tooltip(
+          message: tr('Downloading {result}', {'result': result.title}),
+          child: context.isMaterialLook
+              ? SizedBox.square(
+                  dimension: 48,
+                  child: Center(
+                    child: SizedBox.square(
+                      dimension: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.6,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                )
+              : const SizedBox.square(
+                  dimension: 40,
+                  child: CupertinoActivityIndicator(radius: 9),
+                ),
+        )
+      else if (inLibrary && !context.isMaterialLook)
+        Tooltip(
+          message: tr('In your library'),
+          child: SizedBox.square(
+            dimension: 40,
+            child: LookIcon(
+              CupertinoIcons.checkmark_circle_fill,
+              size: 19,
+              color: colors.primary,
+            ),
+          ),
+        )
+      else if (!inLibrary)
+        _RowButton(
+          key: ValueKey('download-ext-${result.uniqueKey}'),
+          label: tr('Download {result}', {'result': result.title}),
+          icon: CupertinoIcons.arrow_down_circle,
+          onTap: (_) {
+            onPlayed?.call();
+            downloadSuggestedTrack(context, ref, result);
+          },
+        ),
+      ResultMenuButton(
+        title: result.title,
+        onTap: (anchor) => menu(anchor, button: true),
+      ),
+    ];
   }
 }
 
@@ -402,21 +530,24 @@ Future<void> showOnlineSongMenu(
           ),
     groups: [
       [
-        libraryAction(CupertinoIcons.text_insert, 'Play next', () {
+        libraryAction(CupertinoIcons.music_note_list, tr('Play next'), () {
           onPlayed?.call();
           handler.playNext(onlineTrackOf(ref, result));
-          _say(context, 'Playing next: ${result.title}');
+          _say(context, tr('Playing next: {result}', {'result': result.title}));
         }),
-        libraryAction(CupertinoIcons.text_append, 'Add to queue', () {
+        libraryAction(CupertinoIcons.text_badge_plus, tr('Add to queue'), () {
           onPlayed?.call();
           handler.addQueueItem(mediaItemFromTrack(onlineTrackOf(ref, result)));
-          _say(context, 'Added to queue: ${result.title}');
+          _say(
+            context,
+            tr('Added to queue: {result}', {'result': result.title}),
+          );
         }),
       ],
       [
         if (!downloads.downloadedPaths.containsKey(result.uniqueKey) &&
             !downloads.downloadingKeys.contains(result.uniqueKey))
-          libraryAction(CupertinoIcons.arrow_down_circle, 'Download', () {
+          libraryAction(CupertinoIcons.arrow_down_circle, tr('Download'), () {
             onPlayed?.call();
             downloadSuggestedTrack(context, ref, result);
           }),
@@ -433,7 +564,7 @@ Future<void> showOnlineSongMenu(
         if (_coverOf(result.coverUrl) case final cover?)
           libraryAction(
             CupertinoIcons.photo,
-            'View cover',
+            tr('View cover'),
             () => openCoverViewer(
               context,
               cover: cover,
@@ -446,14 +577,14 @@ Future<void> showOnlineSongMenu(
         if (album != null)
           libraryAction(
             CupertinoIcons.square_stack,
-            'Go to album',
+            tr('Go to album'),
             () => openOnlineCollection(context, album),
             detail: album.title,
           ),
         if (artist != null)
           libraryAction(
             CupertinoIcons.music_mic,
-            'Go to artist',
+            tr('Go to artist'),
             () => openOnlineCollection(context, artist),
             detail: artist.title,
           ),
@@ -485,6 +616,7 @@ class _OnlinePage<T extends Object> extends ConsumerStatefulWidget {
     required this.slivers,
     required this.end,
     this.buttons,
+    this.download,
   });
 
   final ExtensionTrackResult result;
@@ -507,6 +639,9 @@ class _OnlinePage<T extends Object> extends ConsumerStatefulWidget {
   final List<Widget> Function(T loaded, void Function({bool shuffled}) play)?
   buttons;
 
+  /// The Download button of the Material look.
+  final Widget Function(T loaded)? download;
+
   @override
   ConsumerState<_OnlinePage<T>> createState() => _OnlinePageState<T>();
 }
@@ -527,7 +662,9 @@ class _OnlinePageState<T extends Object> extends ConsumerState<_OnlinePage<T>> {
     try {
       loaded = await widget.load();
       if (loaded == null) {
-        error = '${widget.result.providerName} did not answer.';
+        error = tr('{providerName} did not answer.', {
+          'providerName': widget.result.providerName,
+        });
       }
     } on Object catch (e) {
       error = extensionError(e);
@@ -552,6 +689,49 @@ class _OnlinePageState<T extends Object> extends ConsumerState<_OnlinePage<T>> {
     final tracks = loaded == null
         ? const <ExtensionTrackResult>[]
         : widget.tracks(loaded);
+    final actions = [
+      if (tracks.isNotEmpty && !widget.result.isArtist)
+        (
+          icon: CupertinoIcons.share,
+          label: tr('Share'),
+          onPressed: (BuildContext button) => unawaited(
+            sharePlaylist(
+              button,
+              name: title,
+              tracks: [for (final track in tracks) onlineTrackOf(ref, track)],
+            ),
+          ),
+        ),
+      if (tracks.isNotEmpty)
+        (
+          icon: CupertinoIcons.ellipsis,
+          label: tr('Options'),
+          onPressed: (BuildContext button) => unawaited(
+            showLibraryMenu(
+              button,
+              groups: [
+                [
+                  libraryAction(
+                    CupertinoIcons.music_note_list,
+                    tr('Play next'),
+                    () => playCollectionNext(context, ref, [
+                      for (final track in tracks) onlineTrackOf(ref, track),
+                    ]),
+                  ),
+                  libraryAction(
+                    CupertinoIcons.text_badge_plus,
+                    tr('Add to queue'),
+                    () => queueCollection(context, ref, [
+                      for (final track in tracks) onlineTrackOf(ref, track),
+                    ]),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+    ];
+    if (context.isMaterialLook) return _material(context, tracks, actions);
     final coverSize = (MediaQuery.sizeOf(context).width * 0.65).clamp(
       140.0,
       280.0,
@@ -586,57 +766,24 @@ class _OnlinePageState<T extends Object> extends ConsumerState<_OnlinePage<T>> {
                 LibraryPage.barHeight
           : coverSize + 62,
       artwork: playlist ? top : null,
-      actions: [
-        if (tracks.isNotEmpty && !widget.result.isArtist)
-          (
-            icon: CupertinoIcons.share,
-            label: 'Share',
-            onPressed: (button) => sharePlaylist(
-              button,
-              name: title,
-              tracks: [for (final track in tracks) onlineTrackOf(ref, track)],
-            ),
-          ),
-        if (tracks.isNotEmpty)
-          (
-            icon: CupertinoIcons.ellipsis,
-            label: 'Options',
-            onPressed: (button) => showLibraryMenu(
-              button,
-              groups: [
-                [
-                  libraryAction(
-                    CupertinoIcons.text_insert,
-                    'Play next',
-                    () => playCollectionNext(context, ref, [
-                      for (final track in tracks) onlineTrackOf(ref, track),
-                    ]),
-                  ),
-                  libraryAction(
-                    CupertinoIcons.text_append,
-                    'Add to queue',
-                    () => queueCollection(context, ref, [
-                      for (final track in tracks) onlineTrackOf(ref, track),
-                    ]),
-                  ),
-                ],
-              ],
-            ),
-          ),
-      ],
+      actions: actions,
       slivers: (context) => [
         if (!playlist) SliverToBoxAdapter(child: top),
         if (_error case final error?)
           SliverToBoxAdapter(
             child: MornyeSearchError(
-              title: "Couldn't load this ${widget.result.itemType}",
+              title: tr("Couldn't load this {itemType}", {
+                'itemType': widget.result.itemType,
+              }),
               message: error,
               onRetry: _retry,
             ),
           )
         else if (loaded == null)
           SliverToBoxAdapter(
-            child: MornyeSearchSkeleton(label: 'Loading $title'),
+            child: MornyeSearchSkeleton(
+              label: tr('Loading {title}', {'title': title}),
+            ),
           )
         else
           ...widget.slivers(loaded),
@@ -645,6 +792,174 @@ class _OnlinePageState<T extends Object> extends ConsumerState<_OnlinePage<T>> {
     return widget.result.isArtist
         ? page
         : CoverSurface(cover: _coverOf(cover), child: page);
+  }
+
+  Widget _material(
+    BuildContext context,
+    List<ExtensionTrackResult> tracks,
+    List<({IconData icon, String label, void Function(BuildContext) onPressed})>
+    actions,
+  ) {
+    final loaded = _loaded;
+    final result = widget.result;
+    final (:title, cover: coverUrl, :artist, :details) = widget.header(loaded);
+    final cover = _coverOf(coverUrl);
+    final picks = cover != null
+        ? const <CollagePick>[]
+        : collagePicks([
+            for (final track in tracks)
+              if (_coverOf(track.coverUrl) != null)
+                (
+                  album: '${_by(track)}|${track.album}'.toLowerCase(),
+                  cover: _coverOf(track.coverUrl),
+                ),
+          ]);
+    final collage = picks.length >= CoverCollage.fewest;
+    final names = {for (final track in tracks) _name(track.title, _by(track))};
+    final artistId = tracks.firstOrNull?.raw['artist_id'];
+    final openArtist = artist == null || artistId is! String || artistId.isEmpty
+        ? null
+        : () => openOnlineCollection(
+            context,
+            ExtensionTrackResult(
+              id: artistId,
+              title: artist,
+              artist: artist,
+              itemType: 'artist',
+              providerId: result.providerId,
+              providerName: result.providerName,
+            ),
+          );
+    return MaterialCollectionPage(
+      title: title,
+      kind: result.isArtist
+          ? HeroPictureKind.portrait
+          : collage
+          ? HeroPictureKind.collage
+          : HeroPictureKind.cover,
+      tint: cover ?? picks.firstOrNull?.cover,
+      picture: (context, side) => collage
+          ? CollageArrival(
+              before: (_) => const LibraryPicture(null),
+              child: CollectionCollage(picks: picks, size: side),
+            )
+          : CoverViewerTap(
+              cover: cover,
+              title: title,
+              artist: artist,
+              radius: 0,
+              child: LibraryPicture(
+                cover ?? picks.firstOrNull?.cover,
+                icon: result.isArtist
+                    ? CupertinoIcons.person
+                    : CupertinoIcons.music_note,
+              ),
+            ),
+      subtitle: artist == null
+          ? null
+          : CollectionCredit(artist, onTap: openArtist),
+      meta: CollectionMeta([
+        ...details,
+        if (result.providerName.isNotEmpty) result.providerName,
+      ]),
+      actions: loaded == null || tracks.isEmpty
+          ? null
+          : CollectionPlayActions(
+              isCurrent: (ref) => ref.watch(
+                currentMediaItemProvider.select((item) {
+                  final playing = item.value;
+                  return playing != null &&
+                      names.contains(_name(playing.title, playing.artist));
+                }),
+              ),
+              onPlay: () => _playOnline(this.context, ref, tracks),
+              onShuffle: () =>
+                  _playOnline(this.context, ref, tracks, shuffled: true),
+              more: [?widget.download?.call(loaded)],
+            ),
+      barActions: actions.isEmpty
+          ? null
+          : [
+              CollectionBar(
+                children: [
+                  for (final action in actions)
+                    CollectionBarButton(
+                      icon: action.icon == CupertinoIcons.share
+                          ? Icons.ios_share
+                          : Icons.more_horiz,
+                      label: action.label,
+                      onPressed: action.onPressed,
+                    ),
+                ],
+              ),
+            ],
+      slivers: [
+        if (_error case final error?)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: PageState(
+                icon: Icons.cloud_off,
+                failure: true,
+                inline: true,
+                title: tr("Couldn't load this {itemType}", {
+                  'itemType': result.itemType,
+                }),
+                message: error,
+                action: PageStateAction.retry(onPressed: _retry),
+              ),
+            ),
+          )
+        else if (loaded == null)
+          SliverToBoxAdapter(
+            child: Semantics(
+              label: tr('Loading {title}', {'title': title}),
+              child: const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: SongRowsSkeleton(count: 8),
+              ),
+            ),
+          )
+        else
+          ...widget.slivers(loaded),
+      ],
+    );
+  }
+}
+
+/// The songs of an online page, one list whose rows join in the Material
+/// look.
+class _OnlineSongs extends StatelessWidget {
+  const _OnlineSongs(this.tracks, {this.numbered = false});
+
+  final List<ExtensionTrackResult> tracks;
+  final bool numbered;
+
+  @override
+  Widget build(BuildContext context) {
+    final material = context.isMaterialLook;
+    return SliverPadding(
+      padding: EdgeInsets.only(top: material ? 12 : 0),
+      sliver: SliverList.builder(
+        itemCount: tracks.length,
+        itemBuilder: (context, index) {
+          final row = OnlineSongRow(
+            result: tracks[index],
+            queue: tracks,
+            number: numbered ? index + 1 : null,
+            margin: homeInset,
+            showSource: false,
+          );
+          return material
+              ? TrackCardSegment.at(
+                  index: index,
+                  count: tracks.length,
+                  child: row,
+                )
+              : DividedRow(numbered: numbered, child: row);
+        },
+      ),
+    );
   }
 }
 
@@ -677,7 +992,7 @@ class _OnlineAlbumPageState extends ConsumerState<OnlineAlbumPage> {
     setState(() => _downloading = true);
     var downloaded = 0;
     Object? problem;
-    for (final track in album.tracks) {
+    for (final (index, track) in album.tracks.indexed) {
       if (!mounted) return;
       try {
         final path = await ref
@@ -686,6 +1001,9 @@ class _OnlineAlbumPageState extends ConsumerState<OnlineAlbumPage> {
               track,
               providerId: selection.providerId,
               quality: selection.qualityId,
+              playlist: widget.album.isPlaylist
+                  ? (name: widget.album.title, position: index + 1)
+                  : null,
             );
         if (path != null) downloaded++;
       } on Object catch (error) {
@@ -698,9 +1016,14 @@ class _OnlineAlbumPageState extends ConsumerState<OnlineAlbumPage> {
     _say(
       context,
       downloaded == 0 && problem != null
-          ? 'Download failed: ${extensionError(problem)}'
-          : 'Downloaded $downloaded of ${album.tracks.length} tracks to '
-                'library.',
+          ? tr('Download failed: {extensionError}', {
+              'extensionError': extensionError(problem),
+            })
+          : tr(
+              'Downloaded {downloaded} of {tracks} tracks to '
+              'library.',
+              {'downloaded': downloaded, 'tracks': album.tracks.length},
+            ),
     );
   }
 
@@ -745,9 +1068,18 @@ class _OnlineAlbumPageState extends ConsumerState<OnlineAlbumPage> {
           ],
         );
       },
+      download: (loaded) => HeroRowButton(
+        icon: _downloading ? Icons.hourglass_empty : Icons.download_rounded,
+        label: _downloading
+            ? tr('Downloading…')
+            : album.isPlaylist
+            ? tr('Download')
+            : tr('Download album'),
+        onPressed: _downloading ? null : () => _downloadAll(loaded),
+      ),
       end: (loaded) => _downloading
-          ? const Tooltip(
-              message: 'Downloading…',
+          ? Tooltip(
+              message: tr('Downloading…'),
               child: SizedBox.square(
                 dimension: 48,
                 child: CupertinoActivityIndicator(),
@@ -755,7 +1087,7 @@ class _OnlineAlbumPageState extends ConsumerState<OnlineAlbumPage> {
             )
           : CollectionRoundButton(
               icon: CupertinoIcons.arrow_down_to_line,
-              label: 'Download album',
+              label: tr('Download album'),
               onPressed: () => _downloadAll(loaded),
             ),
       buttons: !album.isPlaylist
@@ -763,18 +1095,18 @@ class _OnlineAlbumPageState extends ConsumerState<OnlineAlbumPage> {
           : (loaded, play) => [
               CollectionRoundButton(
                 icon: CupertinoIcons.play_fill,
-                label: 'Play',
+                label: tr('Play'),
                 onPressed: play,
               ),
               CollectionPill(
                 icon: CupertinoIcons.arrow_down_circle_fill,
-                label: _downloading ? 'Downloading…' : 'Download',
+                label: _downloading ? tr('Downloading…') : tr('Download'),
                 kind: MornyeActionKind.tonal,
                 onPressed: _downloading ? null : () => _downloadAll(loaded),
               ),
               CollectionRoundButton(
                 icon: CupertinoIcons.shuffle,
-                label: 'Shuffle',
+                label: tr('Shuffle'),
                 onPressed: () => play(shuffled: true),
               ),
             ],
@@ -784,27 +1116,17 @@ class _OnlineAlbumPageState extends ConsumerState<OnlineAlbumPage> {
           return [
             LibraryEmpty(
               icon: CupertinoIcons.music_note,
-              title: 'No songs',
-              message: 'This ${album.itemType} came back empty.',
+              title: tr('No songs'),
+              message: tr('This {itemType} came back empty.', {
+                'itemType': album.itemType,
+              }),
             ),
           ];
         }
         final artistId = tracks.first.raw['artist_id'];
         final artist = loaded.artist.isNotEmpty ? loaded.artist : album.artist;
         return [
-          SliverList.builder(
-            itemCount: tracks.length,
-            itemBuilder: (context, index) => DividedRow(
-              numbered: !album.isPlaylist,
-              child: OnlineSongRow(
-                result: tracks[index],
-                queue: tracks,
-                number: album.isPlaylist ? null : index + 1,
-                margin: homeInset,
-                showSource: false,
-              ),
-            ),
-          ),
+          _OnlineSongs(tracks, numbered: !album.isPlaylist),
           CollectionFooter(
             released: album.isPlaylist ? null : loaded.releaseDate,
             lengths: [for (final track in tracks) track.duration],
@@ -842,60 +1164,86 @@ class OnlineArtistPage extends ConsumerWidget {
   final ExtensionTrackResult artist;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      _OnlinePage<ExtensionArtistDetails>(
-        result: artist,
-        load: () => ref
-            .read(extensionChannelProvider)
-            .getArtist(providerId: artist.providerId, artistId: artist.id),
-        tracks: (loaded) => loaded.topTracks,
-        header: (loaded) => (
-          title: loaded == null || loaded.name.isEmpty
-              ? artist.title
-              : loaded.name,
-          cover: loaded == null || loaded.coverUrl.isEmpty
-              ? artist.coverUrl
-              : loaded.coverUrl,
-          artist: null,
-          details: const [],
+  Widget build(
+    BuildContext context,
+    WidgetRef ref,
+  ) => _OnlinePage<ExtensionArtistDetails>(
+    result: artist,
+    load: () => ref
+        .read(extensionChannelProvider)
+        .getArtist(providerId: artist.providerId, artistId: artist.id),
+    tracks: (loaded) => loaded.topTracks,
+    header: (loaded) => (
+      title: loaded == null || loaded.name.isEmpty ? artist.title : loaded.name,
+      cover: loaded == null || loaded.coverUrl.isEmpty
+          ? artist.coverUrl
+          : loaded.coverUrl,
+      artist: null,
+      details: const [],
+    ),
+    end: null,
+    slivers: (loaded) => [
+      if (loaded.topTracks.isEmpty && loaded.albums.isEmpty)
+        LibraryEmpty(
+          icon: CupertinoIcons.music_mic,
+          title: tr('Nothing here'),
+          message: tr('No songs or albums were found for this artist.'),
         ),
-        end: null,
-        slivers: (loaded) => [
-          if (loaded.topTracks.isEmpty && loaded.albums.isEmpty)
-            const LibraryEmpty(
-              icon: CupertinoIcons.music_mic,
-              title: 'Nothing here',
-              message: 'No songs or albums were found for this artist.',
-            ),
-          if (loaded.topTracks.isNotEmpty) ...[
-            const SliverToBoxAdapter(child: MornyeResultHeading('Top songs')),
-            SliverList.builder(
-              itemCount: loaded.topTracks.length,
-              itemBuilder: (context, index) => OnlineSongRow(
-                result: loaded.topTracks[index],
-                queue: loaded.topTracks,
-                margin: homeInset,
-              ),
-            ),
-          ],
-          if (loaded.albums.isNotEmpty) ...[
-            const SliverToBoxAdapter(child: MornyeResultHeading('Albums')),
-            const SliverToBoxAdapter(child: SizedBox(height: 8)),
-            SliverToBoxAdapter(
-              child: HomeShelf(
-                itemCount: loaded.albums.length,
-                itemBuilder: (context, index) {
-                  final album = loaded.albums[index];
-                  return HomeShelfTile(
-                    artPath: _coverOf(album.coverUrl),
+      // The Material look has the albums over the songs.
+      if (loaded.albums.isNotEmpty && context.isMaterialLook) ...[
+        SliverToBoxAdapter(child: CollectionSectionTitle(tr('Albums'))),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: AlbumCarousel(
+              albums: [
+                for (final album in loaded.albums)
+                  CarouselAlbum(
+                    id: album.id,
                     title: album.title,
-                    subtitle: album.releaseDate.split('-').first,
-                    onTap: () => openOnlineCollection(context, album),
-                  );
-                },
-              ),
+                    details: album.releaseDate.split('-').first,
+                    cover: (_, _) => LibraryPicture(_coverOf(album.coverUrl)),
+                    onOpen: () => openOnlineCollection(context, album),
+                  ),
+              ],
             ),
-          ],
+          ),
+        ),
+      ],
+      if (loaded.topTracks.isNotEmpty) ...[
+        if (context.isMaterialLook) ...[
+          SliverToBoxAdapter(child: CollectionSectionTitle(tr('Top songs'))),
+          _OnlineSongs(loaded.topTracks),
+        ] else ...[
+          SliverToBoxAdapter(child: MornyeResultHeading(tr('Top songs'))),
+          SliverList.builder(
+            itemCount: loaded.topTracks.length,
+            itemBuilder: (context, index) => OnlineSongRow(
+              result: loaded.topTracks[index],
+              queue: loaded.topTracks,
+              margin: homeInset,
+            ),
+          ),
         ],
-      );
+      ],
+      if (loaded.albums.isNotEmpty && !context.isMaterialLook) ...[
+        SliverToBoxAdapter(child: MornyeResultHeading(tr('Albums'))),
+        const SliverToBoxAdapter(child: SizedBox(height: 8)),
+        SliverToBoxAdapter(
+          child: HomeShelf(
+            itemCount: loaded.albums.length,
+            itemBuilder: (context, index) {
+              final album = loaded.albums[index];
+              return HomeShelfTile(
+                artPath: _coverOf(album.coverUrl),
+                title: album.title,
+                subtitle: album.releaseDate.split('-').first,
+                onTap: () => openOnlineCollection(context, album),
+              );
+            },
+          ),
+        ),
+      ],
+    ],
+  );
 }

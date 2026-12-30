@@ -198,7 +198,7 @@ void main() {
       expect((progress.analyzed, progress.skipped, progress.total), (1, 2, 3));
       expect(
         analysisSummary(progress),
-        '1 of 3 songs analysed; 2 skipped (missing, unreadable or silent)',
+        '1 of 3 songs analyzed; 2 skipped (missing, unreadable or silent)',
       );
       expect((await kept.features({'file:///a.flac'})).keys, [
         'file:///a.flac',
@@ -373,7 +373,7 @@ void main() {
     expect(learningSummary(null), isNull);
     expect(
       learningSummary(const AutoplayRankEvaluation(outcomes: 7)),
-      'Ranking adapts to you after 40 autoplay songs (7 so far)',
+      'Ranking tunes to you after 40 Autoplay songs (7 so far)',
     );
     expect(
       learningSummary(
@@ -384,7 +384,7 @@ void main() {
           learned: 0.72,
         ),
       ),
-      'Adapted to you: 72% accurate on your latest songs (standard 60%)',
+      'Tuned to you: 72% accurate on your latest songs (standard 60%)',
     );
   });
 }

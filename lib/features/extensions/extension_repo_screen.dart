@@ -10,12 +10,15 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_look.dart';
+import '../../core/tr.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../third_party/mornye/extension_row.dart';
 import '../../third_party/mornye/settings_rows.dart';
 import '../../third_party/spotiflac/mornye_chrome.dart';
 import '../home/home_shelves.dart';
+import '../profile/profile_avatar.dart';
 import '../settings/settings_page_frame.dart';
 import 'extension_actions.dart';
 import 'extension_controller.dart';
@@ -24,7 +27,7 @@ import 'extension_models.dart';
 import 'extension_provider_icon.dart';
 import 'extension_repositories.dart';
 import 'extension_repositories_page.dart';
-import 'extensions_screen.dart';
+import 'shelf/shelf_page.dart';
 
 enum _Category {
   all('All'),
@@ -32,9 +35,10 @@ enum _Category {
   download('Download'),
   lyrics('Lyrics');
 
-  const _Category(this.label);
+  const _Category(this._label);
 
-  final String label;
+  final String _label;
+  String get label => tr(_label);
 
   bool holds(InstalledExtension extension) => switch (this) {
     all => true,
@@ -47,15 +51,29 @@ enum _Category {
 /// Every extension there is to have: the installed ones, with updates, the
 /// built-in ones that were removed, and those of the user's repositories. The
 /// Repo tab.
-class ExtensionRepoScreen extends ConsumerStatefulWidget {
-  const ExtensionRepoScreen({super.key});
+class ExtensionRepoScreen extends StatelessWidget {
+  const ExtensionRepoScreen({super.key, this.onOpenSettings});
+
+  /// Given to the tab, whose title ends with the profile picture as those of
+  /// the other tabs do.
+  final VoidCallback? onOpenSettings;
 
   @override
-  ConsumerState<ExtensionRepoScreen> createState() =>
-      _ExtensionRepoScreenState();
+  Widget build(BuildContext context) => context.isMaterialLook
+      ? ShelfPage(onOpenSettings: onOpenSettings)
+      : _GlassRepo(onOpenSettings: onOpenSettings);
 }
 
-class _ExtensionRepoScreenState extends ConsumerState<ExtensionRepoScreen> {
+class _GlassRepo extends ConsumerStatefulWidget {
+  const _GlassRepo({this.onOpenSettings});
+
+  final VoidCallback? onOpenSettings;
+
+  @override
+  ConsumerState<_GlassRepo> createState() => _GlassRepoState();
+}
+
+class _GlassRepoState extends ConsumerState<_GlassRepo> {
   final _search = TextEditingController();
   final _busy = <String>{};
   var _category = _Category.all;
@@ -105,38 +123,35 @@ class _ExtensionRepoScreenState extends ConsumerState<ExtensionRepoScreen> {
           extension,
     ];
 
+    final repositories = Builder(
+      builder: (context) => HomeRoundButton(
+        CupertinoIcons.link,
+        label: tr('Repositories'),
+        onTap: () =>
+            openSettingsPage(context, const ExtensionRepositoriesPage()),
+        blurBackdrop: true,
+      ),
+    );
     return SettingsPageFrame(
-      title: 'Extension Repo',
+      title: tr('Extension Repo'),
       onRefresh: _refresh,
-      actions: [
-        Builder(
-          builder: (context) => HomeRoundButton(
-            CupertinoIcons.square_stack_3d_up,
-            label: 'Repositories',
-            onTap: () =>
-                openSettingsPage(context, const ExtensionRepositoriesPage()),
-            blurBackdrop: true,
-          ),
+      header: switch (widget.onOpenSettings) {
+        final open? => Builder(
+          builder: (context) => _titleRow(context, repositories, open),
         ),
-        // Opened from the page it leads to, back does the same.
-        if (!Navigator.of(context).canPop())
-          HomeRoundButton(
-            CupertinoIcons.slider_horizontal_3,
-            label: 'Manage extensions',
-            onTap: () => openSettingsPage(context, const ExtensionsScreen()),
-            blurBackdrop: true,
-          ),
-      ],
+        null => null,
+      },
+      actions: [if (widget.onOpenSettings == null) repositories],
       slivers: [
         if (shown.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
             child: EmptyState(
-              icon: Icons.extension_outlined,
-              title: 'No extensions found',
-              message: 'Try another word or category.',
+              icon: CupertinoIcons.square_grid_2x2,
+              title: tr('No extensions found'),
+              message: tr('Try another word or category.'),
               action: PillButton(
-                label: 'Clear filters',
+                label: tr('Clear filters'),
                 onTap: () => setState(() {
                   _search.clear();
                   _category = _Category.all;
@@ -177,7 +192,7 @@ class _ExtensionRepoScreenState extends ConsumerState<ExtensionRepoScreen> {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           child: SettingsSearchField(
             controller: _search,
-            hint: 'Search extensions...',
+            hint: tr('Search extensions...'),
             onChanged: (_) => setState(() {}),
           ),
         ),
@@ -201,7 +216,7 @@ class _ExtensionRepoScreenState extends ConsumerState<ExtensionRepoScreen> {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
             child: Builder(
               builder: (context) => Text(
-                '${shown.length} extension${shown.length == 1 ? '' : 's'}',
+                extensionCount(shown.length),
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
@@ -212,6 +227,48 @@ class _ExtensionRepoScreenState extends ConsumerState<ExtensionRepoScreen> {
     );
   }
 }
+
+Widget _titleRow(
+  BuildContext context,
+  Widget repositories,
+  VoidCallback onOpenSettings,
+) => Padding(
+  // The picture has 6 of its own around it.
+  padding: EdgeInsetsDirectional.fromSTEB(
+    homeInset,
+    MediaQuery.paddingOf(context).top + 6,
+    homeInset - 6,
+    8,
+  ),
+  child: ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 56),
+    child: Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            header: true,
+            // Smaller where the language needs more room.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                tr('Extension Repo'),
+                key: const ValueKey('repo-title'),
+                maxLines: 1,
+                style: Theme.of(context).textTheme.headlineMedium
+                    ?.copyWith(letterSpacing: -0.7),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        repositories,
+        const SizedBox(width: 6),
+        HomeProfileButton(onTap: onOpenSettings),
+      ],
+    ),
+  ),
+);
 
 class _StoreRow extends StatelessWidget {
   const _StoreRow({
