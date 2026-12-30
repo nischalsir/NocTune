@@ -48,6 +48,11 @@
     <string name="player_widget_shape_rounded">Redondeada</string>
     <string name="player_widget_shape_circle">Círculos</string>
     <string name="player_widget_show_next">Mostrar las canciones siguientes</string>
+    <string name="player_widget_show_lyrics">Mostrar la letra</string>
+    <string name="player_widget_show_lyrics_note">Haz el widget más alto para ver el verso que suena y los siguientes.</string>
+    <string name="widget_not_added">No se añadió el widget</string>
+    <string name="widget_not_added_reason">La pantalla de inicio no lo añadió. Puede que el teléfono no deje que NocTune añada cosas a la pantalla de inicio: abre los permisos de la app, permite «Accesos directos en la pantalla de inicio» e inténtalo de nuevo.</string>
+    <string name="widget_open_permissions">Abrir permisos</string>
     <string name="player_widget_layout_detailed">Detallado</string>
     <string name="player_widget_layout_classic">Clásico</string>
     <string name="player_widget_layout_detailed_description">Añade la barra de progreso, los tiempos y más botones donde hay sitio.</string>

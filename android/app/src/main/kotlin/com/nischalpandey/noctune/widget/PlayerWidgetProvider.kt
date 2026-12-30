@@ -3,8 +3,8 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See lib/third_party/mornye/LICENSE and COPYING. Changed for NocTune:
-// the cover is read here instead of sent by the app, a lyric line is not
-// shown, and commands go over a channel of NocTune's.
+// the cover is read here instead of sent by the app, a large widget shows
+// the lyrics, and commands go over a channel of NocTune's.
 
 package com.nischalpandey.noctune.widget
 
@@ -159,11 +159,14 @@ internal data class PlayerWidgetStyle(
     val shape: String = "",
     /** The Covers layout shows the songs that follow. */
     val next: Boolean = true,
+    /** The Covers layout shows the song's lyrics where it has room for them. */
+    val lyrics: Boolean = true,
 ) {
     fun save(prefs: SharedPreferences, id: Int) {
         prefs.edit().putString("theme_$id", theme).putBoolean("artist_$id", artist)
             .putInt("clear_$id", transparency.coerceIn(0, 100)).putString("look_$id", look)
-            .putString("shape_$id", shape).putBoolean("next_$id", next).apply()
+            .putString("shape_$id", shape).putBoolean("next_$id", next)
+            .putBoolean("lyrics_$id", lyrics).apply()
     }
 
     companion object {
@@ -173,7 +176,7 @@ internal data class PlayerWidgetStyle(
         fun forget(prefs: SharedPreferences, ids: IntArray) {
             val editor = prefs.edit()
             for (id in ids) {
-                for (key in listOf("theme", "artist", "clear", "look", "shape", "next")) editor.remove("${key}_$id")
+                for (key in listOf("theme", "artist", "clear", "look", "shape", "next", "lyrics")) editor.remove("${key}_$id")
             }
             editor.apply()
         }
@@ -187,6 +190,7 @@ internal data class PlayerWidgetStyle(
                 playerWidgetLook(prefs.getString("look_$key", null)),
                 prefs.getString("shape_$key", null).orEmpty(),
                 prefs.getBoolean("next_$key", true),
+                prefs.getBoolean("lyrics_$key", true),
             )
         }
     }
@@ -209,6 +213,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
         widgetExecutor.execute {
             try {
                 update(appContext, copy)
+                PlayerWidgetBridge.lyricsWantedChanged(appContext)
             } finally {
                 pending.finish()
             }
@@ -222,6 +227,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
         widgetExecutor.execute {
             try {
                 update(appContext, intArrayOf(id))
+                PlayerWidgetBridge.lyricsWantedChanged(appContext)
             } finally {
                 pending.finish()
             }
@@ -234,6 +240,8 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             .getAppWidgetIds(ComponentName(context, PlayerWidgetProvider::class.java))
             .count { it !in ids }
         PlayerWidgetBridge.installedWidgetsChanged(context, count)
+        val app = context.applicationContext
+        widgetExecutor.execute { PlayerWidgetBridge.lyricsWantedChanged(app, ids) }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -276,6 +284,17 @@ class PlayerWidgetProvider : AppWidgetProvider() {
 
         fun installedCount(context: Context): Int = AppWidgetManager.getInstance(context)
             .getAppWidgetIds(ComponentName(context, PlayerWidgetProvider::class.java)).size
+
+        /** Whether any widget but those in [without] is large enough for lyrics and wants them. */
+        fun wantsLyrics(context: Context, without: IntArray = intArrayOf()): Boolean {
+            val manager = AppWidgetManager.getInstance(context)
+            val prefs = preferences(context)
+            return manager.getAppWidgetIds(ComponentName(context, PlayerWidgetProvider::class.java)).any { id ->
+                val style = PlayerWidgetStyle.read(prefs, id)
+                val (width, height) = dimensions(context, manager, id)
+                id !in without && style.look == PLAYER_WIDGET_COVERS && CoversWidget.hasRoomForLyrics(style, width, height)
+            }
+        }
 
         fun launchIntent(context: Context, command: String): PendingIntent = PendingIntent.getActivity(
             context, 8100 + command.hashCode(),
@@ -894,6 +913,7 @@ object PlayerWidgetBridge : FlutterEngine.EngineLifecycleListener {
                     "ready" -> {
                         ready = true
                         result.success(null)
+                        worker.execute { lyricsWantedChanged(app) }
                         pendingCommand?.let { command(it) {} }
                         pendingCommand = null
                     }
@@ -939,8 +959,8 @@ object PlayerWidgetBridge : FlutterEngine.EngineLifecycleListener {
         }
     }
 
-    /** What a seek or a new tempo changes: only the progress line moves. */
-    private val lightKeys = setOf("position", "positionAt", "speed")
+    /** What a seek, a new tempo or the next line of the lyrics changes: no picture is drawn anew. */
+    private val lightKeys = setOf("position", "positionAt", "speed", "lyricNow", "lyricNext")
 
     private fun onlyChanged(old: JSONObject, new: JSONObject, keys: Set<String>): Boolean {
         if (old.length() == 0) return false
@@ -965,6 +985,14 @@ object PlayerWidgetBridge : FlutterEngine.EngineLifecycleListener {
     fun installedWidgetsChanged(context: Context, count: Int = PlayerWidgetProvider.installedCount(context)) {
         main.post {
             if (ready) channel?.invokeMethod("installedWidgetCountChanged", count)
+        }
+    }
+
+    /** Tells the app whether a widget shows lyrics, so that it looks for them only then. */
+    fun lyricsWantedChanged(context: Context, without: IntArray = intArrayOf()) {
+        val wanted = PlayerWidgetProvider.wantsLyrics(context, without)
+        main.post {
+            if (ready) channel?.invokeMethod("lyricsWanted", wanted)
         }
     }
 

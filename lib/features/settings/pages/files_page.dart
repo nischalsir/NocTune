@@ -312,26 +312,27 @@ class _FilesPageState extends ConsumerState<FilesPage> {
       'total': plan.moves.length,
       'failed': result.failed,
     };
+    final message = result.cancelled
+        ? tr(
+            'Stopped after moving {moved} of {total} {total, plural, '
+            '=1{file} other{files}}{failed, plural, =0{} other{ · {failed} '
+            'failed}}',
+            values,
+          )
+        : result.failed == 0
+        ? tr(
+            'Moved {moved} of {total} {total, plural, =1{file} '
+            'other{files}}',
+            values,
+          )
+        : tr(
+            'Moved {moved} of {total} {total, plural, =1{file} '
+            'other{files}} · {failed} failed',
+            values,
+          );
     showSettingsMessage(
       context,
-      result.cancelled
-          ? tr(
-              'Stopped after moving {moved} of {total} {total, plural, '
-              '=1{file} other{files}}{failed, plural, =0{} other{ · {failed} '
-              'failed}}',
-              values,
-            )
-          : result.failed == 0
-          ? tr(
-              'Moved {moved} of {total} {total, plural, =1{file} '
-              'other{files}}',
-              values,
-            )
-          : tr(
-              'Moved {moved} of {total} {total, plural, =1{file} '
-              'other{files}} · {failed} failed',
-              values,
-            ),
+      result.reason == null ? message : '$message\n${result.reason}',
     );
   }
 

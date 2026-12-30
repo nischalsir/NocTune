@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/tr.dart';
 import '../../../third_party/mornye/frame_boost.dart';
 import '../../../third_party/mornye/material/settings_place.dart';
+import '../../../third_party/mornye/seasonal_decoration.dart';
 import '../../extensions/extensions_screen.dart';
 import '../../home/recommended_page.dart';
 import '../../playback/playback_options.dart';
@@ -274,6 +275,12 @@ Map<SettingsPart, List<SettingsSearchEntry>> settingsPartEntries(
     ),
     SettingsSearchEntry(icon: Icons.contrast, title: tr('AMOLED dark')),
   ]);
+  // Only this look has it, and only in its season.
+  if (ref.read(holidaySeasonProvider)) {
+    (parts[SettingsPart.layout] ??= []).add(
+      SettingsSearchEntry(icon: Icons.ac_unit, title: tr('Holiday snow')),
+    );
+  }
   // The log is a page behind one row of About.
   (parts[SettingsPart.about] ??= []).add(
     SettingsSearchEntry(

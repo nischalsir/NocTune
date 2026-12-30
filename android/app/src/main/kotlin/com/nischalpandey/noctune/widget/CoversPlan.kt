@@ -3,7 +3,7 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See lib/third_party/mornye/LICENSE and COPYING. Changed for NocTune:
-// only the package is another.
+// a widget with room for it shows the song's lyrics.
 
 package com.nischalpandey.noctune.widget
 
@@ -27,9 +27,9 @@ internal data class Box(val left: Float, val top: Float, val right: Float, val b
 
 /**
  * Where everything of the player widget's Covers layout goes at [width] by
- * [height] dp, with [next] songs that could follow.
+ * [height] dp, with [next] songs that could follow, for a song with [lyrics] or without.
  */
-internal class CoversPlan(val width: Float, val height: Float, next: Int, artist: Boolean) {
+internal class CoversPlan(val width: Float, val height: Float, next: Int, artist: Boolean, lyrics: Boolean = false) {
     enum class Form {
         /** One cell: the cover with Play over it. */
         CELL,
@@ -57,7 +57,8 @@ internal class CoversPlan(val width: Float, val height: Float, next: Int, artist
         width < 130 -> Form.CELL
         height < 130 -> if (width < 250) Form.HALF else Form.ROW
         width < 300 && height < 300 -> Form.SQUARE
-        width >= 300 && height < 290 -> Form.WIDE
+        // Lyrics go below the song and its cover, which leaves them more lines than under a cover on top.
+        width >= 300 && height < (if (lyrics && width < 470) 380 else 290) -> Form.WIDE
         // A phone set to small text is as wide in dp as a tablet, so the shape counts too.
         width >= 470 && height < width * 0.9f -> Form.LARGE
         else -> Form.TALL
@@ -73,8 +74,17 @@ internal class CoversPlan(val width: Float, val height: Float, next: Int, artist
         else -> 0
     }
 
-    /** Next songs as rows with their names. */
-    val rows: Int = when (form) {
+    /** How much of the height the lyrics take, or 0 where there are none or no room. */
+    private val lyricsHeight: Float = when {
+        !lyrics -> 0f
+        form == Form.WIDE -> height - 170
+        form == Form.LARGE -> min(height - 214, 230f)
+        form == Form.TALL -> min(height - 182 - max(110f, width * 0.34f), (height - 182) * 0.55f)
+        else -> 0f
+    }.let { if (it >= 56) it else 0f }
+
+    /** Next songs as rows with their names, where no lyrics take their place. */
+    val rows: Int = if (lyricsHeight > 0) 0 else when (form) {
         Form.LARGE -> ((height - 206) / ROW_HEIGHT).toInt().coerceIn(0, min(next, 4))
         // The cover never shrinks to a strip; a fourth song comes only where it would be taller than wide.
         Form.TALL -> ((height - 180 - max(150f, width * 0.4f)) / ROW_HEIGHT).toInt()
@@ -82,6 +92,10 @@ internal class CoversPlan(val width: Float, val height: Float, next: Int, artist
         else -> 0
     }
     val rowsArea: Box
+
+    /** The line being sung and [lyricLines] that follow it. */
+    val lyricsArea: Box?
+    val lyricLines: Int = ((lyricsHeight - 54) / 23).toInt().coerceIn(0, 7)
 
     /** The square the running cover and its pieces share, or the whole cover where it fills the width. */
     val picture: Box
@@ -103,13 +117,16 @@ internal class CoversPlan(val width: Float, val height: Float, next: Int, artist
 
     init {
         val all = Box(0f, 0f, width, height)
-        val middle = height / 2
+        // What the song itself has, above its lyrics.
+        val upper = if (form == Form.WIDE) height - lyricsHeight else height
+        val middle = upper / 2
         val alone = if (artist) 0f else 8f
         var picture = all
         var rowsArea = all
         var buttons = emptyList<Pair<String, Box>>()
         var group = false
         var line: Box? = null
+        var lyricsArea: Box? = null
         var times: Box? = null
         val text: Box
         val play: Box
@@ -146,9 +163,9 @@ internal class CoversPlan(val width: Float, val height: Float, next: Int, artist
                 sizes = 17f to 13f
             }
             Form.WIDE -> {
-                val side = min(height, if (width >= 460) 206f else min(190f, width * 0.46f))
+                val side = min(upper, if (width >= 460) 206f else min(190f, width * 0.46f))
                 val left = if (pieces > 0) side * 1.13f else side * 0.94f
-                val bottom = height - 42
+                val bottom = upper - 42
                 picture = Box(0f, middle - side / 2, side, middle + side / 2)
                 play = Box.around(width - 44, bottom, 28f)
                 group = width >= 480
@@ -159,15 +176,16 @@ internal class CoversPlan(val width: Float, val height: Float, next: Int, artist
                     fun at(x: Float) = Box(x - half, bottom - 22, x + half, bottom + 22)
                     listOf("previous" to at(left + half), "next" to at(left + half * 3 + 4))
                 }
-                text = Box(left, if (height > 165) 22f else 16f, width - 16, height)
-                line = lineAt(left, width - 18, middle + if (height > 165) 3 else -4)
+                text = Box(left, if (upper > 165) 22f else 16f, width - 16, upper)
+                line = lineAt(left, width - 18, middle + if (upper > 165) 3 else -4)
+                if (lyricsHeight > 0) lyricsArea = Box(20f, upper, width - 20, height - 14)
                 sizes = 20f to 14f
             }
             Form.LARGE -> {
                 val side = min(height, width * 0.46f)
                 val left = side + 8
                 // Room the song and the list leave goes above and below, not between them.
-                val top = max(0f, height - if (rows > 0) 266 + rows * ROW_HEIGHT else 204f) / 2
+                val top = max(0f, height - lyricsHeight - if (rows > 0) 266 + rows * ROW_HEIGHT else 204f) / 2
                 picture = Box(0f, middle - side / 2, side, middle + side / 2)
                 play = Box.around(width - 52, top + 158, 28f)
                 group = true
@@ -176,11 +194,13 @@ internal class CoversPlan(val width: Float, val height: Float, next: Int, artist
                 line = lineAt(left, width - 24, top + 92)
                 times = Box(left + 2, top + 104, width - 24, top + 122)
                 rowsArea = Box(left - 8, 0f, width - 16, height - 12 - top)
+                if (lyricsHeight > 0) lyricsArea = Box(left + 2, top + 194, width - 24, top + 194 + lyricsHeight)
                 sizes = 24f to 15f
             }
             Form.TALL -> {
                 val wide = width >= 300
-                val below = (if (wide) 174 else 170) + rows * ROW_HEIGHT + if (rows > 0) 6 else 0
+                val below = (if (wide) 174 else 170) + rows * ROW_HEIGHT + (if (rows > 0) 6 else 0) +
+                    if (lyricsHeight > 0) lyricsHeight + 8 else 0f
                 val top = height - below
                 picture = Box(0f, 0f, width, top)
                 // Too narrow for Play beside the words, it goes between the skips.
@@ -200,12 +220,14 @@ internal class CoversPlan(val width: Float, val height: Float, next: Int, artist
                 line = lineAt(16f, width - 16, top + 80)
                 times = Box(18f, top + 90, width - 18, top + 108)
                 rowsArea = Box(8f, 0f, width - 8, height - 8)
+                if (lyricsHeight > 0) lyricsArea = Box(18f, height - 12 - lyricsHeight, width - 18, height - 12)
                 sizes = if (width >= 470) 24f to 15f else 21f to 14f
             }
         }
         this.picture = picture
         stage = if (form == Form.TALL) Box(0f, picture.bottom, width, height) else all
         this.rowsArea = rowsArea
+        this.lyricsArea = lyricsArea
         this.buttons = buttons
         this.group = group
         this.line = line

@@ -1223,6 +1223,11 @@ const neTexts = <String, String>{
   'Hide status bar': 'स्थिति पट्टी लुकाउनुहोस्',
   'Swipe down from the top of the screen to see it for a moment':
       'एकछिन हेर्न स्क्रिनको माथिबाट तल स्वाइप गर्नुहोस्',
+  'Holiday snow': 'चाडको हिउँ',
+  'A light snowfall from 15 December to 7 January':
+      '१५ डिसेम्बरदेखि ७ जनवरीसम्म हल्का हिमपात',
+  'Another app saved them, and moving them was not allowed.':
+      'ती अर्को एपले सेभ गरेको हो, र सार्न अनुमति दिइएन।',
   'Fold the navigation bar': 'नेभिगेसन बार पट्याउनुहोस्',
   'Tucks the tabs away as you scroll down': 'तल स्क्रोल गर्दा ट्याबहरू लुकाउँछ',
   'Recommended for you': 'तपाईंका लागि सिफारिस',

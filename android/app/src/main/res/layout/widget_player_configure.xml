@@ -27,6 +27,13 @@
                 <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:fontFamily="sans-serif" android:text="@string/player_widget_show_next" android:textColor="@color/widgetTextPrimary" android:textSize="16sp"/>
                 <Switch android:id="@+id/config_next" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
             </LinearLayout>
+            <LinearLayout android:id="@+id/config_lyrics_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp" android:gravity="center_vertical" android:orientation="horizontal">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sans-serif" android:text="@string/player_widget_show_lyrics" android:textColor="@color/widgetTextPrimary" android:textSize="16sp"/>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:fontFamily="sans-serif" android:text="@string/player_widget_show_lyrics_note" android:textColor="@color/widgetTextSecondary" android:textSize="13sp"/>
+                </LinearLayout>
+                <Switch android:id="@+id/config_lyrics" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+            </LinearLayout>
             <TextView android:id="@+id/config_save" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="16dp" android:background="@drawable/widget_shape_pill" android:backgroundTint="@color/widgetAccent" android:clickable="true" android:focusable="true" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="@string/player_widget_save" android:textColor="@color/widgetOnAccent" android:textSize="16sp"/>
         </LinearLayout>
     </ScrollView>

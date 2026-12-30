@@ -1211,6 +1211,11 @@ const ruTexts = <String, String>{
   'Hide status bar': 'Скрыть строку состояния',
   'Swipe down from the top of the screen to see it for a moment':
       'Проведите вниз от верхнего края, чтобы ненадолго её увидеть',
+  'Holiday snow': 'Праздничный снег',
+  'A light snowfall from 15 December to 7 January':
+      'Лёгкий снегопад с 15 декабря по 7 января',
+  'Another app saved them, and moving them was not allowed.':
+      'Их сохранило другое приложение, а перемещать их не разрешили.',
   'Fold the navigation bar': 'Сворачивать панель навигации',
   'Tucks the tabs away as you scroll down':
       'Убирает вкладки при прокрутке вниз',

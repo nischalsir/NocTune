@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
@@ -44,6 +43,7 @@ import '../third_party/mornye/material/material_layer.dart'
     show MaterialMotionScope, MaterialMotionTier;
 import '../third_party/mornye/material/page_recede.dart';
 import '../third_party/mornye/material/floating_chrome.dart';
+import '../third_party/mornye/material/holiday_snow.dart';
 import '../third_party/mornye/material/look_icon.dart';
 import '../third_party/mornye/material/phone_page_transition.dart';
 import '../third_party/mornye/material/steady_page_route.dart';
@@ -175,10 +175,9 @@ class _AppShellState extends ConsumerState<AppShell> {
       ref.read(outsideNoticesProvider).onOpened(_openNotice);
       ref.read(lockPlayerProvider);
       // Followed for as long as the app runs, whatever covers this page.
-      ProviderScope.containerOf(
-        context,
-        listen: false,
-      ).listen(lockScreenLyricsFeedProvider, (_, _) {});
+      ProviderScope.containerOf(context, listen: false)
+        ..listen(lockScreenLyricsFeedProvider, (_, _) {})
+        ..listen(widgetLyricsFeedProvider, (_, _) {});
       AppOpening.ended.then((_) {
         if (mounted) _startupPrompts.run();
       });
@@ -501,15 +500,18 @@ class _AppShellState extends ConsumerState<AppShell> {
         );
 
     // Each tab has its own navigator, so opening an album or playlist keeps
-    // the navigation and mini-player on screen.
+    // the navigation and mini-player on screen. The holiday snow falls behind
+    // a tab's own page only.
     Widget page(_Tab tab) => switch (tab) {
       _Tab.home => Navigator(
         key: _homeNavigator,
         observers: [_homeHeroes],
         onGenerateRoute: (_) => MaterialPageRoute<void>(
-          builder: (_) => HomeScreen(
-            onOpenSettings: _openSettings,
-            onOpenLibrary: () => _onNavTap(_Tab.library),
+          builder: (_) => SnowPage(
+            child: HomeScreen(
+              onOpenSettings: _openSettings,
+              onOpenLibrary: () => _onNavTap(_Tab.library),
+            ),
           ),
         ),
       ),
@@ -517,21 +519,25 @@ class _AppShellState extends ConsumerState<AppShell> {
         key: _libraryNavigator,
         observers: [_libraryHeroes],
         onGenerateRoute: (_) => MaterialPageRoute<void>(
-          builder: (_) => LibraryScreen(onOpenSettings: _openSettings),
+          builder: (_) =>
+              SnowPage(child: LibraryScreen(onOpenSettings: _openSettings)),
         ),
       ),
       _Tab.repo => Navigator(
         key: _repoNavigator,
         onGenerateRoute: (_) => MaterialPageRoute<void>(
-          builder: (_) => ExtensionRepoScreen(onOpenSettings: _openSettings),
+          builder: (_) => SnowPage(
+            child: ExtensionRepoScreen(onOpenSettings: _openSettings),
+          ),
         ),
       ),
       _Tab.search => Navigator(
         key: _searchNavigator,
         observers: [_searchHeroes],
         onGenerateRoute: (_) => MaterialPageRoute<void>(
-          builder: (_) =>
-              SearchScreen(key: _search, onOpenSettings: _openSettings),
+          builder: (_) => SnowPage(
+            child: SearchScreen(key: _search, onOpenSettings: _openSettings),
+          ),
         ),
       ),
     };

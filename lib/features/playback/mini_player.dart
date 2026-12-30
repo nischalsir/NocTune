@@ -16,6 +16,7 @@ import '../../third_party/mornye/drag_region.dart';
 import '../../third_party/mornye/glass_press.dart';
 import '../../third_party/mornye/material/expressive_playback_transport.dart';
 import '../../third_party/mornye/material/floating_player_card.dart';
+import '../../third_party/mornye/material/holiday_snow.dart';
 import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/mornye/material/mini_player_handoff.dart';
 import '../../third_party/mornye/material/player_artwork_theme.dart';
@@ -433,6 +434,19 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
       ),
     );
 
+    final card = MornyeGlassPress(
+      radius: material ? 20 : 32,
+      child: MornyeGlass.navigation(
+        key: miniPlayerSurfaceKey,
+        radius: material ? 20 : 32,
+        strongTint: true,
+        tintOpacity: MornyeTheme.chromeOpacity(context),
+        blurEnabled: ref.watch(mornyeBlurEnabledProvider),
+        refracts: ref.watch(mornyeFullLiquidGlassProvider),
+        child: surface,
+      ),
+    );
+
     final bar = Padding(
       padding: EdgeInsets.only(bottom: widget.bottomPadding),
       // A player dragged shut lands on the bar, which gives a little.
@@ -454,18 +468,10 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
               if (mounted) _endPull();
             },
             child: PlayerTrackSwipeRegion(
-              child: MornyeGlassPress(
-                radius: material ? 20 : 32,
-                child: MornyeGlass.navigation(
-                  key: miniPlayerSurfaceKey,
-                  radius: material ? 20 : 32,
-                  strongTint: true,
-                  tintOpacity: MornyeTheme.chromeOpacity(context),
-                  blurEnabled: ref.watch(mornyeBlurEnabledProvider),
-                  refracts: ref.watch(mornyeFullLiquidGlassProvider),
-                  child: surface,
-                ),
-              ),
+              // Holiday snow settles on the Material card's top edge.
+              child: material
+                  ? SnowLedge(radius: 20, open: live != null, child: card)
+                  : card,
             ),
           ),
         ),

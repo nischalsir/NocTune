@@ -20,7 +20,7 @@ import java.util.concurrent.Executors
 /**
  * Puts files the app has made into shared storage. "ask" has Android ask the user whether NocTune
  * may change some songs, "replace" then gives one of them new contents, and "add" saves a new song
- * in Music/NocTune.
+ * in Music/NocTune. "discard" removes a song it may change, once it has been copied elsewhere.
  */
 class EditAudioChannel(private val activity: Activity) : MethodChannel.MethodCallHandler {
     private val worker = Executors.newSingleThreadExecutor()
@@ -30,7 +30,8 @@ class EditAudioChannel(private val activity: Activity) : MethodChannel.MethodCal
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "ask" -> ask(call.argument<List<String>>("paths")!!, result)
+            "ask" -> ask(call.argument<List<String>>("paths")!!, call.argument<Boolean>("skipUnlisted") == true, result)
+            "discard" -> run(result) { discard(call.argument<String>("path")!!) }
             "replace" -> run(result) {
                 replace(call.argument<String>("path")!!, File(call.argument<String>("from")!!))
             }
@@ -54,7 +55,8 @@ class EditAudioChannel(private val activity: Activity) : MethodChannel.MethodCal
         }
     }
 
-    private fun ask(paths: List<String>, result: MethodChannel.Result) {
+    /** Songs the phone doesn't list can't be asked about: with [skipUnlisted] the others still are. */
+    private fun ask(paths: List<String>, skipUnlisted: Boolean, result: MethodChannel.Result) {
         // Asking to change shared files came with Android 11.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return result.error("unsupported", "Changing songs needs Android 11 or later.", null)
@@ -63,11 +65,12 @@ class EditAudioChannel(private val activity: Activity) : MethodChannel.MethodCal
             return result.error("busy", "Another question is still waiting for an answer.", null)
         }
         try {
-            val uris = paths.map {
-                indexed(it) ?: return result.error(
-                    "not_found", "The phone no longer lists ${File(it).name}.", null,
-                )
+            val found = paths.associateWith(::indexed)
+            val missing = found.filterValues { it == null }.keys
+            if (missing.isNotEmpty() && (!skipUnlisted || missing.size == found.size)) {
+                return result.error("not_found", "The phone no longer lists ${File(missing.first()).name}.", null)
             }
+            val uris = found.values.filterNotNull()
             val question = MediaStore.createWriteRequest(resolver, uris)
             pending = result
             activity.startIntentSenderForResult(question.intentSender, REQUEST, null, 0, 0, 0)
@@ -97,6 +100,12 @@ class EditAudioChannel(private val activity: Activity) : MethodChannel.MethodCal
         null,
     )?.use {
         if (it.moveToFirst()) ContentUris.withAppendedId(collection(), it.getLong(0)) else null
+    }
+
+    private fun discard(path: String): Any? {
+        val uri = indexed(path) ?: error("The phone no longer lists this file.")
+        check(resolver.delete(uri, null, null) > 0) { "The file can't be moved." }
+        return null
     }
 
     private fun replace(path: String, from: File): Any? {

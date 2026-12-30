@@ -520,6 +520,9 @@ Future<void> moveSongFile(String from, String to) async {
     await File(from).rename(to);
     return;
   } on FileSystemException {
+    // The same file under other capitals: copied, it would be written over
+    // itself and then deleted.
+    if (from.toLowerCase() == to.toLowerCase()) rethrow;
     // Another storage.
   }
   try {

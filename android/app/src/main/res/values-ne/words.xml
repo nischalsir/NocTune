@@ -48,6 +48,11 @@
     <string name="player_widget_shape_rounded">गोलो कुना</string>
     <string name="player_widget_shape_circle">वृत्त</string>
     <string name="player_widget_show_next">आउने गीत देखाउनुहोस्</string>
+    <string name="player_widget_show_lyrics">गीतका शब्द देखाउनुहोस्</string>
+    <string name="player_widget_show_lyrics_note">गाइँदै गरेको र त्यसपछिका लाइन हेर्न विजेट अग्लो बनाउनुहोस्।</string>
+    <string name="widget_not_added">विजेट थपिएन</string>
+    <string name="widget_not_added_reason">होम स्क्रिनले विजेट थपेन। फोनले NocTune लाई होम स्क्रिनमा थप्न नदिएको हुन सक्छ: एपका अनुमति खोल्नुहोस्, “Home screen shortcuts” लाई अनुमति दिनुहोस् र फेरि प्रयास गर्नुहोस्।</string>
+    <string name="widget_open_permissions">अनुमति खोल्नुहोस्</string>
     <string name="player_widget_layout_detailed">विस्तृत</string>
     <string name="player_widget_layout_classic">क्लासिक</string>
     <string name="player_widget_layout_detailed_description">ठाउँ भएमा प्रगति रेखा, समय र थप बटन देखाउँछ।</string>

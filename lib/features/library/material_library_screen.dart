@@ -39,6 +39,7 @@ import '../../third_party/mornye/material/library_pill.dart';
 import '../../third_party/mornye/material/library_pocket.dart';
 import '../../third_party/mornye/material/loaded_sliver_fade_in.dart';
 import '../../third_party/mornye/material/loading_shape.dart';
+import '../../third_party/mornye/material/holiday_snow.dart';
 import '../../third_party/mornye/material/look_icon.dart';
 import '../../third_party/mornye/material/material_layer.dart';
 import '../../third_party/mornye/material/opens_at.dart';
@@ -405,37 +406,44 @@ class _MaterialLibraryScreenState extends ConsumerState<MaterialLibraryScreen> {
             // A pull at the end belongs to the page inside.
             behavior: ScrollConfiguration.of(context)
                 .copyWith(overscroll: false),
-            child: NestedScrollView(
-              key: _nested,
-              controller: _scroll,
-              headerSliverBuilder: (context, _) => [
-                // The bar stays over the pages, so each starts with its room.
-                _UnderBar(
-                  bar: bar,
-                  sliver: SliverMainAxisGroup(slivers: _header(context)),
-                ),
-              ],
-              body: _query.isNotEmpty
-                  ? _LibraryResults(query: _query, selection: _songs, top: bar)
-                  : QueueSwipePager(
-                      controller: _pager,
-                      child: CoverRestack(
-                        key: _restack,
-                        child: SharedAxisPageSwitch(
-                          key: ValueKey(pages),
-                          controller: _pager,
-                          child: PageView.builder(
-                            key: PageStorageKey('library-pages-$pages'),
+            child: SnowBackdrop(
+              // It skips the backdrop the app's other lists get.
+              child: NestedScrollView(
+                key: _nested,
+                controller: _scroll,
+                headerSliverBuilder: (context, _) => [
+                  // The bar stays over the pages, so each starts with its room.
+                  _UnderBar(
+                    bar: bar,
+                    sliver: SliverMainAxisGroup(slivers: _header(context)),
+                  ),
+                ],
+                body: _query.isNotEmpty
+                    ? _LibraryResults(
+                        query: _query,
+                        selection: _songs,
+                        top: bar,
+                      )
+                    : QueueSwipePager(
+                        controller: _pager,
+                        child: CoverRestack(
+                          key: _restack,
+                          child: SharedAxisPageSwitch(
+                            key: ValueKey(pages),
                             controller: _pager,
-                            physics: const ClampingScrollPhysics(),
-                            onPageChanged: _pageChanged,
-                            itemCount: _pages.length,
-                            itemBuilder: (context, index) =>
-                                _pageOf(_pages[index], bar),
+                            child: PageView.builder(
+                              key: PageStorageKey('library-pages-$pages'),
+                              controller: _pager,
+                              physics: const ClampingScrollPhysics(),
+                              onPageChanged: _pageChanged,
+                              itemCount: _pages.length,
+                              itemBuilder: (context, index) =>
+                                  _pageOf(_pages[index], bar),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+              ),
             ),
           ),
         ),

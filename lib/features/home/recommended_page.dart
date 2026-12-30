@@ -68,7 +68,9 @@ List<Recommendations> recommendationCards(
       ? tr('Play or like some songs, and these follow your taste')
       : feed.becauseArtist.isEmpty
       ? tr('From what you play and like')
-      : tr('Because you listen to {becauseArtist}', {'becauseArtist': feed.becauseArtist});
+      : tr('Because you listen to {becauseArtist}', {
+          'becauseArtist': feed.becauseArtist,
+        });
   final title = personal ? tr('Based on what you play') : tr('Popular picks');
   final picked = [...forYou, ...because, ...finds];
 
@@ -181,14 +183,12 @@ class _DownloadOnCover extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (downloading, downloaded) = ref.watch(
+    final downloading = ref.watch(
       extensionControllerProvider.select(
-        (state) => (
-          state.downloadingKeys.contains(track.uniqueKey),
-          state.downloadedPaths.containsKey(track.uniqueKey),
-        ),
+        (state) => state.downloadingKeys.contains(track.uniqueKey),
       ),
     );
+    final downloaded = watchOwnsSong(ref, track);
     return IconButton(
       tooltip: downloaded
           ? tr('Downloaded')
@@ -312,8 +312,7 @@ class RecommendedPage extends ConsumerWidget {
         (stats) => (stats.value?.trackCount ?? 0) > 0,
       ),
     );
-    final personal =
-        hasLibrary || ref.watch(tasteArtistsProvider).isNotEmpty;
+    final personal = hasLibrary || ref.watch(tasteArtistsProvider).isNotEmpty;
     final cards = recommendationCards(
       loaded.value ?? const ExtensionHomeFeed(),
       personal: personal,
@@ -554,7 +553,9 @@ class _CardState extends ConsumerState<_Card> {
           if (tracks.length > _few)
             Align(
               child: PillButton(
-                label: _all ? tr('Show less') : tr('Show all {tracks}', {'tracks': tracks.length}),
+                label: _all
+                    ? tr('Show less')
+                    : tr('Show all {tracks}', {'tracks': tracks.length}),
                 onTap: () => setState(() => _all = !_all),
               ),
             ),
@@ -585,14 +586,12 @@ class _SongRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final (downloading, downloaded) = ref.watch(
+    final downloading = ref.watch(
       extensionControllerProvider.select(
-        (state) => (
-          state.downloadingKeys.contains(track.uniqueKey),
-          state.downloadedPaths.containsKey(track.uniqueKey),
-        ),
+        (state) => state.downloadingKeys.contains(track.uniqueKey),
       ),
     );
+    final downloaded = watchOwnsSong(ref, track);
 
     return Row(
       children: [
@@ -648,7 +647,9 @@ class _SongRow extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: IconButton(
-            tooltip: downloaded ? tr('Downloaded') : tr('Download {track}', {'track': track.title}),
+            tooltip: downloaded
+                ? tr('Downloaded')
+                : tr('Download {track}', {'track': track.title}),
             onPressed: downloading || downloaded
                 ? null
                 : () => downloadSuggestedTrack(context, ref, track),
@@ -658,7 +659,9 @@ class _SongRow extends ConsumerWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : LookIcon(
-                    downloaded ? CupertinoIcons.checkmark : CupertinoIcons.arrow_down,
+                    downloaded
+                        ? CupertinoIcons.checkmark
+                        : CupertinoIcons.arrow_down,
                     size: 22,
                     color: downloaded
                         ? colors.primary

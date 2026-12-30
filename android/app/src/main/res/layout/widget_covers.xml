@@ -40,6 +40,15 @@
                 <TextView android:id="@+id/player_widget_duration" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="end"
                     android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" android:includeFontPadding="false" android:textSize="12sp" />
             </FrameLayout>
+            <LinearLayout android:id="@+id/player_widget_lyrics" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:gravity="center_vertical" android:orientation="vertical" android:visibility="gone">
+                <TextView android:id="@+id/player_widget_lyric_now" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:ellipsize="end" android:fontFamily="sans-serif" android:includeFontPadding="false" android:maxLines="2"
+                    android:textSize="18sp" android:textStyle="bold" />
+                <TextView android:id="@+id/player_widget_lyric_next" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                    android:alpha="0.75" android:fontFamily="sans-serif-medium" android:includeFontPadding="false"
+                    android:lineSpacingExtra="4dp" android:textSize="15sp" />
+            </LinearLayout>
             <LinearLayout android:id="@+id/player_widget_rows" android:layout_width="match_parent" android:layout_height="match_parent"
                 android:gravity="bottom" android:orientation="vertical" android:visibility="gone" />
             <FrameLayout android:id="@+id/player_widget_shuffle_box" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">

@@ -1208,6 +1208,11 @@ const esTexts = <String, String>{
   'Hide status bar': 'Ocultar barra de estado',
   'Swipe down from the top of the screen to see it for a moment':
       'Desliza desde arriba para verla un momento',
+  'Holiday snow': 'Nieve de fiestas',
+  'A light snowfall from 15 December to 7 January':
+      'Una ligera nevada del 15 de diciembre al 7 de enero',
+  'Another app saved them, and moving them was not allowed.':
+      'Las guardó otra app y no se permitió moverlas.',
   'Fold the navigation bar': 'Plegar la barra de navegación',
   'Tucks the tabs away as you scroll down':
       'Recoge las pestañas al desplazarte hacia abajo',

@@ -398,6 +398,32 @@ Future<void> showTasteArtistPickerDialog(
   customController.dispose();
 }
 
+String _nameOf(String title, String? artist) =>
+    '$title\n${artist ?? ''}'.toLowerCase();
+
+/// The names of the library's songs, by which a song found online is known
+/// again.
+final _libraryNamesProvider = Provider.autoDispose<Set<String>>(
+  (ref) => {
+    for (final track in ref.watch(allTracksProvider).value ?? const <Track>[])
+      _nameOf(track.title, track.artist),
+  },
+);
+
+/// Whether [item] is on this phone already, however it came here: the song
+/// that [playOnlineExtensionTrack] would then play from its file.
+bool watchOwnsSong(WidgetRef ref, ExtensionTrackResult item) =>
+    ref.watch(
+      extensionControllerProvider.select(
+        (state) => state.downloadedPaths.containsKey(item.uniqueKey),
+      ),
+    ) ||
+    ref.watch(
+      _libraryNamesProvider.select(
+        (names) => names.contains(_nameOf(item.title, item.artist)),
+      ),
+    );
+
 Track? _findLocalTrackMatch(
   ExtensionTrackResult item,
   List<Track> allLibrary,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -81,6 +83,7 @@ void main() {
   final updates = <Map<Object?, Object?>>[];
   late _Handler handler;
   late _Library library;
+  late StreamController<bool> screenOn;
 
   Future<void> ask(String command) => messenger.handlePlatformMessage(
     channel.name,
@@ -96,7 +99,14 @@ void main() {
     });
     handler = _Handler();
     library = _Library();
-    await PlayerWidget(handler: handler, repository: library).start();
+    screenOn = StreamController<bool>();
+    addTearDown(screenOn.close);
+    widgetLyrics.value = null;
+    await PlayerWidget(
+      handler: handler,
+      repository: library,
+      screenOn: screenOn.stream,
+    ).start();
     await pumpEventQueue();
   });
 
@@ -125,6 +135,80 @@ void main() {
     );
     await pumpEventQueue();
     expect(updates.single['position'], 60000);
+  });
+
+  group('lyrics', () {
+    void at(Duration position) => handler.playbackState.add(
+      PlaybackState(
+        playing: true,
+        processingState: AudioProcessingState.ready,
+        queueIndex: 0,
+        updatePosition: position,
+      ),
+    );
+    const lines = [
+      (time: Duration(seconds: 10), text: 'One'),
+      (time: Duration(seconds: 20), text: ''),
+      (time: Duration(seconds: 40), text: 'Two'),
+      (time: Duration(milliseconds: 40300), text: 'Three'),
+    ];
+    (Object?, Object?, Object?) shown() => (
+      updates.last['lyrics'],
+      updates.last['lyricNow'],
+      updates.last['lyricNext'],
+    );
+
+    test('the line being sung and those after it', () async {
+      expect(shown(), (false, '', ''));
+      widgetLyrics.value = (id: _song(1).id, lines: lines);
+      await pumpEventQueue();
+      expect(shown(), (true, '♪', 'One\nTwo\nThree'));
+      at(const Duration(seconds: 12));
+      await pumpEventQueue();
+      expect(shown(), (true, 'One', 'Two\nThree'));
+      // A break.
+      at(const Duration(seconds: 25));
+      await pumpEventQueue();
+      expect(shown(), (true, '♪', 'Two\nThree'));
+    });
+
+    test('the next line comes by itself, but not on a dark screen', () async {
+      widgetLyrics.value = (id: _song(1).id, lines: lines);
+      at(const Duration(seconds: 40));
+      await pumpEventQueue();
+      expect(shown(), (true, 'Two', 'Three'));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(shown(), (true, 'Three', ''));
+
+      at(const Duration(seconds: 12));
+      await pumpEventQueue();
+      at(const Duration(seconds: 40));
+      screenOn.add(false);
+      await pumpEventQueue();
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(shown(), (true, 'Two', 'Three'));
+      screenOn.add(true);
+      await pumpEventQueue();
+      expect(shown(), (true, 'Three', ''));
+    });
+
+    test('of another song are not shown', () async {
+      widgetLyrics.value = (id: _song(2).id, lines: lines);
+      await pumpEventQueue();
+      expect(shown(), (false, '', ''));
+    });
+
+    test('are asked for by a widget with room for them', () async {
+      Future<void> tell(bool wanted) => messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall('lyricsWanted', wanted)),
+        (_) {},
+      );
+      await tell(true);
+      expect(widgetWantsLyrics.value, isTrue);
+      await tell(false);
+      expect(widgetWantsLyrics.value, isFalse);
+    });
   });
 
   test('its buttons play, pause, skip and love', () async {

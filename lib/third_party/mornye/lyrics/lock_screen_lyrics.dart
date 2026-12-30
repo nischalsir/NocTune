@@ -325,13 +325,16 @@ Stream<bool> lockScreenShowing() {
   return _inBackground();
 }
 
+/// One stream for all: the platform keeps a single listener for each channel.
+final _screenInteractive = const EventChannel('noctune/screen_interactive')
+    .receiveBroadcastStream()
+    .map((interactive) => interactive != false);
+
 /// Whether the display is currently interactive (awake). Used on Android so
 /// widget-only lyric updates pause while the screen is off in a pocket.
 Stream<bool> screenInteractive() {
   if (defaultTargetPlatform == TargetPlatform.android) {
-    return const EventChannel('noctune/screen_interactive')
-        .receiveBroadcastStream()
-        .map((interactive) => interactive != false);
+    return _screenInteractive;
   }
   return Stream<bool>.value(true);
 }

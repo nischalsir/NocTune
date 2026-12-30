@@ -1198,6 +1198,11 @@ const ptTexts = <String, String>{
   'Hide status bar': 'Ocultar barra de status',
   'Swipe down from the top of the screen to see it for a moment':
       'Deslize do topo da tela para vê-la por um momento',
+  'Holiday snow': 'Neve de fim de ano',
+  'A light snowfall from 15 December to 7 January':
+      'Uma leve nevasca de 15 de dezembro a 7 de janeiro',
+  'Another app saved them, and moving them was not allowed.':
+      'Outro app as salvou, e não foi permitido movê-las.',
   'Fold the navigation bar': 'Recolher a barra de navegação',
   'Tucks the tabs away as you scroll down':
       'Recolhe as abas ao rolar para baixo',

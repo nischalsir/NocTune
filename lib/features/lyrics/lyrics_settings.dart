@@ -27,7 +27,7 @@ class LyricsSettings {
     'player_lyric_line_translation',
     false,
   );
-  static const romanize = LyricsOption('lyrics_romanize', true);
+  static const romanize = LyricsOption('lyrics_romanize', false);
   static const romanizedMainLine = LyricsOption(
     'lyrics_romanized_main_line',
     false,
@@ -58,7 +58,7 @@ class LyricsSettings {
   static const aiBaseUrl = LyricsOption('lyrics_ai_base_url', '');
   static const aiModel = LyricsOption('lyrics_ai_model', '');
   static const aiInstruction = LyricsOption('lyrics_ai_instruction', '');
-  static const aiRomanize = LyricsOption('lyrics_ai_romanize', true);
+  static const aiRomanize = LyricsOption('lyrics_ai_romanize', false);
   static const aiWordSync = LyricsOption('lyrics_ai_word_sync', false);
   static const translationLanguage = LyricsOption(
     'lyrics_translation_language',

@@ -17,6 +17,7 @@ import '../../../third_party/mornye/custom_font.dart';
 import '../../../third_party/mornye/home_layout.dart';
 import '../../../third_party/mornye/material/floating_navigation_bar.dart';
 import '../../../third_party/mornye/material/look_icon.dart';
+import '../../../third_party/mornye/seasonal_decoration.dart';
 import '../../../third_party/mornye/settings_rows.dart';
 import '../../../third_party/mornye/slider.dart';
 import '../../../third_party/spotiflac/mornye_chrome.dart';
@@ -250,6 +251,20 @@ class AppearancePage extends ConsumerWidget {
                   ),
                   value: settings.hideStatusBar,
                   onChanged: controller.setHideStatusBar,
+                ),
+              // In its season, where it snows.
+              if (!glass && ref.watch(holidaySeasonProvider))
+                SettingsSwitchItem(
+                  title: tr('Holiday snow'),
+                  subtitle: tr('A light snowfall from 15 December to 7 January'),
+                  value: ref.watch(
+                    keptOptionsProvider.select(
+                      (kept) => kept.of(holidaySnowOption),
+                    ),
+                  ),
+                  onChanged: (on) => ref
+                      .read(keptOptionsProvider.notifier)
+                      .set(holidaySnowOption, on),
                 ),
               // The Material look's bar doesn't fold.
               if (glass)

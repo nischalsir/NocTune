@@ -16,7 +16,7 @@ import '../../../third_party/mornye/material/steady_page_route.dart';
 import '../../extensions/extension_controller.dart';
 import '../../extensions/extension_models.dart';
 import '../../home/taste_artists_shelf.dart'
-    show downloadSuggestedTrack, playOnlineExtensionTrack;
+    show downloadSuggestedTrack, playOnlineExtensionTrack, watchOwnsSong;
 import '../online_results.dart';
 import 'explore.dart';
 import 'feed_host.dart';
@@ -100,14 +100,12 @@ class ExploreHost implements FeedHost {
     List<ExploreItem> among,
   ) {
     final result = song.result;
-    final (busy, owned) = ref.watch(
+    final busy = ref.watch(
       extensionControllerProvider.select(
-        (state) => (
-          state.downloadingKeys.contains(result.uniqueKey),
-          state.downloadedPaths.containsKey(result.uniqueKey),
-        ),
+        (state) => state.downloadingKeys.contains(result.uniqueKey),
       ),
     );
+    final owned = watchOwnsSong(ref, result);
     final current = ref.watch(
       currentMediaItemProvider.select(
         (item) =>

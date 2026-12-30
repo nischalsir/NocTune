@@ -14,6 +14,7 @@ import 'package:noctune/features/extensions/extension_models.dart';
 import 'package:noctune/features/home/recommended_page.dart';
 import 'package:noctune/features/playback/noc_audio_handler.dart';
 import 'package:noctune/features/search/feed/feed_page.dart';
+import 'package:noctune/features/search/feed/feed_songs.dart';
 import 'package:noctune/third_party/mornye/material/material_look_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -174,6 +175,7 @@ void main() {
     Brightness brightness = Brightness.dark,
     bool still = false,
     bool material = false,
+    List<Track> library = const [],
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -196,7 +198,7 @@ void main() {
               totalDuration: Duration(hours: 1),
             ),
           ),
-          allTracksProvider.overrideWith((ref) => const []),
+          allTracksProvider.overrideWith((ref) => library),
           recentlyPlayedProvider.overrideWith((ref) => const []),
           mostPlayedProvider.overrideWith((ref) => const []),
           favoritesProvider.overrideWith((ref) => const []),
@@ -344,6 +346,42 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 5));
   });
+
+  for (final material in [false, true]) {
+    testWidgets('a song that is on the phone already is not offered as a '
+        'download, material: $material', (tester) async {
+      await pump(
+        tester,
+        material: material,
+        library: [
+          Track(
+            uri: '/music/one.flac',
+            fileName: 'one.flac',
+            folder: '/music',
+            title: 'for 1',
+            artist: 'Artist of For 1',
+            dateAdded: DateTime(2026),
+            dateModified: DateTime(2026),
+          ),
+        ],
+      );
+      Finder button(String song, String name) => material
+          ? find.descendant(
+              of: find.ancestor(
+                of: find.text(song),
+                matching: find.byWidgetPredicate(
+                  (widget) => widget is FeedLeadSong || widget is FeedSongRow,
+                ),
+              ),
+              matching: find.byTooltip(name),
+            )
+          : find.byTooltip(name == 'Download' ? 'Download $song' : name);
+      expect(button('For 1', 'Download'), findsNothing);
+      // The Material look offers to play it instead.
+      expect(button('For 1', material ? 'Play' : 'Downloaded'), findsOneWidget);
+      expect(button('For 2', 'Download'), findsOneWidget);
+    });
+  }
 
   testWidgets('offline it says so, and tries again', (tester) async {
     final feed = channel.feed;

@@ -1,16 +1,62 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:noctune/app/providers.dart';
 import 'package:noctune/data/db/app_database.dart';
 import 'package:noctune/data/models/track.dart';
 import 'package:noctune/data/repositories/library_repository.dart';
 import 'package:noctune/features/extensions/download_reorganizer.dart';
+import 'package:noctune/features/extensions/extension_channel.dart';
+import 'package:noctune/features/extensions/extension_controller.dart';
+import 'package:noctune/features/playback/noc_audio_handler.dart';
 import 'package:noctune/third_party/mornye/download_names.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+/// A file another app saved: it can be read, but not renamed or deleted.
+class _Foreign extends Fake implements File {
+  _Foreign(this.real);
+  final File real;
+
+  static Never _refuse(String path, OSError why) =>
+      throw FileSystemException('refused', path, why);
+
+  @override
+  String get path => real.path;
+  @override
+  Future<bool> exists() => real.exists();
+  @override
+  Future<int> length() => real.length();
+  @override
+  Future<File> copy(String newPath) => real.copy(newPath);
+  @override
+  Future<File> rename(String newPath) async =>
+      _refuse(path, const OSError('Permission denied', 13));
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) async =>
+      // What Android says, though the file is there.
+      _refuse(path, const OSError('No such file or directory', 2));
+}
+
+class _Handler extends Fake implements NocAudioHandler {
+  @override
+  Future<void> followMoved(Map<String, Track> moved) async {}
+}
+
+class _Channel extends ExtensionChannel {
+  @override
+  bool get isSupported => false;
+  @override
+  Future<void> index(List<String> paths) async {}
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(sqfliteFfiInit);
 
   late String root;
@@ -193,6 +239,125 @@ void main() {
     await removeEmptyFolders(at('a'), root: root);
     expect(Directory(root).existsSync(), isTrue);
     expect(files(), isEmpty);
+  });
+
+  group('songs another app saved', () {
+    const channel = MethodChannel('noctune/edit_audio');
+    final calls = <MethodCall>[];
+    late Track theirs, mine;
+
+    /// Reorganizes [mine] and [theirs]; the listener says [yes] or no.
+    Future<ReorganizeResult> reorganize({
+      required bool yes,
+      required String target,
+    }) async {
+      calls.clear();
+      final db = await AppDatabase.open(
+        path: inMemoryDatabasePath,
+        factory: databaseFactoryFfi,
+      );
+      addTearDown(db.close);
+      final library = LibraryRepository(db);
+      await library.upsertTracks([mine, theirs]);
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(
+            await SharedPreferences.getInstance(),
+          ),
+          libraryRepositoryProvider.overrideWithValue(library),
+          audioHandlerProvider.overrideWithValue(_Handler()),
+          extensionChannelProvider.overrideWithValue(_Channel()),
+          appPathsProvider.overrideWithValue((
+            artworkDir: root,
+            musicDir: p.join(root, 'own'),
+            coverDir: root,
+          )),
+        ],
+      );
+      addTearDown(container.dispose);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            if (call.method == 'ask') return yes;
+            await Zone.root.run(
+              () => File((call.arguments as Map)['path'] as String).delete(),
+            );
+            return null;
+          });
+      final result = await IOOverrides.runZoned(
+        () => container
+            .read(downloadReorganizerProvider)
+            .apply(
+              ReorganizePlan(
+                root: root,
+                moves: [
+                  (track: theirs, target: at(target)),
+                  (track: mine, target: at('Mara/Mine.flac')),
+                ],
+              ),
+              cancelled: () => false,
+              onProgress: (_, _) {},
+            ),
+        createFile: (path) {
+          final file = Zone.root.run(() => File(path));
+          return path.contains('theirs.') ? _Foreign(file) : file;
+        },
+      );
+      expect(
+        {for (final track in await library.tracks()) track.uri},
+        {at('Mara/Mine.flac'), if (yes) at(target) else theirs.uri},
+      );
+      return result;
+    }
+
+    setUp(() {
+      theirs = song('theirs.flac', 'Theirs');
+      mine = song('mine.flac', 'Mine');
+    });
+
+    test('move once the phone allows it, after one question', () async {
+      final result = await reorganize(yes: true, target: 'Mara/Theirs.flac');
+      expect((result.moved, result.failed, result.reason), (2, 0, null));
+      expect([for (final call in calls) call.method], ['ask', 'discard']);
+      expect(calls.first.arguments['paths'], [theirs.uri]);
+      expect(files(), ['Mara', 'Mara/Mine.flac', 'Mara/Theirs.flac']);
+      expect(
+        File(at('Mara/Theirs.flac')).readAsStringSync(),
+        'sound of Theirs',
+      );
+    });
+
+    test('take a copy of their lyrics along', () async {
+      File(at('theirs.lrc')).writeAsStringSync('[00:01.00]Line');
+      await reorganize(yes: true, target: 'Mara/Theirs.flac');
+      expect(files(), [
+        'Mara',
+        'Mara/Mine.flac',
+        'Mara/Theirs.flac',
+        'Mara/Theirs.lrc',
+        'theirs.lrc',
+      ]);
+      expect(File(at('Mara/Theirs.lrc')).readAsStringSync(), '[00:01.00]Line');
+    });
+
+    test('stay as they were when it does not, and it says why', () async {
+      final result = await reorganize(yes: false, target: 'Mara/Theirs.flac');
+      expect((result.moved, result.failed), (1, 1));
+      expect(
+        result.reason,
+        'Another app saved them, and moving them was not allowed.',
+      );
+      expect(files(), ['Mara', 'Mara/Mine.flac', 'theirs.flac']);
+      expect(File(theirs.uri).readAsStringSync(), 'sound of Theirs');
+    });
+
+    test('are not emptied by a new name in other capitals', () async {
+      final result = await reorganize(yes: true, target: 'Theirs.flac');
+      expect((result.moved, result.failed), (2, 0));
+      expect(files(), ['Mara', 'Mara/Mine.flac', 'Theirs.flac']);
+      expect(File(at('Theirs.flac')).readAsStringSync(), 'sound of Theirs');
+    });
   });
 
   test('a moved song keeps its heart, its playlists and its plays', () async {

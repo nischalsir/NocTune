@@ -52,14 +52,17 @@ internal object DrawnWidget {
             canvas.translate(-stage.left, -stage.top)
             draw(canvas)
         }
-        // Its size in dp is what the stage wraps before Android 12.
+        // Its size in dp is what the stage wraps before Android 12. Some launchers, such as
+        // HyperOS's, draw a picture by its pixels instead, so later ones are told the size too.
         picture.density = (picture.width * DisplayMetrics.DENSITY_DEFAULT / stage.width).roundToInt()
         views.setImageViewBitmap(R.id.player_widget_art, picture)
         val gravity = if (low) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL else Gravity.CENTER
         views.setInt(R.id.player_widget_stage_box, "setGravity", gravity)
         if (Build.VERSION.SDK_INT >= 31) {
-            views.setViewLayoutWidth(R.id.player_widget_stage, stage.width, TypedValue.COMPLEX_UNIT_DIP)
-            views.setViewLayoutHeight(R.id.player_widget_stage, stage.height, TypedValue.COMPLEX_UNIT_DIP)
+            for (id in intArrayOf(R.id.player_widget_stage, R.id.player_widget_art)) {
+                views.setViewLayoutWidth(id, stage.width, TypedValue.COMPLEX_UNIT_DIP)
+                views.setViewLayoutHeight(id, stage.height, TypedValue.COMPLEX_UNIT_DIP)
+            }
         }
         return picture
     }
@@ -159,7 +162,23 @@ internal object CoversWidget {
 
     fun plan(state: JSONObject, style: PlayerWidgetStyle, width: Int, height: Int): CoversPlan {
         val songs = if (style.next && state.optBoolean("canPlay")) next(state).size else 0
-        return CoversPlan(width.toFloat(), height.toFloat(), songs, style.artist)
+        val lyrics = style.lyrics && state.optBoolean("lyrics")
+        return CoversPlan(width.toFloat(), height.toFloat(), songs, style.artist, lyrics)
+    }
+
+    /** Whether a widget this large would show a song's lyrics. */
+    fun hasRoomForLyrics(style: PlayerWidgetStyle, width: Int, height: Int): Boolean = style.lyrics &&
+        CoversPlan(width.toFloat(), height.toFloat(), 0, style.artist, lyrics = true).lyricsArea != null
+
+    private fun setLyrics(views: RemoteViews, state: JSONObject, plan: CoversPlan) {
+        views.setViewVisibility(R.id.player_widget_lyrics, if (plan.lyricsArea == null) View.GONE else View.VISIBLE)
+        if (plan.lyricsArea == null) return
+        val following = state.optString("lyricNext")
+        views.setTextViewText(R.id.player_widget_lyric_now, state.optString("lyricNow"))
+        views.setTextViewText(R.id.player_widget_lyric_next, following)
+        views.setViewVisibility(
+            R.id.player_widget_lyric_next, if (plan.lyricLines == 0 || following.isEmpty()) View.GONE else View.VISIBLE,
+        )
     }
 
     fun shape(context: Context, style: PlayerWidgetStyle): CoverShape =
@@ -214,6 +233,16 @@ internal object CoversWidget {
         DrawnWidget.textSize(context, views, R.id.player_widget_title, plan.titleSize)
         DrawnWidget.textSize(context, views, R.id.player_widget_artist, plan.artistSize)
 
+        setLyrics(views, state, plan)
+        plan.lyricsArea?.let {
+            DrawnWidget.place(context, views, R.id.player_widget_lyrics, it, plan.stage)
+            views.setTextColor(R.id.player_widget_lyric_now, tones.on)
+            views.setTextColor(R.id.player_widget_lyric_next, tones.soft)
+            DrawnWidget.textSize(context, views, R.id.player_widget_lyric_now, 18f)
+            DrawnWidget.textSize(context, views, R.id.player_widget_lyric_next, 15f)
+            views.setInt(R.id.player_widget_lyric_next, "setMaxLines", max(1, plan.lyricLines))
+        }
+
         val places = plan.buttons.toMap() + ("toggle" to plan.play)
         for ((command, ids) in boxes) {
             val (box, button) = ids
@@ -258,7 +287,10 @@ internal object CoversWidget {
         val plan = plan(state, style, width, height)
         if (onlyLine && plan.line == null) return null
         val views = RemoteViews(context.packageName, R.layout.widget_covers)
-        if (!onlyLine) PlayerWidgetProvider.setText(context, views, state)
+        if (!onlyLine) {
+            PlayerWidgetProvider.setText(context, views, state)
+            setLyrics(views, state, plan)
+        }
         val tones = DrawnWidget.tones(context, style.theme, PlayerWidgetProvider.seed(context, state))
         setProgress(context, views, state, plan, style, tones, now)?.let(owned::add)
         return views

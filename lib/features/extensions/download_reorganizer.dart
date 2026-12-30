@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../app/providers.dart';
 import '../../core/app_log.dart';
 import '../../core/kept_options.dart';
+import '../../core/tr.dart';
 import '../../data/models/track.dart';
 import '../../third_party/mornye/download_names.dart';
 import '../library/scan/scan_controller.dart';
@@ -44,7 +46,13 @@ class ReorganizePlan {
   final bool keepsPlaylistFolders, dropsPlaylistFolders;
 }
 
-typedef ReorganizeResult = ({int moved, int failed, bool cancelled});
+/// How it went, and for the last song that failed, why.
+typedef ReorganizeResult = ({
+  int moved,
+  int failed,
+  bool cancelled,
+  String? reason,
+});
 
 /// Works out where [tracks] belong under [root]. Nothing is moved.
 Future<ReorganizePlan> planReorganization({
@@ -116,11 +124,13 @@ Future<ReorganizePlan> planReorganization({
 }
 
 /// Moves one song with what lies beside it. Throws [FileSystemException] and
-/// leaves it where it was if that can't be done.
+/// leaves it where it was if that can't be done. [moveFile] moves the song's own
+/// file.
 Future<void> moveSong(
   SongMove move, {
   required String root,
   required DownloadNaming naming,
+  Future<void> Function(String from, String to) moveFile = moveSongFile,
 }) async {
   final from = move.track.uri;
   final song = await describeSong(move.track);
@@ -131,17 +141,22 @@ Future<void> moveSong(
       await File(move.target).exists()) {
     throw FileSystemException('Another file has this name', move.target);
   }
-  await moveSongFile(from, move.target);
+  await moveFile(from, move.target);
   final stem = p.withoutExtension(from);
   for (final ending in kSongSidecars) {
-    if (!await File('$stem$ending').exists()) continue;
+    final beside = File('$stem$ending');
+    final place = '${p.withoutExtension(move.target)}$ending';
+    if (!await beside.exists()) continue;
     try {
-      await moveSongFile(
-        '$stem$ending',
-        '${p.withoutExtension(move.target)}$ending',
-      );
+      await moveSongFile(beside.path, place);
     } on FileSystemException {
-      // The song itself is there.
+      // Another app's: it stays, and the song gets a copy.
+      if (beside.path.toLowerCase() == place.toLowerCase()) continue;
+      try {
+        await beside.copy(place);
+      } on FileSystemException {
+        // The song itself is there.
+      }
     }
   }
   if (p.equals(p.dirname(from), folder.path)) return;
@@ -204,6 +219,49 @@ Future<NamedSong> describeSong(Track track) async {
   );
 }
 
+const _channel = MethodChannel('noctune/edit_audio');
+
+/// How many songs Android is asked about in one question.
+const _perQuestion = 500;
+
+/// Moves a song that another app saved, once the phone lets NocTune change it:
+/// such a file can't be renamed, only copied and then removed.
+Future<void> _moveShared(String from, String to) async {
+  // Storage on phones doesn't tell capitals apart: copied to a name that only
+  // changes those, the song would be written over itself.
+  final sameFile = p.normalize(from).toLowerCase() == to.toLowerCase();
+  final place = sameFile
+      ? '${p.withoutExtension(to)}.moving${p.extension(to)}'
+      : to;
+  try {
+    final copy = await File(from).copy(place);
+    if (await copy.length() != await File(from).length()) {
+      throw FileSystemException("The file wasn't written whole", place);
+    }
+    await _channel.invokeMethod<void>('discard', {'path': from});
+    if (sameFile) await copy.rename(to);
+  } on Exception catch (error) {
+    // The song is still where it was: only its copy goes.
+    try {
+      if (await File(from).exists()) await File(place).delete();
+    } on FileSystemException {
+      // Nothing was written.
+    }
+    if (error is! PlatformException) rethrow;
+    throw FileSystemException(error.message ?? tr('The phone refused.'), from);
+  }
+}
+
+/// Whether [error] is the phone keeping an app from another one's file, the
+/// song at [path]. Android also says so with "No such file" for one that is
+/// there.
+Future<bool> _isRefused(FileSystemException error, String path) async =>
+    switch (error.osError?.errorCode) {
+      1 || 13 => true,
+      2 => await File(path).exists(),
+      _ => false,
+    };
+
 final downloadReorganizerProvider = Provider<DownloadReorganizer>(
   DownloadReorganizer.new,
 );
@@ -229,7 +287,7 @@ class DownloadReorganizer {
   );
 
   /// Moves the songs of [plan], which keep their hearts, playlists and
-  /// history.
+  /// history. The phone asks the listener once about those another app saved.
   Future<ReorganizeResult> apply(
     ReorganizePlan plan, {
     required bool Function() cancelled,
@@ -238,31 +296,83 @@ class DownloadReorganizer {
     final naming = _options.naming;
     final repository = _ref.read(libraryRepositoryProvider);
     final moved = <Track, String>{};
+    final refused = <SongMove>[];
     var failed = 0;
+    String? reason;
+    void failure(SongMove move, String why) {
+      failed++;
+      reason = why;
+      AppLog.instance.warning(
+        'Files',
+        "${move.track.title} can't be moved: $why",
+      );
+    }
+
+    Future<void> put(
+      SongMove move,
+      Future<void> Function(String from, String to) moveFile,
+    ) async {
+      await moveSong(move, root: plan.root, naming: naming, moveFile: moveFile);
+      // At once, so that a scan or a crash never finds the song missing.
+      await repository.moveTrack(move.track.uri, move.target);
+      moved[move.track] = move.target;
+    }
+
     for (final (index, move) in plan.moves.indexed) {
       if (cancelled()) break;
       onProgress(index, move.track);
       try {
-        await moveSong(move, root: plan.root, naming: naming);
+        await put(move, moveSongFile);
       } on FileSystemException catch (error) {
-        failed++;
-        AppLog.instance.warning(
-          'Files',
-          "${move.track.title} can't be moved: "
-              '${error.osError?.message ?? error.message}',
-        );
-        continue;
+        if (defaultTargetPlatform == TargetPlatform.android &&
+            await _isRefused(error, move.track.uri)) {
+          refused.add(move);
+        } else {
+          failure(move, error.osError?.message ?? error.message);
+        }
       }
-      // At once, so that a scan or a crash never finds the song missing.
-      await repository.moveTrack(move.track.uri, move.target);
-      moved[move.track] = move.target;
+    }
+    for (var at = 0; at < refused.length; at += _perQuestion) {
+      if (cancelled()) break;
+      final part = refused.skip(at).take(_perQuestion).toList();
+      final no = await _refusal(part);
+      for (final move in part) {
+        if (cancelled()) break;
+        if (no != null) {
+          failure(move, no);
+          continue;
+        }
+        onProgress(moved.length + failed, move.track);
+        try {
+          await put(move, _moveShared);
+        } on FileSystemException catch (error) {
+          failure(move, error.osError?.message ?? error.message);
+        }
+      }
     }
     if (moved.isNotEmpty) await _follow(moved);
     return (
       moved: moved.length,
       failed: failed,
       cancelled: moved.length + failed < plan.moves.length,
+      reason: reason,
     );
+  }
+
+  /// Has the phone ask whether NocTune may move songs another app saved. Null
+  /// when it may, and otherwise why not.
+  Future<String?> _refusal(List<SongMove> moves) async {
+    try {
+      final allowed = await _channel.invokeMethod<bool>('ask', {
+        'paths': [for (final move in moves) move.track.uri],
+        'skipUnlisted': true,
+      });
+      return allowed ?? false
+          ? null
+          : tr('Another app saved them, and moving them was not allowed.');
+    } on PlatformException catch (error) {
+      return error.message ?? tr('The phone refused.');
+    }
   }
 
   /// Has everything that knows the songs by where they were know them again.

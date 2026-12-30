@@ -48,6 +48,11 @@
     <string name="player_widget_shape_rounded">Скруглённая</string>
     <string name="player_widget_shape_circle">Круги</string>
     <string name="player_widget_show_next">Показывать следующие песни</string>
+    <string name="player_widget_show_lyrics">Показывать текст песни</string>
+    <string name="player_widget_show_lyrics_note">Сделайте виджет выше, чтобы видеть текущую строку и следующие.</string>
+    <string name="widget_not_added">Виджет не добавлен</string>
+    <string name="widget_not_added_reason">Главный экран не добавил его. Возможно, телефон не разрешает NocTune добавлять что-либо на главный экран: откройте разрешения приложения, разрешите «Ярлыки на рабочем столе» и повторите.</string>
+    <string name="widget_open_permissions">Открыть разрешения</string>
     <string name="player_widget_layout_detailed">Подробный</string>
     <string name="player_widget_layout_classic">Классический</string>
     <string name="player_widget_layout_detailed_description">Добавляет полосу прогресса, время и больше кнопок, если хватает места.</string>

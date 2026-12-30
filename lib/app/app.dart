@@ -14,6 +14,7 @@ import '../core/tr.dart';
 import '../features/settings/settings_controller.dart';
 import '../features/startup/first_run_page.dart';
 import '../core/widgets/light_effects.dart';
+import '../third_party/mornye/material/holiday_snow.dart';
 import '../third_party/mornye/material/theme_reveal.dart';
 import '../third_party/mornye/app_icon/app_icon_provider.dart';
 import '../third_party/mornye/app_icon/app_icon_variant.dart';
@@ -90,14 +91,7 @@ class NocTuneApp extends ConsumerWidget {
       themeMode: settings.themeMode,
       // [ThemeGlide] has the accent glide from one cover's colour to the next.
       themeAnimationStyle: AnimationStyle.noAnimation,
-      // Lists bounce at their ends, as on an iPhone. Android's stretch draws a
-      // list apart from its page, and the glass on it then goes dark.
-      scrollBehavior: const MaterialScrollBehavior().copyWith(
-        physics: const BouncingScrollPhysics(
-          parent: AlwaysScrollableScrollPhysics(),
-        ),
-        overscroll: false,
-      ),
+      scrollBehavior: const SnowyScrollBehavior(),
       builder: (context, child) => StatusBarVisibility(
         hidden: settings.hideStatusBar,
         child: ThemeGlide(
@@ -118,9 +112,11 @@ class NocTuneApp extends ConsumerWidget {
                   child: ThemeReveal(
                     child: GlassMessenger(
                       child: FrameBoostScrolls(
-                        child: _InLanguage(
-                          language: appLanguage,
-                          child: child!,
+                        child: HolidaySnow(
+                          child: _InLanguage(
+                            language: appLanguage,
+                            child: child!,
+                          ),
                         ),
                       ),
                     ),

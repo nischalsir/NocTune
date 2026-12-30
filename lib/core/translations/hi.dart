@@ -1219,6 +1219,11 @@ const hiTexts = <String, String>{
   'Hide status bar': 'स्टेटस बार छिपाएँ',
   'Swipe down from the top of the screen to see it for a moment':
       'थोड़ी देर देखने के लिए स्क्रीन के ऊपर से नीचे स्वाइप करें',
+  'Holiday snow': 'त्योहार की बर्फ़',
+  'A light snowfall from 15 December to 7 January':
+      '15 दिसंबर से 7 जनवरी तक हल्की बर्फ़बारी',
+  'Another app saved them, and moving them was not allowed.':
+      'इन्हें किसी दूसरे ऐप ने सेव किया है, और इन्हें ले जाने की अनुमति नहीं दी गई।',
   'Fold the navigation bar': 'नेविगेशन बार समेटें',
   'Tucks the tabs away as you scroll down':
       'नीचे स्क्रॉल करने पर टैब समेट देता है',

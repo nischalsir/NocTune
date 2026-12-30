@@ -18,6 +18,7 @@ import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import '../../app/providers.dart';
 import '../../core/theme/app_look.dart';
 import '../mornye/material/floating_navigation_bar.dart';
+import '../mornye/material/holiday_snow.dart';
 import 'runtime_profile_provider.dart';
 import 'mornye_theme.dart';
 import '../../features/playback/mini_player.dart';
@@ -155,14 +156,18 @@ class _MornyeBottomBarState extends ConsumerState<MornyeBottomBar>
       verticalDirection: VerticalDirection.up,
       children: [
         _PushedByPlayer(
-          child: FloatingNavigationBar(
-            destinations: widget.destinations,
-            selectedIndex: widget.selectedIndex,
-            onDestinationSelected: (index) =>
-                index == widget.destinations.length - 1
-                ? widget.onSearch()
-                : widget.onSelected(index),
-            blur: widget.blurEnabled,
+          // Holiday snow settles on it while no mini-player covers it.
+          child: SnowLedge(
+            radius: FloatingNavigationBar.height / 2,
+            child: FloatingNavigationBar(
+              destinations: widget.destinations,
+              selectedIndex: widget.selectedIndex,
+              onDestinationSelected: (index) =>
+                  index == widget.destinations.length - 1
+                  ? widget.onSearch()
+                  : widget.onSelected(index),
+              blur: widget.blurEnabled,
+            ),
           ),
         ),
         const MiniPlayer(),
@@ -187,7 +192,9 @@ class _MornyeBottomBarState extends ConsumerState<MornyeBottomBar>
     final liquidGlass =
         ref.watch(mornyeLiquidGlassProvider) &&
         !ref.watch(
-          mornyeGlassContrastBlockedProvider(MediaQuery.highContrastOf(context)),
+          mornyeGlassContrastBlockedProvider(
+            MediaQuery.highContrastOf(context),
+          ),
         );
     final refracts = ref.watch(mornyeFullLiquidGlassProvider);
     // Animated glass tabs already reserve 8px above their visible capsule.

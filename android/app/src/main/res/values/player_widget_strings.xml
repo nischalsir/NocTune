@@ -30,6 +30,11 @@
     <string name="player_widget_shape_rounded">Rounded</string>
     <string name="player_widget_shape_circle">Circles</string>
     <string name="player_widget_show_next">Show the next songs</string>
+    <string name="player_widget_show_lyrics">Show lyrics</string>
+    <string name="player_widget_show_lyrics_note">Make the widget taller to see the line being sung and those that follow.</string>
+    <string name="widget_not_added">The widget was not added</string>
+    <string name="widget_not_added_reason">Your home screen did not add it. Your phone may not let NocTune add things to the home screen: open the app\'s permissions, allow “Home screen shortcuts”, then try again.</string>
+    <string name="widget_open_permissions">Open permissions</string>
     <string name="player_widget_layout_detailed">Detailed</string>
     <string name="player_widget_layout_classic">Classic</string>
     <string name="player_widget_layout_detailed_description">Adds the progress line, times and more buttons where the widget has room.</string>

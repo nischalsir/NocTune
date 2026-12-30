@@ -1220,6 +1220,11 @@ const arTexts = <String, String>{
   'Hide status bar': 'إخفاء شريط الحالة',
   'Swipe down from the top of the screen to see it for a moment':
       'اسحب من أعلى الشاشة لرؤيته للحظة',
+  'Holiday snow': 'ثلج الأعياد',
+  'A light snowfall from 15 December to 7 January':
+      'تساقط خفيف للثلج من 15 ديسمبر إلى 7 يناير',
+  'Another app saved them, and moving them was not allowed.':
+      'حفظها تطبيق آخر، ولم يُسمح بنقلها.',
   'Fold the navigation bar': 'طي شريط التنقل',
   'Tucks the tabs away as you scroll down':
       'يخفي علامات التبويب أثناء التمرير لأسفل',

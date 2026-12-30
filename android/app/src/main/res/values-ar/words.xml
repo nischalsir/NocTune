@@ -48,6 +48,11 @@
     <string name="player_widget_shape_rounded">مستديرة الزوايا</string>
     <string name="player_widget_shape_circle">دوائر</string>
     <string name="player_widget_show_next">إظهار الأغاني التالية</string>
+    <string name="player_widget_show_lyrics">إظهار كلمات الأغنية</string>
+    <string name="player_widget_show_lyrics_note">اجعل الأداة أطول لترى السطر الذي يُغنّى وما يليه.</string>
+    <string name="widget_not_added">لم تُضَف الأداة</string>
+    <string name="widget_not_added_reason">لم تضفها الشاشة الرئيسية. ربما لا يسمح هاتفك لـ NocTune بالإضافة إلى الشاشة الرئيسية: افتح أذونات التطبيق واسمح بـ«اختصارات الشاشة الرئيسية» ثم حاول مجددًا.</string>
+    <string name="widget_open_permissions">فتح الأذونات</string>
     <string name="player_widget_layout_detailed">مفصّل</string>
     <string name="player_widget_layout_classic">كلاسيكي</string>
     <string name="player_widget_layout_detailed_description">يضيف خط التقدم والأوقات وأزرارًا أكثر حيث يتسع المكان.</string>

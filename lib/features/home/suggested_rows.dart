@@ -26,7 +26,7 @@ import '../extensions/extension_models.dart';
 import '../search/online_results.dart' show showOnlineSongMenu;
 import 'material_home_sections.dart';
 import 'taste_artists_shelf.dart'
-    show downloadSuggestedTrack, playOnlineExtensionTrack;
+    show downloadSuggestedTrack, playOnlineExtensionTrack, watchOwnsSong;
 
 /// The day's songs from the internet as pages of joined rows; boxes hold
 /// their places while there are none.
@@ -199,14 +199,12 @@ class _DownloadButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (loading, done) = ref.watch(
+    final loading = ref.watch(
       extensionControllerProvider.select(
-        (state) => (
-          state.downloadingKeys.contains(track.uniqueKey),
-          state.downloadedPaths.containsKey(track.uniqueKey),
-        ),
+        (state) => state.downloadingKeys.contains(track.uniqueKey),
       ),
     );
+    final done = watchOwnsSong(ref, track);
     return AppIconButton(
       tooltip: done
           ? tr('Downloaded')

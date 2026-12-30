@@ -3,7 +3,8 @@
 // Copyright 2026 zarzet
 // SPDX-License-Identifier: LGPL-3.0-only
 // See lib/third_party/mornye/LICENSE and COPYING. Changed for NocTune:
-// covers come from OutsideCovers, which keeps them.
+// covers come from OutsideCovers, which keeps them, lyrics have a switch, and
+// a home screen that adds no widget is explained.
 
 package com.nischalpandey.noctune.widget
 
@@ -18,8 +19,10 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -47,6 +50,9 @@ class PlayerWidgetConfigurationActivity : Activity() {
 
         /** The tallest the preview grows, in dp; a taller widget is drawn smaller. */
         private const val PREVIEW_MAX_HEIGHT = 220
+
+        /** By when a home screen has opened its question or added the widget. */
+        private const val PIN_ANSWER_MS = 2000L
 
         private fun provider(context: Context, downloads: Boolean) = ComponentName(
             context, if (downloads) DownloadQueueWidgetProvider::class.java else PlayerWidgetProvider::class.java,
@@ -83,6 +89,7 @@ class PlayerWidgetConfigurationActivity : Activity() {
     private var theme = "artwork"
     private var showArtist = true
     private var showNext = true
+    private var showLyrics = true
     private var transparency = 0
     private var look = PLAYER_WIDGET_COVERS
     private var shape = ""
@@ -120,6 +127,7 @@ class PlayerWidgetConfigurationActivity : Activity() {
             theme = style.theme
             showArtist = style.artist
             showNext = style.next
+            showLyrics = style.lyrics
             transparency = style.transparency
             look = style.look
             shape = style.shape
@@ -203,6 +211,11 @@ class PlayerWidgetConfigurationActivity : Activity() {
         next.setOnCheckedChangeListener { _, checked -> showNext = checked; refresh() }
         findViewById<View>(R.id.config_next_row).setOnClickListener { next.toggle() }
 
+        val lyrics = findViewById<Switch>(R.id.config_lyrics)
+        lyrics.isChecked = showLyrics
+        lyrics.setOnCheckedChangeListener { _, checked -> showLyrics = checked; refresh() }
+        findViewById<View>(R.id.config_lyrics_row).setOnClickListener { lyrics.toggle() }
+
         val cuts = findViewById<LinearLayout>(R.id.config_shapes)
         listOf(
             "" to R.string.player_widget_shape_app,
@@ -248,9 +261,14 @@ class PlayerWidgetConfigurationActivity : Activity() {
             if (defaults) {
                 if (canPin && Build.VERSION.SDK_INT >= 26) {
                     val provider = provider(this, downloads)
-                    if (!runCatching { manager.requestPinAppWidget(provider, null, null) }.getOrDefault(false)) {
-                        Toast.makeText(this, manual, Toast.LENGTH_LONG).show()
+                    val before = manager.getAppWidgetIds(provider).size
+                    if (runCatching { manager.requestPinAppWidget(provider, null, null) }.getOrDefault(false)) {
+                        save.isEnabled = false
+                        asked = false
+                        sheet.postDelayed({ finishOnceAdded(manager, provider, before, manual) }, PIN_ANSWER_MS)
+                        return@setOnClickListener
                     }
+                    Toast.makeText(this, manual, Toast.LENGTH_LONG).show()
                 }
                 finish()
                 return@setOnClickListener
@@ -260,7 +278,10 @@ class PlayerWidgetConfigurationActivity : Activity() {
             if (downloads) {
                 DownloadQueueWidgetProvider.redraw(app)
             } else {
-                PlayerWidgetProvider.widgetExecutor.execute { PlayerWidgetProvider.update(app, intArrayOf(id)) }
+                PlayerWidgetProvider.widgetExecutor.execute {
+                    PlayerWidgetProvider.update(app, intArrayOf(id))
+                    PlayerWidgetBridge.lyricsWantedChanged(app)
+                }
             }
             setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
             finish()
@@ -277,6 +298,40 @@ class PlayerWidgetConfigurationActivity : Activity() {
         }
     }
 
+    /**
+     * Closes the sheet once the home screen has answered. Some, such as HyperOS's, take the request
+     * and then drop it where the app may not add to the home screen: nothing opens and nothing is
+     * added, so the sheet says where to allow it.
+     */
+    private fun finishOnceAdded(manager: AppWidgetManager, provider: ComponentName, before: Int, manual: Int) {
+        if (isFinishing || isDestroyed) return
+        if (asked || manager.getAppWidgetIds(provider).size > before) return finish()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.widget_not_added)
+            .setMessage("${getString(R.string.widget_not_added_reason)}\n\n${getString(manual)}")
+            .setPositiveButton(R.string.widget_open_permissions) { _, _ -> openPermissions() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setOnDismissListener { finish() }
+            .show()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) asked = true
+    }
+
+    /** NocTune's permissions: Xiaomi keeps the one for the home screen on a page of its own. */
+    private fun openPermissions() {
+        val pages = listOf(
+            Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname", packageName),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+        )
+        pages.any { runCatching { startActivity(it) }.isSuccess }
+    }
+
+    /** Whether the home screen came forward with its question, whatever the answer. */
+    private var asked = false
+
     /** The placed widget's own size in dp, or a 4x2 stand-in before a launcher gives one. */
     private fun previewSize(available: Int): Pair<Int, Int> {
         if (widgetId != PlayerWidgetStyle.DEFAULTS) {
@@ -287,7 +342,7 @@ class PlayerWidgetConfigurationActivity : Activity() {
         return min(available, 380) to 148
     }
 
-    private fun style() = PlayerWidgetStyle(theme, showArtist, transparency, look, shape, showNext)
+    private fun style() = PlayerWidgetStyle(theme, showArtist, transparency, look, shape, showNext, showLyrics)
 
     private fun downloadStyle() = DownloadWidgetStyle(theme, transparency, shape)
 
@@ -332,7 +387,9 @@ class PlayerWidgetConfigurationActivity : Activity() {
         for (id in intArrayOf(R.id.config_shape_title, R.id.config_shapes)) {
             findViewById<View>(id).visibility = if (covers) View.VISIBLE else View.GONE
         }
-        findViewById<View>(R.id.config_next_row).visibility = if (covers && !downloads) View.VISIBLE else View.GONE
+        for (id in intArrayOf(R.id.config_next_row, R.id.config_lyrics_row)) {
+            findViewById<View>(id).visibility = if (covers && !downloads) View.VISIBLE else View.GONE
+        }
         val detail = getString(
             when (look) {
                 PLAYER_WIDGET_CLASSIC -> R.string.player_widget_layout_classic_description

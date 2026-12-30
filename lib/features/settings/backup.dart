@@ -20,6 +20,7 @@ import '../extensions/extension_repositories.dart';
 import '../home/home_pins.dart';
 import '../home/taste_artists_shelf.dart';
 import '../../third_party/mornye/lyrics/lyrics_output_offset_provider.dart';
+import '../../third_party/mornye/seasonal_decoration.dart';
 import '../library/covers.dart';
 import '../library/library_folders.dart';
 import '../library/library_options.dart';
@@ -74,6 +75,7 @@ class BackupService {
     for (final option in LibraryOptions.all) option.key,
     LibraryFolders.key,
     for (final option in DownloadOptions.all) option.key,
+    holidaySnowOption.key,
     kLyricsOutputOffsetsKey,
     'equalizer_enabled',
     'equalizer_curve',
@@ -388,6 +390,7 @@ class BackupService {
       ...LyricsSettings.all,
       ...LibraryOptions.all,
       ...DownloadOptions.all,
+      holidaySnowOption,
     ])
       option.key: ?switch (option.initial) {
         bool() => _Kind.flag,

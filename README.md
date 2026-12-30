@@ -8,11 +8,11 @@ needs no account and shows no ads.
 
 ## Download
 
-**Latest version: 2.5.0** ([what's new](CHANGELOG.md))
+**Latest version: 2.6.0** ([what's new](CHANGELOG.md))
 
-- [NocTune-v2.5.0-arm64-v8a.apk](https://github.com/nischalsir/NocTune/releases/download/v2.5.0/NocTune-v2.5.0-arm64-v8a.apk):
+- [NocTune-v2.6.0-arm64-v8a.apk](https://github.com/nischalsir/NocTune/releases/download/v2.6.0/NocTune-v2.6.0-arm64-v8a.apk):
   for almost every phone, and the smaller download.
-- [NocTune-v2.5.0-universal.apk](https://github.com/nischalsir/NocTune/releases/download/v2.5.0/NocTune-v2.5.0-universal.apk):
+- [NocTune-v2.6.0-universal.apk](https://github.com/nischalsir/NocTune/releases/download/v2.6.0/NocTune-v2.6.0-universal.apk):
   if the other one does not install.
 
 It installs over an earlier version and keeps your library, playlists and
@@ -59,7 +59,9 @@ settings. Older versions are on the [Releases](../../releases) page.
   which decodes with headroom so loud files are not clipped, and the sample
   rate handed to Android (the file's own, 48, 96 or 192 kHz).
 - **Widget (Android):** a home-screen player with sizes and styles to choose.
-- **Two looks:** Glass, and Material in the colours of your wallpaper.
+  Made larger, it shows the lyrics as they are sung.
+- **Two looks:** Glass, and Material in the colours of your wallpaper, where
+  it snows from 15 December to 7 January.
 - **Languages:** English, Spanish, Portuguese, Russian, Nepali, Hindi and
   Arabic.
 - **Updates (Android):** new versions are announced when the app opens, and

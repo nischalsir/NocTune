@@ -88,7 +88,10 @@ void main() {
   test('Cyrillic lines are romanized, swapped and hidden', () async {
     final container = await open('[00:01.00]Привет\n[00:02.00]World');
     final settings = container.read(lyricsSettingsProvider.notifier);
+    // Only when asked for.
+    expect(shown(container).lines.first.supplements, isEmpty);
 
+    settings.set(LyricsSettings.romanize, true);
     final line = shown(container).lines.first;
     expect(line.text, 'Привет');
     expect(line.supplements.single.isTranslation, isFalse);

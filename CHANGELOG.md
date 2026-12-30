@@ -9,6 +9,38 @@ Release channels:
 - **Pre-release**: passes the automated checks, not yet confirmed on a device.
 - **Stable**: also confirmed on a real device.
 
+## 2.6.0 (build 38) - 2026-12-31
+
+Passes the automated checks and was tried on an emulator; not run on a phone
+before publishing. Both APKs carry version code `2038`.
+
+### Added
+
+- Holiday snow in the Material look: a light snowfall behind the pages from
+  15 December to 7 January, which settles on the mini-player and the bar.
+  Settings, Layout turns it off
+- Lyrics in the player widget. Make it three rows high or more, and the line
+  being sung stands in it with the ones after it. The widget's settings turn
+  them off
+
+### Changed
+
+- Romanized lyrics are off until you turn them on in the lyrics settings. A
+  choice you made before stays
+
+### Fixed
+
+- The widgets drew their picture too small and ran over their edges on
+  phones with very sharp screens.
+- Songs saved by other apps could not be moved to new folders. NocTune now
+  asks Android once for all of them, and says why when it can't move some.
+  Their lyrics files come along as copies.
+- When the phone blocks a new widget without a word, NocTune names the
+  permission it needs and opens its page.
+- Recommended for You offered songs for download that are already on the phone.
+- A song whose new name only changed its capitals could be lost if the phone
+  refused to rename it.
+
 ## 2.5.0 (build 37) - 2026-12-30
 
 Passes the automated checks and was installed on a phone before publishing.
